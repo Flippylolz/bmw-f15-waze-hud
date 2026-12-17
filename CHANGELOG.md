@@ -1,5 +1,11 @@
 # Change log
 
+## Public cockpit preview · 2026-12-17
+
+- Added [Driver view](https://flippylolz.github.io/bmw-f15-waze-hud/) with an illustrated F15 cluster, windshield and center display. **Compare** keeps the same turn card or private PNG in view.
+- Added **Save offline** to the hosted page. The download contains the clean, self-contained [simulator](docs/COCKPIT.md) from this repository.
+- Added [GitHub Pages publishing](docs/VERIFICATION.md#github-pages) after coverage and change scanning on the protected main branch.
+
 ## Failure handling and ID6 display integration · 2026-12-17
 
 - Added [local recovery reports](docs/RECOVERY.md) to the browser and both desktop commands. Reports include a source build ID and a fixed set of fields. Browser recovery offers download, copy and deletion.

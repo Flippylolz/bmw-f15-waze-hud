@@ -135,3 +135,52 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -I -B tools/refresh_pr.py --verify "$REFRESH_PR" "$TESTED_SHA"
+
+  preview:
+    name: Package verified cockpit
+    needs: [verify, scan]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository_id == '1501041310'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the tested commit without a saved token
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Stage only the simulator, its download and the sharing image
+        run: |
+          mkdir "$RUNNER_TEMP/preview"
+          git show "$GITHUB_SHA:docs/cockpit.html" > "$RUNNER_TEMP/preview/index.html"
+          cp "$RUNNER_TEMP/preview/index.html" "$RUNNER_TEMP/preview/cockpit.html"
+          git show "$GITHUB_SHA:docs/assets/cockpit.png" > "$RUNNER_TEMP/preview/cockpit.png"
+      - name: Upload the static site
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ${{ runner.temp }}/preview
+
+  pages:
+    name: Publish cockpit to GitHub Pages
+    needs: preview
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository_id == '1501041310'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    concurrency:
+      group: f15-pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Prevent an old run from rolling back the site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+      - name: Publish the tested site
+        id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

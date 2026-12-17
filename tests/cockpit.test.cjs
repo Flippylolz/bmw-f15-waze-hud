@@ -180,7 +180,7 @@ function mount() {
   global.performance = { now: () => now };
   global.window = {
     addEventListener(name,fn) { events[name]=fn; },
-    location:{href:localURL,reload(){ ++reloads; }},
+    location:{href:localURL,protocol:'file:',reload(){ ++reloads; }},
     navigator:{clipboard:{ async writeText(text) { clipboardText=text; } }},
     localStorage:{
       getItem(key) { return storage.get(key) ?? null; },
@@ -215,6 +215,57 @@ after(() => {
   global.ImageData = saved.ImageData;
   global.createImageBitmap = saved.createImageBitmap;
   delete global.document;
+});
+
+test('Hosted visitors can save a clean copy. Local files need no web navigation.', () => {
+  const visibility = hosted => {
+    assert.equal(el('offline-tag').hidden,hosted);
+    for (const id of ['save-offline','project-links','demo-badge']) assert.equal(el(id).hidden,!hosted);
+  };
+  visibility(false);
+  assert.match(html,/<a id="save-offline" href="\.\/cockpit\.html" download="BMW-F15-Cockpit\.html" hidden>/);
+  assert.match(html,/default-src 'none'/);
+  assert.doesNotMatch(html,/<(?:script|iframe|img|audio|video|source)\b[^>]*\ssrc=['"](?:https?:)?\/\//i);
+  for (const protocol of ['https:','http:','file:']) {
+    window.location.protocol = protocol;
+    load();
+    visibility(protocol!=='file:');
+  }
+  assert.equal(writes,0);
+});
+
+test('The driver illustration and comparison share the current route, priority and scenario', () => {
+  const grid=el('route-grid');
+  assert.match(html,/id="route-grid" data-view="driver"/);
+  assert.equal(grid.attrs['data-time'],'Day');
+  assert.equal(el('drive-gear').textContent,'P');
+  el('frame3').click();
+  assert.equal(grid.attrs['data-time'],'Night');
+  el('view-toggle').click();
+  assert.equal(grid.attrs['data-view'],'compare');
+  assert.equal(el('view-label').textContent,'Driver view');
+  assert.equal(el('view-icon').attrs.href,'#wheel');
+  assert.equal(el('hud-caption').textContent,'Windshield HUD');
+  assert.equal(el('projection').src,frames[3].output);
+  el('takeover').click();
+  el('view-toggle').click();
+  assert.equal(grid.attrs['data-view'],'driver');
+  assert.equal(el('hud-caption').textContent,'Driver view · Illustration');
+  assert.equal(el('view-icon').attrs.href,'#compare');
+  assert.equal(el('view-label').textContent,'Compare');
+  assert.equal(el('projection').hidden,true);
+  assert.equal(el('source').src,frames[3].input);
+  el('takeover').click();
+  assert.equal(el('projection').src,frames[3].output);
+  el('frame4').click();
+  el('view-toggle').click();
+  assert.equal(el('projection').hidden,true);
+  for (const [i,label] of ['P','D','P','–','P'].entries()) {
+    scenario(i);
+    assert.equal(el('drive-gear').textContent,label);
+    assert.equal(grid.attrs['data-moving'],String(i===1));
+  }
+  assert.equal(writes,0);
 });
 
 test('All five steps use the tested source and masked pixels. Factory priority hides Waze.', () => {
@@ -501,6 +552,13 @@ test('The actual WASM mask produces each expected HUD from the local sample PNGs
     assert.equal(el('source').hidden,true);
     assert.equal(el('projection').hidden,true);
     assert.deepEqual(el('local-source').pixels,fixture(bytes));
+    const masked = el('local-hud').pixels;
+    el('view-toggle').click();
+    assert.equal(el('local-hud').pixels,masked);
+    assert.equal(el('source').hidden,true);
+    el('view-toggle').click();
+    assert.deepEqual(el('local-source').pixels,fixture(bytes));
+    assert.equal(el('local-hud').pixels,masked);
     assert.equal(el('local-hud').hidden,i===4);
     assert.equal(el('overlay').hidden,i!==4);
     assert.equal(el('direction').textContent,i===4?'No usable turn card':'Turn card detected');

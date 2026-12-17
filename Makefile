@@ -95,6 +95,7 @@ test check: all
 .PHONY: coverage ci browser
 browser:
 	@python3 -I -B tests/browser_recovery.py
+	@node tests/browser_preview.cjs
 coverage:
 	@python3 -I -B tests/coverage_gate.py
 $(D)/card_faults: $(D)/tests/card_faults.o $(D)/src/f15_recovery_file.o
