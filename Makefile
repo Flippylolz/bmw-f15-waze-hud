@@ -18,9 +18,57 @@ ifeq ($(SAN),1)
   COMMON += -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 endif
 .PHONY: all test check card
-all: $(D)/lab $(D)/profiles $(D)/most $(D)/card
+SUITES = controls faults idrive suite host host98 host_rescue deck_view carplay recovery recovery_io
+all: $(D)/lab $(D)/profiles $(D)/most $(D)/card $(D)/replay $(addprefix $(D)/,$(SUITES))
+.PHONY: host-lib check-arm
+host-lib: $(D)/libf15_host.a
+$(D)/libf15_host.a: $(D)/src/f15_host.o $(D)/src/f15_recovery_file.o
+	@$(AR) rcs $@ $^
+$(D)/src/f15_host.o: COMMON += -fno-rtti
+$(D)/host_rescue: $(D)/tests/host_rescue.o $(D)/libf15_host.a
+	@$(CXX) $(COMMON) $^ -o $@
+$(D)/recovery: $(D)/tests/recovery.o $(D)/libf15_host.a
+	@$(CXX) $(COMMON) $^ -o $@
+$(D)/recovery_io: $(D)/tests/recovery_io.o
+	@$(CC) $(COMMON) $^ -o $@
+.PHONY: force-id
+force-id:
+$(D)/f15_build.h: force-id
+	@mkdir -p $(@D)
+	@python3 -I -B tools/build_id.py > $@.tmp
+	@if cmp -s $@.tmp $@; then unlink $@.tmp; else mv $@.tmp $@; fi
+$(D)/src/f15_recovery_file.o $(D)/tests/recovery_io.o $(D)/tests/recovery.o: $(D)/f15_build.h
+$(D)/src/f15_recovery_file.o $(D)/tests/recovery_io.o $(D)/tests/recovery.o: COMMON += -include $(D)/f15_build.h
+$(D)/tests/host.o: tests/host.c
+	@mkdir -p $(@D)
+	@$(CC) $(COMMON) -std=c99 -pedantic-errors -MMD -MP -c $< -o $@
+$(D)/host: $(D)/tests/host.o $(D)/libf15_host.a
+	@$(CXX) $(COMMON) $^ -o $@
+$(D)/tests/host98.o: tests/host.c
+	@mkdir -p $(@D)
+	@$(CXX) $(COMMON) -std=c++98 -pedantic-errors -x c++ -MMD -MP -c $< -o $@
+$(D)/tests/deck_view.o: tests/deck_view.cpp
+	@mkdir -p $(@D)
+	@$(CXX) $(COMMON) -std=c++98 -pedantic-errors -MMD -MP -c $< -o $@
+$(D)/host98 $(D)/deck_view: $(D)/%: $(D)/tests/%.o $(D)/libf15_host.a
+	@$(CXX) $(COMMON) $^ -o $@
+check-arm:
+	@mkdir -p $(D)
+	@clang++ -std=c++14 -Wall -Wextra -Werror -pedantic-errors -Isrc --target=armv7-none-eabi \
+	    -ffreestanding -fno-rtti -fno-exceptions -nostdlib -Oz -c src/f15_host.cpp -o $(D)/f15_host-armv7.o
+	@echo 'Built a freestanding ARMv7 host interface object (compile check only).'
+$(D)/suite: $(D)/tests/suite.o $(D)/$(CH)/src/render/f15_6wa.o
+	@$(CXX) $(COMMON) $^ -o $@
+$(D)/controls $(D)/faults $(D)/idrive: $(D)/%: $(D)/tests/%.o
+	@$(CXX) $(COMMON) $^ -o $@
+$(D)/carplay: $(D)/tests/carplay.o $(D)/$(CH)/src/render/f15_6wa.o
+	@$(CXX) $(COMMON) $^ -o $@
+$(D)/replay: $(D)/tools/replay.o $(D)/$(CH)/src/render/f15_6wa.o $(D)/src/f15_recovery_file.o
+	@$(CXX) $(COMMON) $^ -o $@
+$(D)/replay_faults: $(D)/tests/replay_faults.o $(D)/$(CH)/src/render/f15_6wa.o $(D)/src/f15_recovery_file.o
+	@$(CXX) $(COMMON) $^ -o $@
 card: $(D)/card
-$(D)/card: $(D)/tools/card.o $(D)/$(CH)/src/render/f15_6wa.o
+$(D)/card: $(D)/tools/card.o $(D)/$(CH)/src/render/f15_6wa.o $(D)/src/f15_recovery_file.o
 	@$(CXX) $(COMMON) $^ -lz -o $@
 # The pinned upstream test fixture uses sprintf. Apple's SDK deprecates it.
 # Limit this exception to the two translation units that include that fixture.
@@ -44,19 +92,42 @@ $(D)/most: $(OBJ) $(D)/$(CH)/tests/most/test_most.o
 	@$(CC) $(COMMON) $^ -o $@
 test check: all
 	@python3 -I -B tests/run.py $(D)
-.PHONY: coverage ci
+.PHONY: coverage ci browser
+browser:
+	@python3 -I -B tests/browser_recovery.py
 coverage:
 	@python3 -I -B tests/coverage_gate.py
-$(D)/card_faults: $(D)/tests/card_faults.o
+$(D)/card_faults: $(D)/tests/card_faults.o $(D)/src/f15_recovery_file.o
 	@$(CXX) $(COMMON) $^ -lz -o $@
 $(D)/fixturegen: $(D)/tools/fixtures.o
 $(D)/fixture_faults: $(D)/tests/fixture_faults.o
 $(D)/fixturegen $(D)/fixture_faults:
 	@$(CC) $(COMMON) $^ -framework CoreGraphics -framework CoreText -framework CoreFoundation -o $@
 ci:
+	@$(MAKE) check-arm
 	@$(MAKE) -j 4 D=build-memory SAN=1 verify
 	@$(MAKE) -j 4 video
 	@$(MAKE) coverage
+	@$(MAKE) browser
+.PHONY: cockpit check-cockpit
+ZIG ?= zig
+# A freestanding WebAssembly module, with no executable imports or host access.
+WASM_INCLUDES = -DCHS_HOST -DCHS_F15_LAB -I$(CH)/include -I$(CH)/src/backend -I$(CH)/src/render -I$(CH)/src/svc -I$(CH)/src/profile -Ivendor/carplay -Isrc
+WASM_FLAGS = -target wasm32-wasi -Oz -g0 -mbulk-memory
+$(D)/cockpit.wasm: tools/cockpit.cpp src/f15_suite.hpp src/f15_controls.hpp src/f15_faults.hpp \
+    src/f15_cockpit_frame.hpp src/f15_player.hpp vendor/carplay/bar_crop.hpp vendor/carplay/secondary.hpp \
+    $(CH)/src/render/f15_6wa.c $(CH)/src/render/render.h $(CH)/include/clusterhud.h Makefile
+	@mkdir -p $(D)
+	@test "$$($(ZIG) version)" = "0.15.2" || { echo 'The cockpit build requires Zig 0.15.2.'; exit 1; }
+	@$(ZIG) cc $(WASM_FLAGS) -std=c99 $(WASM_INCLUDES) -c $(CH)/src/render/f15_6wa.c -o $(D)/encoder-wasm.o
+	@$(ZIG) c++ $(WASM_FLAGS) -std=c++14 -fno-exceptions -fno-rtti -fno-threadsafe-statics \
+	    -Wall -Wextra -Werror $(WASM_INCLUDES) -c tools/cockpit.cpp -o $(D)/driver-wasm.o
+	@$(ZIG) wasm-ld --no-entry --export-memory -z stack-size=1048576 --strip-all \
+	    $(D)/driver-wasm.o $(D)/encoder-wasm.o -o $@
+cockpit: check-preview $(D)/cockpit.wasm
+	@python3 -I -B tools/cockpit.py $(D) --write
+check-cockpit: check-preview $(D)/cockpit.wasm
+	@python3 -I -B tools/cockpit.py $(D) --check
 .PHONY: preview check-preview audit verify guard
 audit:
 	@python3 -I -B tools/audit.py

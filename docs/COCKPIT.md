@@ -1,0 +1,61 @@
+# Try the F15 cockpit
+
+[Download the standalone HTML](https://raw.githubusercontent.com/Flippylolz/bmw-f15-waze-hud/main/docs/cockpit.html) and open it locally in a modern browser with JavaScript and WebAssembly enabled. If your browser shows the HTML source, save it with a `.html` extension first. A repository download also contains [the same file](cockpit.html).
+
+The page starts in **Parked**. You can try every feature without an account, a cable or a running vehicle. This is a desktop and mobile demonstration of the menu logic. Every setting and clear request goes to an in-memory simulator. Closing or resetting the page discards the simulation state. A separate local error report can survive a reload if the simulator stops unexpectedly.
+
+## Waze HUD
+
+1. Step through **450 m**, **250 m**, **50 m**, **180 m** and **Clear**. The map shows an invented route. The windshield keeps just the turn card. Switch on **Factory navigation** to see it yield the display.
+2. Select **Open PNG** to load the [included sample](assets/approach-input.png) or your own decoded **288 × 150** secondary frame. Input must be a single PNG of the right size. An iPhone screenshot or a full-width iDrive screen normally has different geometry. Resizing a screenshot would change the banner layout.
+3. The compiled [frame processor](../src/f15_cockpit_frame.hpp) crops the two outer columns, applies the Waze mask and checks the compressed size. A missing, ambiguous or oversized card produces no overlay. The app cannot determine which phone app produced a file or confirm a route from those pixels alone.
+
+For a sequence of decoded pictures, use [stream replay](REPLAY.md). For session lifecycle and real H.264 test coverage, see the [CarPlay adapter](CARPLAY.md).
+
+## bootmod3
+
+Select a different map, exhaust mode, Active Sound setting or burble value. Review the setting and confirm within ten seconds. The controller checks the current state again before submission and requests an independent readback afterwards. Try **Cancel**, or leave the prompt open for more than ten seconds. A late click cannot apply the setting.
+
+- **Auto** returns the simulated flap to automatic control. **Open** and **Closed** are requests. A readback of that mode cannot prove the valve actually moved.
+- Slots 1–4 in the demo have no fuel or tune recommendation. These controls select simulated slots. No calibration is downloaded or flashed.
+- **Active Sound** is a separate control from exhaust noise. The burble choices reproduce the four options in the referenced menu. A real provider must declare each supported choice.
+
+See [controller semantics](CONTROLS.md) and [iDrive actions](IDRIVE.md).
+
+## Engine codes
+
+Choose **Read demo codes**. The parked example includes a stored code, a pending code and a permanent code. Select **Simulate repairs complete** and **Review clear request**. The confirmation shows the original report. Cancel or confirm within twenty seconds. A confirmed simulation rereads the report and keeps the permanent code visible.
+
+The original synthetic report is available to download during the session. This short-lived copy is for demonstration. A vehicle host must preserve the evidence durably before accepting a real clear request. Clearing faults can destroy context and cannot fix the cause. See [diagnostic evidence](VEHICLE_FEATURES.md) and [backup requirements](BACKUPS.md).
+
+**Paste report** accepts the [supported iDriveDeck EngineCodes text](FAULTS.md). Use **Fill example** for a test. Imported reports are always read-only. A missing description stays unavailable and a partial read is labelled. **Read demo codes** replaces the import with the simulated provider’s current report. The cockpit never uploads a report or image. Keep routes, screenshots, local files and diagnostic information out of public issues.
+
+## Test scenarios
+
+| Scenario | What to expect |
+| --- | --- |
+| Parked | All 13 choices available. A successful demo clear leaves the permanent code. |
+| Moving | Mode changes and clearing are disabled. |
+| Limited support | Only the flap modes are offered. The diagnostic result is incomplete. |
+| No response | No live state is asserted. Local report review is still available. |
+| Failed readback | A simulated operation can be acknowledged but its result remains unverified. |
+
+Use the navigation tabs or the keyboard hints. **Reset** starts a fresh session in the selected scenario. Choosing a new scenario also resets settings and reports.
+
+## Recovery after an unexpected error
+
+**Simulator stopped** means the session has ended. The page closes pending confirmations, ignores late image decodes and clears the working data. Use **Reload simulator** when ready. The new session starts in Parked without replaying any action.
+
+1. Check **Last local error report**. The first unexpected failure in a session triggers one automatic save in browser storage. A later session’s failure replaces that report. A successful reload of the same build shows the saved report above the cockpit.
+2. Use **Save JSON** to download a copy. To copy the text instead, choose **Copy** or use **Select all** and your device’s copy command. If the browser can’t confirm the save, do this **before reloading**. Some browsers restrict storage for local files or private tabs. Moving the HTML or switching browsers can hide an earlier report.
+3. Review the report before sharing. **Delete report** removes the saved entry from this browser. Downloaded copies and clipboard contents remain under your control.
+
+The only stored item is `f15.cockpit.recovery.v1`. Its JSON contains a schema version, build ID, UTC time, broad error category and source, screen, operation, up to eight fixed action names and a local line number when available (zero otherwise). It excludes error messages, stacks, paths, URLs, routes, images, pasted text, engine codes, personal and vehicle identifiers, and credentials. The app rejects unexpected fields and never uploads reports. Normal use and rejected input create no log.
+
+The recovery screen handles startup exceptions, event handler failures, WebAssembly traps, uncaught script errors and unhandled promise rejections. It can’t log a failure before the script runs, a browser hang, a killed tab or a power loss.
+
+## Implementation and verification
+
+[The native demo provider](../tools/cockpit.cpp) uses the same [settings](../src/f15_controls.hpp), [diagnostics](../src/f15_faults.hpp) and [dispatcher](../src/f15_suite.hpp) as the event adapter. [The generator](../tools/cockpit.py) embeds a WebAssembly build, ten tested images and the component notices into the HTML. The module has zero host imports. Its exported memory and functions support fixed-size inputs, report parsing and menu events. There is no vehicle connection.
+
+With [the dependencies installed](VERIFICATION.md#coverage-gate), `make cockpit` rebuilds the file and `make check-cockpit` compares it byte for byte with the current source build. `make ci` also tests the compiled module against [native output](../tests/wasm.cjs) and exercises [the actual inline script](../tests/cockpit.test.cjs) with a test DOM.

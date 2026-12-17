@@ -1,0 +1,673 @@
+// Exercise the exact client signatures and scripted events, without a service.
+// Preserve the production size query except in the encoder failure case.
+#include "render.h"
+namespace {
+bool fail_encoder=false;
+int measure(const struct chs_picture* p,uint8_t* output,uint32_t cap) {
+  return fail_encoder ? 0 : chs_f15_rle32(p,output,cap);
+}
+}
+#define chs_f15_rle32 measure
+#include "f15_carplay.hpp"
+#undef chs_f15_rle32
+#include <cstdio>
+#include <cstdlib>
+#include <memory>
+#include <vector>
+
+struct chs { int index; };
+
+namespace {
+using namespace f15;
+unsigned checks;
+#define EXPECT(c) do { ++checks; if(!(c)) { std::fprintf(stderr,"carplay.cpp:%d failed: %s\n",__LINE__,#c); std::exit(1); } } while(0)
+
+struct Image {
+  enum { Pitch=311, UV=149 };
+  std::vector<uint8_t> y,u,v;
+  H264Pic pic;
+  explicit Image(unsigned light) : y(Pitch*(H-1)+SourceW,160),
+      u(UV*(H/2-1)+SourceW/2,128),v(u) {
+    if (light) {
+      for (unsigned row=0;row<40;row++) memset(&y[row*Pitch],0,SourceW);
+      for (unsigned row=10;row<15;row++) memset(&y[row*Pitch+30],int(light),8);
+    }
+    pic={y.data(),u.data(),v.data(),SourceW,H,Pitch,UV};
+  }
+  Decoded sample(uint64_t ms) const {
+    return {17,Feed::Secondary,ms,1,&pic,{y.size(),u.size(),v.size()}};
+  }
+};
+const Image first(208),next(244),blank(0);
+
+enum Fault : unsigned {
+  OpenHud=1, Poll=2, Caps=4, Probe=8, Claim=16, Draw=32, Release=64, CloseHud=128,
+  Start=256, Stop=512, Key=1024, OpenDecoder=2048, Decode=4096, Capacity=8192,
+  CloseDecoder=16384, Logger=32768
+};
+
+struct Script {
+  unsigned faults=0;
+  std::vector<f15_incident> log;
+  int saved=1;
+  CarPlay* recursive=nullptr;
+  struct chs handle{};
+  struct chs_caps caps{};
+  struct chs_bitmap_info info{};
+  std::vector<chs_event> events;
+  unsigned index=0,opens=0,closes=0,polls=0,probes=0,claims=0,releases=0,sends=0;
+  unsigned begins=0,ends=0,keys=0,decoder_open=0,decoder_close=0,decodes=0;
+  int answer=0,cap_answer=0,probe_answer=0,poll_answer=0,claim_answer=0,release_answer=0,decode_answer=1;
+  bool no_client=false,no_screen=false,no_decoder=false;
+  uint32_t colour=0;
+  Script() {
+    caps.size=sizeof caps;
+    caps.generation=42;
+    memcpy(caps.family,"bmw-f15-6wa",sizeof("bmw-f15-6wa"));
+    auto& hud=caps.display[CHS_DISPLAY_HUD];
+    hud.allowed=hud.installed=hud.available=1;
+    hud.source=CHS_SRC_PROFILE;
+    hud.transport=CHS_TRANSPORT_MOST;
+    hud.height=H;
+    hud.width=W;
+    hud.area[CHS_AREA_GUIDANCE].owner_level=255;
+    auto& area=hud.area[CHS_AREA_MAP];
+    area.owner_level=255;
+    area.installed=area.available=area.allowed=CHS_KIND_BITMAP;
+    area.shares=1u<<CHS_AREA_GUIDANCE;
+    info.supported=info.transparency=info.replaces=1;
+    info.most_tx=info.slots=2;
+    info.native_format=CHS_PIX_ABGR8888;
+    info.source=CHS_SRC_PROFILE;
+    info.max_picture_bytes=info.max_segment_bytes=MaxPacket;
+    info.nominal={0,0,W,H};
+  }
+  void event(int kind,const char* app="carplay-video",uint8_t display=CHS_DISPLAY_HUD,
+             uint8_t area=CHS_AREA_MAP,uint8_t detail=1) {
+    chs_event ev{uint8_t(kind),display,area,detail,{}};
+    std::snprintf(ev.app,sizeof ev.app,"%s",app);
+    events.push_back(ev);
+  }
+  void owner() {
+    auto& m=caps.display[CHS_DISPLAY_HUD].area[CHS_AREA_MAP];
+    m.owner_level=1;
+    memcpy(m.owner,"carplay-video",sizeof("carplay-video"));
+  }
+} s;
+
+void fault(Fault point) {
+#if defined(__EXCEPTIONS) || defined(__cpp_exceptions)
+  if (s.faults & point) throw point;
+#else
+  (void)point;
+#endif
+}
+
+int record(void* context,const f15_incident* event) {
+  EXPECT(context==&s && event && event->area==F15_AREA_CARPLAY && event->version==F15_INCIDENT_ABI);
+  s.log.push_back(*event);
+  if (s.recursive) {
+    auto* player=s.recursive;
+    s.recursive=nullptr;
+    EXPECT(player->step(10000,true)==Delivery::Ignored);
+  }
+  fault(Logger);
+  return s.saved;
+}
+
+chs_t* start(const char* app,uint32_t abi) {
+  EXPECT(!strcmp(app,"carplay-video") && abi==CHS_ABI);
+  ++s.opens;
+  fault(OpenHud);
+  return s.no_client?nullptr:&s.handle;
+}
+void close_client(chs_t* c) { EXPECT(c==&s.handle); ++s.closes; fault(CloseHud); }
+int poll(chs_t* c,chs_event* ev) {
+  EXPECT(c==&s.handle && ev);
+  ++s.polls;
+  fault(Poll);
+  if (s.index<s.events.size()) {
+    *ev=s.events[s.index++];
+    return 1;
+  }
+  return s.poll_answer;
+}
+int caps(chs_t* c,struct chs_caps* info) {
+  EXPECT(c==&s.handle && info);
+  fault(Caps);
+  *info=s.caps;
+  return s.cap_answer;
+}
+void check_area(chs_t* c,uint8_t display,uint8_t area) {
+  EXPECT(c==&s.handle && display==CHS_DISPLAY_HUD && area==CHS_AREA_MAP);
+}
+int probe(chs_t* c,uint8_t display,uint8_t area,struct chs_bitmap_info* info) {
+  check_area(c,display,area);
+  ++s.probes;
+  fault(Probe);
+  *info=s.info;
+  return s.probe_answer;
+}
+int claim(chs_t* c,uint8_t display,uint8_t area,uint8_t kinds,uint32_t flags) {
+  check_area(c,display,area);
+  EXPECT(kinds==CHS_KIND_BITMAP && flags==0);
+  ++s.claims;
+  fault(Claim);
+  return s.claim_answer;
+}
+int release(chs_t* c,uint8_t display,uint8_t area) {
+  check_area(c,display,area);
+  ++s.releases;
+  fault(Release);
+  return s.release_answer;
+}
+int bitmap(chs_t* c,uint8_t display,uint8_t area,const struct chs_bitmap* b) {
+  check_area(c,display,area);
+  EXPECT(b && b->w==W && b->h==H && !b->x && !b->y && !b->flags && !b->colours && !b->slot);
+  EXPECT(b->format==CHS_PIX_ARGB8888 && b->stride==W*4 && b->pixels);
+  const auto* words=static_cast<const uint32_t*>(b->pixels);
+  s.colour=words[10*W+29];
+  EXPECT(!words[10*W+28] && s.colour && !words[10*W+37] && !words[W*80]);
+  ++s.sends;
+  fault(Draw);
+  return s.answer;
+}
+
+bool begin(void* ctx,const SecondaryPlan& request) {
+  EXPECT(ctx==&s && request.session==17 && request.stream==111 && request.dark);
+  EXPECT(!strcmp(request.url,"maps:/car/instrumentcluster?showETA=yes&maneuverLayout=topAligned&showSpeedLimit=no"));
+  const auto& p=request.layout;
+  EXPECT(p.phone_w==288 && p.phone_h==150 && p.output_w==286 && p.output_h==150 && !p.x && !p.y);
+  ++s.begins;
+  fault(Start);
+  return !s.no_screen;
+}
+void end(void* ctx,uint64_t session) { EXPECT(ctx==&s && session==17); ++s.ends; fault(Stop); }
+void key(void* ctx,uint64_t session) { EXPECT(ctx==&s && session==17); ++s.keys; fault(Key); }
+
+void* open_decoder() { ++s.decoder_open; fault(OpenDecoder); return s.no_decoder?nullptr:&s; }
+void close_decoder(void* d) { EXPECT(d==&s); ++s.decoder_close; fault(CloseDecoder); }
+int decode(void* d,const unsigned char* data,unsigned n,H264Pic* p) {
+  EXPECT(d==&s && data && n>=4 && n<=CarPlay::MaxUnit && p);
+  ++s.decodes;
+  fault(Decode);
+  *p=first.pic;
+  return s.decode_answer;
+}
+PlaneBytes readable(void* d,const H264Pic& pic) {
+  EXPECT(d==&s && pic.y==first.pic.y);
+  fault(Capacity);
+  return first.sample(0).capacity;
+}
+const HudClient hud{start,close_client,poll,caps,probe,claim,release,bitmap};
+const AnnexBDecoder codec{open_decoder,close_decoder,decode,readable};
+using SessionPtr=std::unique_ptr<CarPlay>;
+SessionPtr open(bool compressed=false,bool keys=true,f15_rescue rescue={}) {
+  s=Script{};
+  return SessionPtr(new CarPlay(17,Request::WazeNormal,true,hud,{&s,begin,end,keys?key:nullptr},
+                                compressed?&codec:nullptr,rescue));
+}
+Delivery push(CarPlay& player,const Image& img,uint64_t time) {
+  const auto p=img.sample(time);
+  return player.step(time,true,&p);
+}
+
+void negotiation() {
+  s=Script{};
+  for(unsigned k=0;k<4;k++) {
+    auto mode=k==0?Request::Other:k==1?Request::Disabled:Request::WazeNormal;
+    SessionPtr p(new CarPlay(k==2?0:17,mode,k!=3,hud,{&s,begin,end,key}));
+    EXPECT(p->step(1,true)==Delivery::Rejected && !s.opens);
+  }
+  {
+    SessionPtr p(new CarPlay(17,Request::WazeFull,true,hud,{&s,begin,end,key}));
+    s.cap_answer=CHS_E_PENDING;
+    EXPECT(p->step(100,true)==Delivery::Negotiating && !s.probes);
+    s.cap_answer=CHS_OK;
+    s.probe_answer=CHS_E_PENDING;
+    EXPECT(p->step(200,true)==Delivery::Negotiating && !s.begins);
+    s.probe_answer=CHS_OK;
+    EXPECT(p->step(300,true)==Delivery::Ready && s.begins==1 && !s.claims);
+    EXPECT(p->step(301,true)==Delivery::Waiting && s.begins==1 && !s.claims);
+    EXPECT(p->step(302,false)==Delivery::Ended);
+    EXPECT(p->step(303,true)==Delivery::Ignored && s.closes==1 && s.ends==1);
+  }
+  {
+    auto p=open();
+    s.no_client=true;
+    EXPECT(p->step(0,true)==Delivery::Rejected && !s.closes);
+  }
+  {
+    auto p=open();
+    s.cap_answer=CHS_E_PENDING;
+    EXPECT(p->step(1,true)==Delivery::Negotiating);
+    EXPECT(p->step(3001,true)==Delivery::Rejected && s.closes==1 && !s.begins);
+  }
+  {
+    auto p=open(true);
+    s.no_screen=true;
+    EXPECT(p->step(0,true)==Delivery::Rejected && !s.ends && s.decoder_close==1);
+  }
+  {
+    auto p=open(true);
+    s.no_decoder=true;
+    EXPECT(p->step(0,true)==Delivery::Rejected && !s.begins && !s.decoder_close);
+  }
+  {
+    auto p=open();
+    EXPECT(p->step(100,true)==Delivery::Ready);
+    EXPECT(p->step(99,true)==Delivery::Ended && s.ends==1);
+  }
+  for(unsigned i=0;i<6;i++) {
+    auto p=open();
+    auto& display=s.caps.display[CHS_DISPLAY_HUD];
+    switch(i) {
+      case 0: --s.caps.size; break;
+      case 1: s.caps.family[0]='x'; break;
+      case 2: display.factory=1; break;
+      case 3: s.owner(); break; // an app name cannot confer ownership
+      case 4: display.area[CHS_AREA_GUIDANCE].owner_level=1; break;
+      case 5: --s.info.nominal.w; break;
+    }
+    EXPECT(p->step(1,true)==Delivery::Yielded && !s.begins && !s.claims);
+    EXPECT(s.probes==(i==5?1u:0u));
+  }
+  {
+    auto p=open();
+    s.cap_answer=CHS_E_OFF;
+    EXPECT(p->step(3,true)==Delivery::Rejected && !s.begins);
+  }
+}
+
+void lifecycle() {
+  {
+    auto p=open();
+    EXPECT(p->step(10,true)==Delivery::Ready);
+    auto in=first.sample(11);
+    in.feed=Feed::Centre;
+    EXPECT(p->step(11,true,&in)==Delivery::Waiting && !s.sends);
+    in.feed=Feed::Secondary;
+    in.session=91;
+    EXPECT(p->step(12,true,&in)==Delivery::Waiting && !s.sends);
+    in=first.sample(10);
+    EXPECT(p->step(13,true,&in)==Delivery::Waiting && !s.sends);
+    EXPECT(push(*p,first,30)==Delivery::Sent && s.claims==1 && s.colour==0xffd0d0d0u);
+    s.event(CHS_EV_OWNED);
+    s.owner();
+    EXPECT(push(*p,next,40)==Delivery::Sent && s.sends==2 && s.claims==1 && s.colour==0xfff4f4f4u);
+    s.event(CHS_EV_RESUMED);
+    EXPECT(push(*p,blank,50)==Delivery::Cleared && s.releases==1 && s.closes==1 && !s.ends);
+    s.cap_answer=CHS_E_PENDING;
+    EXPECT(p->step(51,true)==Delivery::Negotiating);
+    s.cap_answer=CHS_OK;
+    s.caps.display[CHS_DISPLAY_HUD].area[CHS_AREA_MAP].owner_level=255;
+    EXPECT(push(*p,next,70)==Delivery::Sent && s.opens==2 && s.begins==1);
+    EXPECT(p->step(1270,true)==Delivery::Cleared && s.releases==2);
+    EXPECT(p->step(1271,true)==Delivery::Waiting && s.releases==2);
+  }
+  EXPECT(s.ends==1 && s.closes==2);
+  {
+    auto p=open();
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    s.claim_answer=CHS_E_PENDING;
+    EXPECT(push(*p,first,2)==Delivery::Busy && !s.sends);
+    s.claim_answer=CHS_OK;
+    EXPECT(push(*p,next,4)==Delivery::Busy && s.claims==1);
+    s.answer=CHS_E_BUSY;
+    EXPECT(p->step(22,true)==Delivery::Busy && s.sends==1 && s.colour==0xfff4f4f4u);
+    s.event(CHS_EV_BITMAP_FREE);
+    s.answer=CHS_OK;
+    EXPECT(p->step(23,true)==Delivery::Sent && s.sends==2 && s.claims==2);
+    s.answer=CHS_E_PENDING;
+    EXPECT(push(*p,first,1202)==Delivery::Busy);
+    EXPECT(p->step(1204,true)==Delivery::Cleared && s.releases==1);
+    EXPECT(p->step(1205,true)==Delivery::Waiting);
+  }
+  for(unsigned i=0;i<4;i++) {
+    auto p=open();
+    EXPECT(p->step(10,true)==Delivery::Ready);
+    if (i==0) s.claim_answer=CHS_E_NOT_ALLOWED;
+    if (i==1) s.answer=CHS_E_TOO_BIG;
+    if (i<2) EXPECT(push(*p,first,20)==Delivery::Rejected);
+    else {
+      EXPECT(push(*p,first,20)==Delivery::Sent);
+      if (i==2) s.release_answer=CHS_E_NOSVC;
+      if (i==3) s.probe_answer=CHS_E_PENDING;
+      EXPECT(push(*p,blank,30)==Delivery::Rejected);
+    }
+    EXPECT(s.ends==1 && s.closes==1 && p->step(50,true)==Delivery::Ignored);
+  }
+}
+
+int count_picture(void*,const struct chs_bitmap&) { ++s.sends; return 1; }
+void count_release(void*) { ++s.releases; }
+
+void deadline() {
+  s=Script{};
+  auto cfg=negotiate(s.caps,s.info,Request::WazeNormal,true);
+  std::unique_ptr<BitmapStream> stream(new BitmapStream(17,{nullptr,count_picture,count_release,nullptr}));
+  auto input=first.sample(100);
+  EXPECT(stream->step(cfg,&input,100)==Delivery::Sent);
+  EXPECT(stream->step(cfg,&input,1300)==Delivery::Cleared && s.releases==1);
+
+  for(unsigned i=0;i<3;i++) {
+    auto p=open();
+    EXPECT(p->step(10,true)==Delivery::Ready);
+    EXPECT(push(*p,first,30)==Delivery::Sent);
+    auto fresh=next.sample(1230);
+    if (i==1) fresh.status=0;
+    if (i==2) s.answer=CHS_E_BUSY;
+    auto d=p->step(1230,true,&fresh);
+    if (i==0) EXPECT(d==Delivery::Sent && s.sends==2 && !s.releases && s.colour==0xfff4f4f4u);
+    else EXPECT(d==Delivery::Cleared && s.releases==1);
+  }
+}
+
+void priority() {
+  for(unsigned i=0;i<12;i++) {
+    auto p=open();
+    EXPECT(p->step(0,true)==Delivery::Ready);
+    s.answer=CHS_E_BUSY;
+    EXPECT(push(*p,first,1)==Delivery::Busy);
+    switch(i) {
+      case 0: s.event(CHS_EV_FACTORY,"bmw",CHS_DISPLAY_HUD,CHS_AREA_GUIDANCE); break;
+      case 1: s.event(CHS_EV_PREEMPTED,"other-app"); break;
+      case 2: s.event(CHS_EV_RESTARTED,"",0,0); break;
+      case 3: s.event(CHS_EV_CAPS_CHANGED,"",0,0); break;
+      case 4: ++s.caps.generation; break;
+      case 5: s.event(CHS_EV_OWNED,"other-app"); break;
+      case 6: s.event(CHS_EV_OWNED); s.owner(); s.caps.display[CHS_DISPLAY_HUD].area[CHS_AREA_MAP].owner[0]='x'; break;
+      case 7: s.caps.display[CHS_DISPLAY_HUD].factory=1; break;
+      case 8: s.event(CHS_EV_REFUSED,"claim",0xff,0xff); break;
+      case 9: s.poll_answer=CHS_E_NOSVC; break;
+      case 10: for(unsigned k=0;k<32;k++) s.event(CHS_EV_NONE); break;
+      case 11: s.cap_answer=CHS_E_ABI; break;
+    }
+    EXPECT(p->step(21,true)==(i<8?Delivery::Yielded:Delivery::Rejected));
+    EXPECT(s.ends==1 && s.closes==1 && !s.releases && s.sends==1);
+  }
+  {
+    auto p=open();
+    s.event(CHS_EV_OWNED);
+    EXPECT(p->step(0,true)==Delivery::Yielded && !s.begins);
+  }
+  {
+    auto p=open();
+    EXPECT(p->step(10,true)==Delivery::Ready);
+    s.event(CHS_EV_PREEMPTED,"other",CHS_DISPLAY_HUD,CHS_AREA_SIDE);
+    s.event(CHS_EV_FACTORY,"bmw",CHS_DISPLAY_CLUSTER);
+    s.event(CHS_EV_FACTORY,"bmw",CHS_DISPLAY_HUD,CHS_AREA_MAP,0);
+    EXPECT(push(*p,first,20)==Delivery::Sent);
+    s.event(CHS_EV_OWNED);
+    EXPECT(push(*p,next,30)==Delivery::Sent);
+  }
+}
+
+void compressed() {
+  const uint8_t short_idr[]={0,0,1,0x65};
+  const uint8_t long_idr[]={0,0,0,1,0x65};
+  AccessUnit au{17,111,12,short_idr,sizeof short_idr};
+  {
+    auto p=open(true);
+    EXPECT(p->unit(2,true,au)==Delivery::Ready);
+    auto wrong=au;
+    wrong.session=16;
+    EXPECT(p->unit(3,true,wrong)==Delivery::Waiting);
+    wrong=au; wrong.stream=110;
+    EXPECT(p->unit(4,true,wrong)==Delivery::Waiting);
+    wrong=au; wrong.captured_ms=2;
+    EXPECT(p->unit(5,true,wrong)==Delivery::Waiting && !s.decodes);
+    s.decode_answer=0;
+    EXPECT(p->unit(12,true,au)==Delivery::Waiting && s.decodes==1);
+    s.decode_answer=1;
+    EXPECT(p->unit(13,true,au)==Delivery::Waiting && s.decodes==1 && !s.sends);
+    au.captured_ms=13;
+    EXPECT(p->unit(13,true,au)==Delivery::Sent && s.sends==1);
+    EXPECT(p->unit(14,true,au)==Delivery::Waiting && s.decodes==2);
+    s.decode_answer=-1;
+    EXPECT(p->unit(15,true,{17,111,15,long_idr,sizeof long_idr})==Delivery::Rejected);
+    EXPECT(s.keys==1 && s.releases==1);
+    s.decode_answer=1;
+    EXPECT(p->unit(16,true,{17,111,16,long_idr,sizeof long_idr})==Delivery::Sent);
+    s.decode_answer=-1;
+    EXPECT(p->unit(17,true,{17,111,17,short_idr,4})==Delivery::Rejected && s.keys==1);
+    EXPECT(p->step(2015,true)==Delivery::Waiting && s.keys==1);
+    EXPECT(p->step(2016,true)==Delivery::Waiting && s.keys==2);
+    EXPECT(p->step(4016,true)==Delivery::Waiting && s.keys==3);
+    EXPECT(p->step(6016,true)==Delivery::Waiting && s.keys==4);
+    EXPECT(p->step(8016,true)==Delivery::Rejected && s.ends==1 && s.decoder_close==1);
+  }
+  {
+    auto p=open(true,false);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    uint8_t bad[]={0,0,0,0,1};
+    for(unsigned i=0;i<9;i++) {
+      auto t=uint64_t(2+i*1300);
+      AccessUnit v{17,111,t,bad,5};
+      memset(bad,0,sizeof bad);
+      switch(i) {
+        case 0: v.data=nullptr; break;
+        case 1: v.bytes=3; break;
+        case 2: v.bytes=CarPlay::MaxUnit+1; break;
+        case 3: bad[0]=1; break;
+        case 4: bad[1]=1; break;
+        case 5: bad[2]=2; break;
+        case 6: v.bytes=4; break;
+        case 7: ++v.captured_ms; break;
+        case 8: v.captured_ms-=1200; break;
+      }
+      EXPECT(p->unit(t,true,v)==Delivery::Rejected);
+    }
+    EXPECT(p->unit(12002,true,{17,111,12002,bad,5})==Delivery::Rejected);
+    EXPECT(!s.decodes && !s.sends && !s.keys);
+  }
+  {
+    auto p=open();
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    EXPECT(p->unit(12,true,au)==Delivery::Rejected && s.ends==1);
+  }
+  {
+    auto p=open(true);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    EXPECT(push(*p,first,2)==Delivery::Rejected && !s.decodes && s.decoder_close==1);
+  }
+}
+const f15_rescue recorder{&s,record};
+
+void incident(const CarPlay& p,unsigned stage,unsigned reason,uint64_t time,bool stored=true) {
+  const auto& e=p.last_incident();
+  EXPECT(e.version==F15_INCIDENT_ABI && e.area==F15_AREA_CARPLAY);
+  EXPECT(e.tick_ms==time && e.stage==stage && e.reason==reason);
+  EXPECT(p.incident_saved()==stored);
+  if (!s.log.empty()) {
+    const auto& written=s.log.back();
+    EXPECT(written.stage==e.stage && written.reason==e.reason && written.tick_ms==e.tick_ms);
+  }
+}
+
+void explicit_failures() {
+  EXPECT(!f15_rescue_save(recorder,nullptr));
+  {
+    auto p=open();
+    EXPECT(!p->last_incident().version && !p->incident_saved());
+    s.no_client=true;
+    EXPECT(p->step(42,true)==Delivery::Rejected && s.log.empty());
+    incident(*p,F15_STAGE_SETUP,F15_REASON_FAILURE,42,false);
+  }
+  {
+    auto p=open(false,true,recorder);
+    s.cap_answer=CHS_E_PENDING;
+    EXPECT(p->step(5,true)==Delivery::Negotiating && s.log.empty());
+    EXPECT(p->step(3005,true)==Delivery::Rejected && s.log.size()==1);
+    incident(*p,F15_STAGE_SETUP,F15_REASON_TIMEOUT,3005);
+  }
+  {
+    auto p=open(false,true,recorder);
+    EXPECT(p->step(9,true)==Delivery::Ready);
+    EXPECT(p->step(8,true)==Delivery::Ended);
+    incident(*p,F15_STAGE_CLOCK,F15_REASON_INVALID,9);
+  }
+  for(unsigned i=0;i<4;i++) {
+    auto p=open(true,true,recorder);
+    if (i==0) s.no_screen=true;
+    if (i==1) s.no_decoder=true;
+    if (i==2) s.event(CHS_EV_REFUSED,"refused");
+    if (i==3) s.probe_answer=CHS_E_OFF;
+    EXPECT(p->step(8,true)==Delivery::Rejected && s.log.size()==1);
+    incident(*p,i==0?F15_STAGE_SOURCE:i==1?F15_STAGE_DECODE:F15_STAGE_DISPLAY,F15_REASON_FAILURE,8);
+    EXPECT(!s.ends && s.closes==1);
+  }
+  {
+    auto p=open(false,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    s.claim_answer=CHS_E_PENDING;
+    EXPECT(push(*p,first,30)==Delivery::Busy);
+    EXPECT(push(*p,blank,31)==Delivery::Cleared && !s.releases && s.log.empty());
+    EXPECT(p->step(40,false)==Delivery::Ended && s.log.empty());
+  }
+  {
+    auto p=open(false,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    s.answer=CHS_E_BUSY;
+    EXPECT(push(*p,first,30)==Delivery::Busy);
+    EXPECT(p->step(31,true)==Delivery::Busy && s.log.empty());
+    s.answer=CHS_E_OFF;
+    EXPECT(p->step(50,true)==Delivery::Rejected && s.log.size()==1);
+    incident(*p,F15_STAGE_DISPLAY,F15_REASON_FAILURE,50);
+    EXPECT(p->step(51,true)==Delivery::Ignored && s.sends==2 && !s.releases);
+  }
+  {
+    auto p=open(false,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready && push(*p,first,20)==Delivery::Sent);
+    s.event(CHS_EV_FACTORY,"factory");
+    EXPECT(p->step(30,true)==Delivery::Yielded && s.log.empty());
+    EXPECT(!s.releases && !p->last_incident().version);
+  }
+  {
+    auto p=open(false,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready && push(*p,first,5)==Delivery::Sent);
+    fail_encoder=true;
+    EXPECT(push(*p,next,10)==Delivery::Rejected && s.log.size()==1);
+    fail_encoder=false;
+    EXPECT(push(*p,next,11)==Delivery::Ignored && s.sends==1 && !s.releases);
+    incident(*p,F15_STAGE_ENCODE,F15_REASON_FAILURE,10);
+  }
+  {
+    auto p=open(false,true,recorder);
+    EXPECT(p->step(5,true)==Delivery::Ready);
+    auto in=first.sample(6);
+    in.status=-1;
+    s.recursive=p.get();
+    s.saved=2; // The sink explicitly declined to confirm persistence.
+    EXPECT(p->step(6,true,&in)==Delivery::Rejected && !s.recursive && s.keys==1);
+    incident(*p,F15_STAGE_DECODE,F15_REASON_FAILURE,6,false);
+    EXPECT(push(*p,next,7)==Delivery::Sent && s.sends==1);
+    s.saved=1;
+    auto wrong=next.sample(9);
+    wrong.capacity.y=1;
+    EXPECT(p->step(9,true,&wrong)==Delivery::Rejected);
+    incident(*p,F15_STAGE_INPUT,F15_REASON_INVALID,9);
+    EXPECT(p->step(10,false)==Delivery::Ended && s.log.size()==2);
+  }
+  {
+    auto p=open(true,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    for(unsigned n=1;n<=3;n++)
+      EXPECT(p->step(1+n*CarPlay::KeyMs,true)==Delivery::Waiting && s.keys==n && s.log.empty());
+    EXPECT(p->step(8001,true)==Delivery::Rejected && s.keys==3 && s.log.size()==1);
+    incident(*p,F15_STAGE_SOURCE,F15_REASON_TIMEOUT,8001);
+  }
+}
+
+#if defined(__EXCEPTIONS) || defined(__cpp_exceptions)
+void exceptions() {
+  const uint8_t payload[]={0,0,1,0x65};
+  const AccessUnit unit{17,111,12,payload,sizeof payload};
+  for(auto f:{OpenHud,Poll,Caps,Probe,OpenDecoder,Start}) {
+    auto p=open(true,true,recorder);
+    s.faults=f;
+    EXPECT(p->step(9,true)==Delivery::Rejected);
+    const unsigned where=f==OpenHud?F15_STAGE_SETUP:f==OpenDecoder?F15_STAGE_DECODE:
+                         f==Start?F15_STAGE_SOURCE:F15_STAGE_DISPLAY;
+    incident(*p,where,F15_REASON_EXCEPTION,9);
+    EXPECT(p->step(10,true)==Delivery::Ignored && s.opens==1 && s.log.size()==1);
+    p.reset();
+    EXPECT(s.closes==(f==OpenHud?0u:1u) && s.ends==(f==Start?1u:0u));
+    EXPECT(s.decoder_close==(f==Start?1u:0u) && !s.claims && !s.sends);
+  }
+  for(auto f:{Decode,Capacity,Claim,Draw}) {
+    auto p=open(true,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    s.faults=f;
+    EXPECT(p->unit(12,true,unit)==Delivery::Rejected);
+    EXPECT(p->unit(13,true,unit)==Delivery::Ignored);
+    const bool display=f==Draw || f==Claim;
+    incident(*p,display?F15_STAGE_DISPLAY:F15_STAGE_DECODE,F15_REASON_EXCEPTION,12);
+    p.reset();
+    EXPECT(s.decodes==1 && !s.keys && !s.releases && s.claims==unsigned(display));
+    EXPECT(s.sends==unsigned(f==Draw) && s.closes==1 && s.ends==1 && s.decoder_close==1);
+  }
+  for(auto f:{Release,CloseHud}) {
+    auto p=open(false,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready && push(*p,first,6)==Delivery::Sent);
+    s.event(CHS_EV_OWNED);
+    s.owner();
+    s.faults=f;
+    EXPECT(push(*p,blank,8)==Delivery::Rejected);
+    incident(*p,f==Release?F15_STAGE_DISPLAY:F15_STAGE_SHUTDOWN,F15_REASON_EXCEPTION,8);
+    EXPECT(push(*p,next,10)==Delivery::Ignored);
+    p.reset();
+    EXPECT(s.releases==1 && s.sends==1 && s.closes==1 && s.ends==1 && s.log.size()==1);
+  }
+  {
+    auto p=open(false,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    s.faults=Key;
+    EXPECT(p->step(2001,true)==Delivery::Rejected && s.keys==1);
+    incident(*p,F15_STAGE_SOURCE,F15_REASON_EXCEPTION,2001);
+    EXPECT(p->step(4001,true)==Delivery::Ignored && s.keys==1);
+  }
+  {
+    auto p=open(true,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    s.faults=Draw|Stop|CloseDecoder|CloseHud|Logger;
+    EXPECT(p->unit(12,true,unit)==Delivery::Rejected);
+    EXPECT(s.log.size()==4 && s.sends==1 && !s.releases);
+    for(unsigned i=0;i<3;i++)
+      EXPECT(s.log[i].stage==F15_STAGE_SHUTDOWN && s.log[i].reason==F15_REASON_EXCEPTION);
+    // A one-record sink must still see the initial failure after cleanup.
+    incident(*p,F15_STAGE_DISPLAY,F15_REASON_EXCEPTION,12,false);
+    p.reset();
+    EXPECT(s.closes==1 && s.decoder_close==1 && s.ends==1 && s.log.size()==4);
+  }
+  {
+    auto p=open(true,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    s.faults=Stop|CloseDecoder|CloseHud;
+    EXPECT(p->step(7,false)==Delivery::Rejected);
+    incident(*p,F15_STAGE_SHUTDOWN,F15_REASON_EXCEPTION,7);
+    EXPECT(s.log.size()==3 && s.closes==1 && s.decoder_close==1 && s.ends==1);
+  }
+  {
+    auto p=open(true,true,recorder);
+    EXPECT(p->step(5,true)==Delivery::Ready);
+    s.faults=Stop|CloseDecoder|CloseHud|Logger;
+    // Leaving scope without a cancellation must also release each handle.
+  }
+  EXPECT(s.log.size()==3 && s.closes==1 && s.decoder_close==1 && s.ends==1);
+}
+#endif
+} // namespace
+
+int main() {
+  negotiation();
+  lifecycle();
+  deadline();
+  priority();
+  compressed();
+  explicit_failures();
+#if defined(__EXCEPTIONS) || defined(__cpp_exceptions)
+  exceptions();
+#endif
+  std::printf("CarPlay session: %u checks, 0 failed. Secondary selection and HUD arbitration tested.\n",checks);
+}

@@ -39,8 +39,20 @@ jobs:
           python3 -m venv build-ci
           build-ci/bin/python3 -I -m pip --disable-pip-version-check install --no-index --no-deps --require-hashes -r .github/coverage-requirements.txt
           echo "$PWD/build-ci/bin" >> "$GITHUB_PATH"
-      - name: Test the simulator, codec, preview and coverage
+      - name: Verify the pinned WebAssembly compiler
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
+            --retry 3 --max-time 180 --max-filesize 55800460 -o zig.tar.xz \
+            https://ziglang.org/download/0.15.2/zig-x86_64-macos-0.15.2.tar.xz
+          echo '375b6909fc1495d16fc2c7db9538f707456bfc3373b14ee83fdd3e22b3d43f7f  zig.tar.xz' | shasum -a 256 -c -
+          tar xf zig.tar.xz
+          echo "$RUNNER_TEMP/zig-x86_64-macos-0.15.2" >> "$GITHUB_PATH"
+      - name: Test the simulator, codec, cockpit and coverage
         run: make ci
+      - name: Verify the read-only menu bridge with pinned iDriveDeck test doubles
+        run: python3 -I -B tests/deck_compat.py --download
 
   codeql:
     name: CodeQL (${{ matrix.language }})

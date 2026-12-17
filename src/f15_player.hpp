@@ -23,9 +23,16 @@ struct Target {
   unsigned width, height;
 };
 struct Layout { unsigned phone_w, phone_h, output_w, output_h; int x, y; };
+// Stop on the first mismatch, also checking the exact terminator. This
+// works on both the native and the freestanding browser build.
+inline bool matchesFamily(const char* family) {
+  constexpr char expected[]="bmw-f15-6wa";
+  for (size_t i=0;i<sizeof expected;i++) if (family[i]!=expected[i]) return false;
+  return true;
+}
 inline bool layout(const Target& t, Layout& plan) {
   plan = {};
-  if (!t.family || strcmp(t.family, "bmw-f15-6wa") != 0 ||
+  if (!t.family || !matchesFamily(t.family) ||
       !t.explicitly_selected || !t.windshield || !t.bitmap || !t.waze_banner ||
       t.x || t.y || t.width != W || t.height != H) return false;
   plan = {SourceW, H, W, H, 0, 0};

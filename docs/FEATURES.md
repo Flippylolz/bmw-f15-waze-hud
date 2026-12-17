@@ -2,11 +2,11 @@
 
 The aim is a **turn card on the windshield**. Each input already contains a drawn arrow, distance and street. The code selects pixels. It has no route engine, OCR, font substitution, GPS feed or Waze API client. The supplied roads and distances are illustrations.
 
-[Preview](preview.html) · [Verification](VERIFICATION.md) · [Source history](../SOURCES.md) · [Change log](../CHANGELOG.md)
+[Cockpit](COCKPIT.md) · [Preview](preview.html) · [Verification](VERIFICATION.md) · [Source history](../SOURCES.md) · [Change log](../CHANGELOG.md)
 
 ## 1. Explore the five steps
 
-Open `docs/preview.html` locally. All examples work offline with JavaScript enabled. Choose a step with the buttons, use Left and Right to move through them or press Home and End to jump. The display stops at either end. Screen readers get the current manoeuvre and the selected button state. The two images stack on narrow screens.
+Open [the interactive cockpit](COCKPIT.md) for private PNG processing and the [mode](CONTROLS.md) and [fault](FAULTS.md) workflows. For a side-by-side pixel comparison, open `docs/preview.html` locally. All examples work offline with JavaScript enabled. Choose a step with the buttons, use Left and Right to move through them or press Home and End to jump. The display stops at either end. Screen readers get the current manoeuvre and the selected button state. The two images stack on narrow screens.
 
 The left image is a **synthetic secondary display**, separate from the centre console. The right image comes from the same raw output as the renderer test. Black represents unlit pixels. The browser may enlarge the image to fit the window. Optical brightness, placement relative to the speedometer, flicker and legibility through the windshield are outside this model.
 
@@ -40,7 +40,7 @@ build/card bgra source < fixtures/next.bgra > build/before.png
 | `bgra` | 172,800 bytes | 288 × 150, 8-bit B, G, R, A bytes, rows from the top |
 | `i420` | 64,800 bytes | 288 × 150 full-range BT.601 Y, then 144 × 75 U and 144 × 75 V, 8 bits per sample |
 
-Use `build/card i420 png` or `build/card i420 pixels` with the same redirection for an existing, decoded planar frame. The converter does not open compressed video or live streams. Raw output is exactly 171,600 bytes. PNG output uses RGB on black. The `source` option accepts only BGRA and deliberately includes the entire input map. Keep any personal imagery private.
+Use `build/card i420 png` or `build/card i420 pixels` with the same redirection for an existing, decoded planar frame. The converter handles one decoded frame. [The replay tool](REPLAY.md) accepts a series of decoded pictures. [The CarPlay adapter](CARPLAY.md) accepts Annex B input when a decoder is supplied. Raw output is exactly 171,600 bytes. PNG output uses RGB on black. The `source` option accepts only BGRA and deliberately includes the entire input map. Keep any personal imagery private.
 
 | Exit | Meaning |
 | ---: | --- |
@@ -49,7 +49,7 @@ Use `build/card i420 png` or `build/card i420 pixels` with the same redirection 
 | 2 | Invalid arguments, terminal I/O or incorrect input length. |
 | 4 | The compressed card failed the size check. No card is returned. |
 
-The converter has no state between invocations. It only measures the encoded length. It exports pixels or a PNG, never a transport message. Shell redirection can create an empty file when a command fails, so check the exit code.
+The converter carries no picture state between invocations. Unexpected failures can leave a [local recovery report](RECOVERY.md). It only measures the encoded length. It exports pixels or a PNG, never a transport message. Shell redirection can create an empty file when a command fails, so check the exit code.
 
 ## 3. Select the simulated display
 
@@ -60,7 +60,7 @@ The converter has no state between invocations. It only measures the encoded len
 - If the factory display or another app owns either area, selection yields. The simulator makes no attempt to displace an existing owner.
 - `WazeNormal` and `WazeFull` both plan a 288 × 150 phone image and 286 × 150 output at (0, 0). `Disabled` withdraws an active card when the area is free. Unsupported requests decline presentation. The mode is supplied by the caller. It cannot identify which app is on a phone.
 
-The adapter produces local `chs_bitmap` structures. A test shim passes them synchronously to the host backend. The pixel pointer is borrowed until the next call on that adapter. The adapter has no live CarPlay negotiation, clusterhud session or interprocess connection. The separate macOS test uses VideoToolbox to produce and decode synthetic video.
+The adapter produces local `chs_bitmap` structures. A test shim passes them synchronously to the host backend. The pixel pointer is borrowed until the next call on that adapter. The [session layer](CARPLAY.md) negotiates the secondary display with a provider and handles ownership through a caller-supplied clusterhud client. The macOS test uses VideoToolbox to produce and decode synthetic video.
 
 ## 4. Extract a card
 
@@ -104,5 +104,7 @@ The [independent encoder](../vendor/clusterhud/src/render/f15_6wa.c) takes an al
 The [host patch](../patches/clusterhud-v0.5.17-host.patch) stages a whole card on the hidden surface. The first accepted card selects surface 21 and switches the frame. Later cards alternate 22 and 21. A matching simulated bitmap reply must arrive before the swap. At that moment the backend checks the selected family, display, geometry, expected hidden surface, factory priority and pending clears again. If the factory takes over or the selected layout is lost, the backend drops its F15 state without clearing the new owner’s image. Refused, expired, malformed or unanswered image submissions cannot promote the pending card. There is no automatic replay of a stale F15 image on a type change. Withdrawal removes both images and switches back to the guidance frame if a card was visible. The test only checks bitmap replies and simulated ordering. It cannot establish physical visibility or the actual vehicle’s response format.
 
 ## 7. Make changes reproducible
+
+The [cockpit](COCKPIT.md) runs the native turn mask, packet size check, [control choices](CONTROLS.md) and [engine report workflow](FAULTS.md) compiled into a standalone WebAssembly module. The [host adapter](IDRIVE.md) routes iDrive events to the same controllers via the [dispatcher](../src/f15_suite.hpp). See the [C interface](NATIVE_HOST.md) for integration with an authorised host.
 
 The source [audit](../tools/audit.py), [fixture generator](../tools/fixtures.c), [test runner](../tests/run.py), [PNG checks](../tests/card_checks.py) and [preview generator](../tools/preview.py) are documented in [Verification](VERIFICATION.md). When adding a feature, update this guide, the test matrix and the change log. Label any new evidence as synthetic, bench or vehicle data and keep identifying material out of public commits.

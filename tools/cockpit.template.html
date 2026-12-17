@@ -1,0 +1,1093 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>X5 F15 · Offline cockpit</title>
+<style>
+*{box-sizing:border-box}
+:root{
+  --base:#0d1015;--pane:#141820;--line:#303640;--ink:#f3f5f8;--soft:#aab3c1;
+  --gold:#ffb561;--warm:#32261e;--shadow:#090b0f;
+  --mono:ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 30% -10%,#1d222b,transparent 58%),var(--base);
+  color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+main{width:min(1200px,92%);margin:auto;padding:0 0 25px}
+header,.brand,nav,button,a,.title,.readout,.bar,.actions,.scenario,.key,.tag,footer,.row,.notice,.item,.size{
+  display:flex;align-items:center}
+header,.title,.readout,.bar,.row,.notice,.item,footer{justify-content:space-between}
+button,a,select,textarea,input{font:inherit;color:inherit}
+button,a,select,label[for=repair],input{cursor:pointer}
+button,a,select{background:transparent;text-decoration:none;font-weight:550;font-size:15px;line-height:1.2;
+  justify-content:center;gap:8px;min-height:43px;padding:10px 15px;border:1px solid var(--line);border-radius:8px}
+button:disabled,select:disabled{opacity:.42;cursor:default}
+button:hover:enabled,a:hover,select:hover{border-color:var(--gold);background:#ffffff08}
+:focus-visible{outline:2px solid #fff;outline-offset:3px}
+svg{display:block;flex:none}
+.icon{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+h1,h2,h3,p,figure,dl,dd{margin:0}
+h1{font-size:clamp(29px,3vw,39px);line-height:1.17;letter-spacing:-.043em;font-weight:590}
+h2{font-size:24px;line-height:1.23;letter-spacing:-.035em;font-weight:570}
+h3{font-size:18px;line-height:1.25;font-weight:540;letter-spacing:-.018em}
+p,small,dt,footer{color:var(--soft);font-size:14px}
+small{display:block}
+strong{font-weight:600}
+.eyebrow{font-size:11px;font-weight:630;line-height:1.25;letter-spacing:.145em;text-transform:uppercase;color:var(--soft)}
+header{height:84px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:1fr auto 1fr}
+@media(min-height:530px){
+  header{position:sticky;top:0;z-index:2}
+  header::before{content:"";position:absolute;inset:0 -1% 0;z-index:-1;background:#11151bea;backdrop-filter:blur(15px)}
+  html{scroll-padding-top:135px}
+}
+.brand{gap:14px;white-space:nowrap;line-height:1}
+.brand svg{height:37px;width:62px;color:var(--gold)}
+.brand strong{font-size:23px;letter-spacing:-.045em;font-style:italic}
+.brand span{padding-left:12px;border-left:1px solid #47515e;color:var(--soft);font:15px var(--mono);letter-spacing:.02em}
+nav{height:100%;gap:12px}
+nav button{height:100%;font-size:16px;font-weight:500;gap:11px;position:relative;padding-inline:20px;
+  color:var(--soft);border:0;border-radius:0}
+nav button[aria-current=page]{color:var(--gold);background:linear-gradient(transparent 46%,#ee913508)}
+nav button[aria-current=page]::after{content:"";position:absolute;inset:auto 0 -1px;background:var(--gold);height:2px;
+  box-shadow:0 -1px 14px #fca6525c}
+nav .icon{width:23px;height:23px}
+.tag{justify-self:end;gap:10px}
+.tag::before,.signal::before{content:"";background:var(--gold);width:7px;height:7px;border-radius:50%;
+  box-shadow:0 0 10px #f3a44866;display:inline-block}
+.tag span{font-size:14px;font-weight:520}
+.tag small{font-size:12px}
+.title{padding:32px 0 24px;gap:12px}
+.title p{margin-top:7px;font-size:15px}
+.frame-tools{display:flex;align-items:center;gap:21px;white-space:nowrap}
+.switch{border:0;padding:7px 3px 7px 8px;gap:12px;color:#ccd3dc}
+.switch span{flex:none;display:flex;align-items:center;border:1px solid #5b6270;background:#292f39;width:45px;height:25px;border-radius:16px}
+.switch span::after{content:"";width:17px;height:17px;border-radius:50%;background:#cbd2dc;margin:3px}
+.switch[aria-checked=true] span{background:var(--gold);border-color:var(--gold);justify-content:flex-end}
+.switch[aria-checked=true] span::after{background:#211b16}
+.grid{display:grid;grid-template-columns:minmax(0,2.1fr) minmax(290px,1fr);gap:20px}
+.pane,.glass{border:1px solid var(--line);border-radius:15px;background:var(--pane)}
+.pane{padding:clamp(17px,2vw,26px)}
+.glass{position:relative;overflow:hidden;background:#0b0f15;isolation:isolate;min-height:320px}
+.scene,.projection,.glass figcaption{position:absolute}
+.scene{width:100%;height:100%;inset:0}
+.glass figcaption{inset:22px 23px auto;display:flex;justify-content:space-between;align-items:center;
+  text-shadow:0 1px 5px #000b}
+.glass .eyebrow{color:#d2dbe5}
+.glass .size{font-size:12px;letter-spacing:.035em;color:#adbaca}
+.projection{width:min(69%,465px);height:auto;left:max(26.54%,calc(50% - 158.1px));top:17%;
+  mix-blend-mode:screen}
+:is(#source,#local-source){display:block;background:var(--shadow);border-radius:8px;width:100%;height:auto;
+  margin:17px 0 20px;box-shadow:0 0 0 1px #343a44}
+.source{display:flex;flex-direction:column;justify-content:center}
+.size{font-size:12px;color:var(--soft);gap:7px;font-family:var(--mono)}
+.size .icon{width:15px;height:15px}
+.source h2{font-size:clamp(19px,2vw,25px)}
+.source p{margin-top:4px;font-size:15px;letter-spacing:-.01em}
+#overlay{position:absolute;left:0;right:0;top:31%;text-align:center;letter-spacing:.01em;
+  font-size:clamp(17px,2vw,24px);text-shadow:0 0 12px #020711}
+#overlay small{margin-top:5px;color:#c4cbd7}
+.route{margin-top:24px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.route button{border:1px solid var(--line);background:#151921;gap:13px;padding:15px 7px;position:relative;
+  border-radius:10px;font-size:18px;font-weight:540;letter-spacing:-.02em}
+.route .icon{color:var(--soft);width:27px;height:27px;stroke-width:2}
+.route button[aria-pressed=true],.choices button[aria-pressed=true]{
+  background:linear-gradient(150deg,#392c22,#261f1b);border-color:#b87f42;color:var(--gold)}
+.route button[aria-pressed=true] .icon{color:inherit}
+.route button span{font:11px var(--mono);color:var(--soft);margin-right:5px}
+.bar{margin-top:29px;padding:21px 0 18px;gap:14px;border-top:1px solid var(--line)}
+.scenario{gap:15px}
+.scenario select{font-size:15px;min-width:176px;padding-block:9px}
+option{background:var(--pane)}
+#conditions{max-width:49ch}
+.text{border-color:transparent;color:var(--soft);padding:8px}
+footer{padding-top:2px;font-size:13px;gap:10px}
+details{padding-top:10px;color:var(--soft);font-size:13px}
+summary{cursor:pointer;width:fit-content}
+summary:hover{color:var(--gold)}
+details pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
+.key{gap:6px;white-space:nowrap}
+kbd{font:13px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;border:1px solid #414957;background:#161b22;padding:1px 6px;border-radius:5px}
+.controls{padding:0 26px}
+.row{padding:24px 0;gap:20px;min-height:100px}
+.row+.row,.item+.item{border-top:1px solid var(--line)}
+.row small{margin-top:5px;font-size:13px}
+.choices{display:flex;align-items:stretch;gap:5px;width:min(56%,360px);flex:none}
+.choices button{flex:1;background:#1a1f28;border-radius:7px;font-weight:550;padding:12px 4px;min-height:45px}
+.side{background:linear-gradient(150deg,#191f28 0%,#131820 80%);display:flex;flex-direction:column}
+.side h2{margin:15px 0 7px}
+.side p{font-size:15px}
+.signal{display:inline-flex;align-items:center;gap:9px;color:var(--gold)}
+.readout{gap:10px;padding-block:11px;border-bottom:1px solid var(--line)}
+.readout dd{font-size:15px;font-weight:540}
+.readout:last-child{border-bottom:0}
+dl{margin-top:auto;padding-top:21px}
+.actions{gap:10px;flex-wrap:wrap}
+.primary{color:#281a0b;background:var(--gold);border-color:var(--gold);font-weight:620}
+.primary:hover:enabled{color:#100c09;background:#ffc987}
+.empty{display:grid;place-content:center;justify-items:center;min-height:277px;gap:9px;text-align:center;padding:15px 0}
+.empty svg{width:62px;height:52px;color:var(--soft);stroke-width:1.05;margin-bottom:8px}
+.empty p{max-width:290px}
+#report .bar{margin:0 0 10px;padding:0 0 17px;border:0;border-bottom:1px solid var(--line)}
+.item{gap:18px;padding:16px 0;align-items:flex-start}
+.item strong{font:600 19px var(--mono);letter-spacing:.018em}
+.item small{font:12px var(--mono);color:#bac2ce;margin-top:3px}
+.item p{overflow-wrap:anywhere;white-space:pre-wrap;margin-top:4px}
+.item span{color:var(--gold);font-size:13px;padding:4px 10px;background:var(--warm);border-radius:6px}
+.item span[data-kind=Permanent]{color:#ffb0ac;background:#361f22}
+#report{min-height:351px}
+#review{margin-top:auto;padding-top:22px}
+#review label{display:flex;align-items:center;gap:11px;line-height:1.3;font-size:15px}
+input[type=checkbox]{width:19px;height:19px;flex:none;accent-color:var(--gold);margin:0}
+#arm{width:100%;margin-top:16px}
+#archive-panel{margin-top:20px}
+.notice{gap:12px}
+.notice a{flex:none}
+pre,textarea{white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;background:var(--shadow);border:1px solid var(--line);color:#dce1e9;
+  width:100%;font:14px/1.6 var(--mono);border-radius:8px;margin:16px 0 0;padding:13px;max-height:200px}
+textarea{resize:vertical;min-height:122px}
+textarea::placeholder{color:#9aa8bb}
+dialog{background:var(--pane);border:1px solid #444d5c;border-radius:15px;box-shadow:0 24px 100px #0009;
+  color:var(--ink);padding:clamp(18px,3.8vw,32px);width:min(460px,92vw);max-height:92vh}
+dialog::backdrop{background:#06090ed1;backdrop-filter:blur(4px)}
+dialog h2{margin:13px 0 12px;font-size:28px}
+dialog p{color:#ccd3dc;font-size:15px}
+dialog .actions{margin-top:26px;justify-content:flex-end}
+dialog .actions button{flex:1}
+dialog .eyebrow{color:var(--gold)}
+dialog pre{max-height:min(230px,32vh)}
+#example{font-size:14px;padding:4px 0;color:var(--gold);min-height:34px}
+#sample{margin:19px 0 14px}
+#credit{font-size:12px}
+#image-error,#error{color:#ffc1a8;padding:10px 0;font-size:15px}
+#cockpit-nav[hidden]+.tag{grid-column:-2}
+#recovery{margin-top:16px}
+#recovery.stopped{width:min(100%,735px);margin:clamp(22px,6vh,60px) auto}
+#unavailable{margin-bottom:20px}
+#unavailable .eyebrow{color:var(--gold)}
+#unavailable h1{margin-top:10px;outline:none}
+#unavailable p{margin:8px 0 18px;font-size:16px}
+#incident{margin:0;padding:13px 17px;border-radius:12px;border:1px solid var(--line);background:var(--pane)}
+#incident summary{color:var(--gold);font-size:15px;font-weight:550}
+#incident p,#incident .actions{margin-top:12px}
+#incident textarea{font-size:13px;line-height:1.55;word-break:break-all;margin:12px 0 0;display:block}
+#incident .actions>*{flex:1;white-space:nowrap;color:var(--ink)}
+#incident .actions>:last-child{color:#ffc5ac}
+#incident .manual{color:#ffd196;font-weight:550}
+#report-message:not(:empty){margin-top:12px;color:var(--gold)}
+@media(max-width:550px){
+  #incident .actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #incident .actions>*{padding:10px 5px;font-size:14px}
+  #incident textarea{min-height:145px}
+}
+@media(min-width:1000px) and (max-height:805px){
+  header{height:69px}.title{padding:22px 0 18px}.title h1{font-size:32px}
+  .source{padding:18px 22px}.source :is(img,canvas){max-height:159px;object-fit:contain;align-self:center;max-width:306px}
+  .route{margin-top:18px}.bar{margin-top:22px;padding:16px 0 12px}
+  .row{min-height:90px;padding:20px 0}
+}
+@media(max-width:1050px){
+  main{width:94%}nav{gap:3px}nav button{padding-inline:13px;font-size:15px;gap:8px}
+  .brand{gap:9px}.brand svg{width:46px}.brand strong{font-size:21px}.brand span{padding-left:9px;font-size:14px}
+  .tag{gap:7px}.tag small{font-size:11px}.tag span{font-size:13px}
+  .grid{gap:15px;grid-template-columns:minmax(0,1.9fr) minmax(265px,1fr)}
+  .route button{gap:8px}.route button span{margin-right:2px}.scenario{gap:10px}
+  .row{gap:10px}.controls{padding:0 18px}.row h3{font-size:17px}
+  .choices{width:52%}.choices button{font-size:14px}.row small{max-width:26ch}
+}
+@media(max-width:895px){
+  header{height:auto;grid-template-columns:1fr 1fr;row-gap:5px;padding-top:15px}
+  nav{grid-row:2;grid-column:span 2;width:100%;height:56px;justify-content:space-between}
+  nav button{padding:0 4px;flex:1}
+  .title{padding:22px 0 17px}.title p{font-size:14px}
+  .grid{grid-template-columns:minmax(0,1.6fr) minmax(236px,1fr)}
+  .grid.management{grid-template-columns:minmax(0,1.7fr) minmax(223px,1fr)}
+  .row{display:block;padding:15px 0}.choices{width:100%;margin-top:12px}.row small{max-width:none}
+  .glass{min-height:270px}.glass figcaption{inset:16px 15px auto}
+  .projection{width:min(75%,370px);left:max(25%,calc(50% - 125.8px))}.route button span{display:none}
+  .route{gap:7px;margin-top:16px}.route button{padding:12px 3px;font-size:16px}
+  .route .icon{width:23px}
+  .scenario{display:grid;grid-template-columns:auto 1fr}.scenario p{grid-column:1/-1}
+  .bar{align-items:flex-start;margin-top:22px;padding-top:16px}
+  .key{display:none}
+}
+@media(max-width:690px){
+  main{width:min(92%,520px)}
+  .brand strong{font-size:20px}.tag small{font-size:11px}.brand span{font-size:12px}
+  nav{gap:5px}nav button{font-size:14px;gap:6px}nav .icon{width:19px;height:19px}
+  .title{align-items:flex-start;flex-wrap:wrap;gap:13px}.title h1{font-size:27px}.title p{font-size:13px;margin-top:4px}
+  #navigation .title{display:block}
+  .frame-tools{margin-top:11px;gap:10px;justify-content:space-between}
+  #open-png{min-height:39px;font-size:14px;padding:8px 11px}
+  #navigation .title p{display:none}#navigation .title h1{font-size:24px}
+  .switch{font-size:13px;gap:7px;padding:0}.switch span{width:39px;height:23px}.switch span::after{width:15px;height:15px}
+  .grid,.grid.management{grid-template-columns:1fr;gap:14px}
+  #route-grid{display:contents}#navigation{display:flex;flex-direction:column}
+  .glass{min-height:0;aspect-ratio:1.74;order:1;border-radius:11px}
+  .projection{top:18%;width:75%;left:25%}.glass figcaption{inset:14px 15px auto}
+  .glass .eyebrow{font-size:10px}.glass .size{font-size:11px}
+  .source{order:3;display:grid;grid-template-columns:40% minmax(0,1fr);align-content:center;gap:0 16px;
+    margin-top:17px;padding:14px;border-radius:10px}
+  .source .notice{grid-column:2;align-self:end;margin-bottom:6px}.source .size{display:none}
+  :is(#source,#local-source){grid-column:1;grid-row:1/3;align-self:center;margin:0;border-radius:5px}
+  .source h2{font-size:16px}.source p{font-size:13px;margin-top:3px}.source figcaption{align-self:start}
+  .route{order:2;gap:5px;margin-top:11px}.route button{flex-direction:column;gap:3px;font-size:14px;padding:9px 0;border-radius:7px}
+  .route .icon{height:21px}
+  .title .actions{width:100%;flex-wrap:nowrap}.title .actions button{flex:1;font-size:14px;padding:8px}
+  .controls{padding:0 15px}.row{display:flex;gap:12px}.choices{margin:0;width:54%;gap:4px}
+  .choices button{border-radius:6px;font-size:14px;min-height:43px}.row h3{font-size:16px}
+  .row small{font-size:12px}
+  .side h2{font-size:21px;margin:11px 0 6px}dl{padding-top:12px}.readout{padding-block:7px}
+  #report{min-height:205px}.empty{min-height:165px}.empty svg{width:40px;height:36px;margin:0}
+  .notice h3{font-size:16px}
+  .bar{position:relative;margin-top:19px;gap:0;padding:15px 0 11px}
+  .bar .text{font-size:13px;position:absolute;right:0;top:15px;padding-inline:4px;gap:5px}
+  .scenario{width:100%;grid-template-columns:auto 1fr;gap:10px}.scenario select{width:calc(100% - 86px);min-width:0;font-size:15px;padding-inline:9px}
+  .scenario p{font-size:13px}.eyebrow{font-size:10px}
+  footer{font-size:12px}textarea{font-size:16px}
+}
+@media(max-width:470px){
+  nav button{font-size:13px;flex-direction:column;gap:5px}nav{height:62px}
+  #navigation .title h1{font-size:22px}.title{padding:14px 0 12px}
+  .row{display:block;padding:12px 0}.row small{display:none}.choices{width:100%;margin-top:8px;max-width:none}
+  .scenario{grid-template-columns:1fr;gap:6px}.scenario select{width:calc(100% - 86px);margin:0}
+  .bar .text{top:34px}.brand svg{width:41px}.source{padding:11px;gap:0 12px}
+  .source h2{font-size:15px}.source .eyebrow{font-size:9px}.source .notice{margin-bottom:4px}
+  .title>button:not(.switch){font-size:14px;min-height:38px;padding-inline:11px}
+  .title h1{font-size:24px}#controls .title p{display:none}#controls .title{align-items:center}
+}
+@media(max-width:376px){
+  #open-png{padding:7px 8px;font-size:13px;gap:4px}
+  .brand{gap:6px}.tag{gap:5px}.tag small{font-size:10px}.tag span{font-size:12px}
+  #navigation .title h1{font-size:19px}.switch{font-size:12px}.route button{font-size:13px}
+  .source{grid-template-columns:35% minmax(0,1fr)}
+  .title h1{font-size:22px}#controls .title{gap:8px}
+  .actions button{gap:5px;padding-inline:8px}.actions .icon{display:none}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+  <symbol id="hud" viewBox="0 0 24 24"><path d="M1 5q11-3.5 22 0l-2.8 14.5q-8.2-2-16.4 0Z"/><path d="M10 15V9h6m-2.5-2.5L16 9l-2.5 2.5"/></symbol>
+  <symbol id="tune" viewBox="0 0 24 24"><path d="M3 5h10m4 0h4M3 12h3m4 0h11M3 19h8m4 0h6"/><circle cx="15" cy="5" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="13" cy="19" r="2"/></symbol>
+  <symbol id="engine" viewBox="0 0 24 24"><path d="M4.5 9h2L9 6h6l2 3h2v3h1.7l1-2H23v9h-1.3l-1-2H19v2h-9l-3.5-3h-2ZM1 9v7m.5-3.5h3M12 3v3M9 3h6"/></symbol>
+  <symbol id="day" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v2m11 9h-2M3 12H1m11 9v2M5 5l1 1m13 13-1-1m1-13-1 1M5 19l1-1"/></symbol>
+  <symbol id="night" viewBox="0 0 24 24"><path d="M20.5 15a9.5 9.5 0 0 1-12-12 9.5 9.5 0 1 0 12 12Z"/></symbol>
+  <symbol id="right" viewBox="0 0 24 24"><path d="M5 20V9q0-2 2-2h13m-4.5-4.5L20 7l-4.5 4.5"/></symbol>
+  <symbol id="left" viewBox="0 0 24 24"><path d="M19 20V9q0-2-2-2H4m4.5-4.5L4 7l4.5 4.5"/></symbol>
+  <symbol id="finish" viewBox="0 0 24 24"><path d="M5 21V4h14l-3 5 3 5H5"/></symbol>
+  <symbol id="restart" viewBox="0 0 24 24"><path d="M4.5 9A8 8 0 1 1 4 15M4 3v6h6"/></symbol>
+  <symbol id="image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m3 17 4-3 3 2 6-5 5 5"/></symbol>
+  <symbol id="remove" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+</svg>
+<main>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 78 46" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M10 18l7-12q22-4 44 0l7 12m-58 0-5-2-1 3 5 2-2 6 1 11h7l1-3h46l1 3h7l1-11-2-6 5-2-1-3-5 2M11 18q28-3 56 0"/>
+      <path d="M11 22l13 2 2 4H15l-3-2m55-4-13 2-2 4h11l3-2M36 22h-7l2 7h6v-6Zm6 0h7l-2 7h-6v-6ZM22 35l4-3h26l4 3"/>
+    </svg>
+    <strong>X5</strong><span>F15</span>
+  </div>
+  <nav id="cockpit-nav" aria-label="Cockpit screens">
+    <button id="nav-waze" aria-controls="navigation" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#hud"/></svg>Waze HUD</button>
+    <button id="nav-bm3" aria-controls="controls"><svg class="icon" aria-hidden="true"><use href="#tune"/></svg>bootmod3</button>
+    <button id="nav-faults" aria-controls="faults"><svg class="icon" aria-hidden="true"><use href="#engine"/></svg>Engine codes</button>
+  </nav>
+  <div class="tag"><div><span>Offline simulator</span><small>No vehicle connection</small></div></div>
+</header>
+<noscript><p>Open the downloaded page in a browser with JavaScript and WebAssembly enabled.</p></noscript>
+<section id="recovery" hidden aria-label="Simulator recovery">
+  <div id="unavailable" role="alert" hidden>
+    <div class="eyebrow">Offline cockpit · Recovery</div>
+    <h1 id="stopped-title" tabindex="-1">Simulator stopped</h1>
+    <p id="stop-reason">An unexpected error interrupted this session. Reload to start fresh. Pending actions won’t run again.</p>
+    <button id="restart-app" class="primary"><svg class="icon" aria-hidden="true"><use href="#restart"/></svg>Reload simulator</button>
+  </div>
+  <details id="incident">
+    <summary>Last local error report</summary>
+    <p id="saved-status"></p>
+    <p>Only app details and recent actions appear here. Nothing is uploaded.</p>
+    <textarea id="report-json" readonly aria-label="Error report JSON" spellcheck="false" autocomplete="off" rows="5"></textarea>
+    <div class="actions">
+      <a id="save-json" download="F15-recovery.json"><svg class="icon" aria-hidden="true"><use href="#down"/></svg>Save JSON</a>
+      <button id="copy-json">Copy</button>
+      <button id="select-json">Select all</button>
+      <button id="delete-json">Delete report</button>
+    </div>
+  </details>
+  <p id="report-message" role="status"></p>
+</section>
+<div id="deck" hidden>
+<section id="navigation" aria-labelledby="waze-title">
+  <div class="title">
+    <div><h1 id="waze-title">Waze via CarPlay</h1><p>Choose a route step or open a local CarPlay image.</p></div>
+    <div class="frame-tools">
+      <button id="open-png"><svg class="icon" aria-hidden="true"><use id="frame-icon" href="#image"/></svg><span id="frame-action">Open PNG</span></button>
+      <button id="takeover" class="switch" role="switch" aria-checked="false">Factory navigation<span aria-hidden="true"></span></button>
+    </div>
+  </div>
+  <div class="grid" id="route-grid">
+    <figure class="glass">
+      <svg class="scene" viewBox="0 0 800 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <defs>
+          <linearGradient id="sky" x2="0" y2="1">
+            <stop stop-color="#0a101d"/><stop offset=".51" stop-color="#243449"/><stop offset=".78" stop-color="#6b6063"/>
+            <stop offset=".89" stop-color="#d38e66"/><stop offset="1" stop-color="#643e32"/>
+          </linearGradient>
+          <radialGradient id="dusk"><stop stop-color="#ffbc7b" stop-opacity=".85"/><stop offset="1" stop-color="#ff8849" stop-opacity="0"/></radialGradient>
+          <linearGradient id="asphalt" x2="0" y2="1"><stop stop-color="#2a2c39"/><stop offset="1" stop-color="#0d111a"/></linearGradient>
+          <linearGradient id="beam" x2="0" y2="1"><stop stop-color="#bc8761" stop-opacity=".02"/><stop offset="1" stop-color="#d69664" stop-opacity=".24"/></linearGradient>
+          <linearGradient id="vignette"><stop stop-color="#030810" stop-opacity=".52"/><stop offset=".28" stop-color="#05080e" stop-opacity="0"/><stop offset=".72" stop-color="#080c12" stop-opacity="0"/><stop offset="1" stop-color="#020710" stop-opacity=".45"/></linearGradient>
+          <radialGradient id="lamp"><stop stop-color="#ffc994"/><stop offset=".16" stop-color="#ffc481" stop-opacity=".41"/><stop offset="1" stop-color="#ff8737" stop-opacity="0"/></radialGradient>
+          <pattern id="windows" width="21" height="17" patternUnits="userSpaceOnUse">
+            <path d="M1 5h2m4 0h2m7 4h2M4 14h2" stroke="#7993ad" stroke-width="1.25" opacity=".65"/>
+            <path d="M6 9h3m4 5h2" stroke="#f8be81" stroke-width="1" opacity=".8"/>
+          </pattern>
+          <path id="city" d="M0 180h16v-16h22v18h12v-35h9v-8h8v8h14v21h9v18h9v-21h32v39h9v-32h18v15h8v-34h5v-6h5v-9h9v9h6v6h6v55h12v-32h15v14h9v20h14v-25h26v29h9v-14h14v-9h15v17h14v-5h11v9h20v6h83v-10h18v-14h19v12h17v-41l19 8v28h8v-44h10v-12h5v-8h5v8h5v12h9v43h15v-22h17v9h11v-24h21v40h10v-69l19-14v78h10v-31h23v24h7v-42h24v30h8v-14h18v-28h29v48h24v45H0Z"/>
+          <g id="post">
+            <path d="M0 0V-101l4-5h34" fill="none" stroke="#171c26" stroke-width="2.25"/>
+            <circle cx="33" cy="-105" r="25" fill="url(#lamp)"/>
+            <path d="M27-105h12" stroke="#ffdcaa" stroke-width="2.2"/>
+          </g>
+          <g id="bank">
+            <path d="M0 213h90l69 8 78-3 130 14-50 13L0 297Z" fill="#141b25"/>
+            <path d="M0 211l85 12 143 1 142 10-370-9Z" fill="url(#windows)"/>
+            <use href="#post" transform="translate(78 244) scale(1.33)"/>
+            <use href="#post" transform="translate(228 236) scale(.71)"/>
+            <use href="#post" transform="translate(302 235) scale(.41)"/>
+            <use href="#post" transform="translate(344 234) scale(.24)"/>
+            <use href="#post" transform="translate(368 233) scale(.14)"/>
+            <path d="M0 229l394 5L0 259Zm0 33 390-27L0 281Z" fill="#111620"/>
+            <path d="M0 233l356 1L0 239Z" fill="#d0996a" opacity=".63"/>
+            <path d="M0 275l370-39L0 281Z" fill="#9ea5ae" opacity=".28"/>
+            <path d="M0 254l371-19" stroke="#f7b478" stroke-width="2" stroke-dasharray="14 94 9 69 5 54 3 38 3 21 2 17 2 11 1 8 1 5" />
+            <path d="M0 282l395-48L0 325Z" fill="url(#beam)"/>
+            <path d="M0 307l389-72L0 300Zm65 53h29l82-37-23-1Zm165-67-35 15h14l34-15Zm69-28-29 12h9l28-12Zm49-18-27 10h6l24-10Zm26-9-16 5h3l14-5Z" fill="#bdc3cc" opacity=".53"/>
+          </g>
+        </defs>
+        <rect width="800" height="264" fill="url(#sky)"/>
+        <ellipse cx="371" cy="229" rx="206" ry="40" fill="url(#dusk)"/>
+        <path d="M-25 151q227 13 348 33L-25 163Zm825-30q-109 14-276 51l276-37ZM309 204l145-24 139-9Z" fill="#434653" opacity=".21"/>
+        <path d="M0 193l60-5 126 7 36 15 34-13 60 17 13-5 51 9 31-4 43-8 71 4 67-22 52 3 156-37v90H0Z" fill="#414252"/>
+        <use href="#city" fill="#242b39"/>
+        <use href="#city" fill="url(#windows)"/>
+        <path d="M517 182v-65m-346 23v-14m407 18v-26" stroke="#293140" stroke-width="1.5"/>
+        <path d="M517 117h1m60 1h1m-408 8h1" stroke="#fa805d" stroke-width="1.8"/>
+        <path d="M0 229q400 6 800 0v131H0Z" fill="url(#asphalt)"/>
+        <use href="#bank"/><use href="#bank" transform="translate(800 0) scale(-1 1)"/>
+        <path d="M0 354Q400 326 800 354V360H0Z" fill="#080b12"/>
+        <rect width="800" height="360" fill="url(#vignette)"/>
+      </svg>
+      <img class="projection" id="projection" width="286" height="150" alt="">
+      <canvas class="projection" id="local-hud" width="286" height="150" role="img" aria-label="Masked local turn card" hidden></canvas>
+      <div id="overlay" hidden><span id="handback"></span><small id="reason"></small></div>
+      <figcaption><span class="eyebrow">Windshield HUD</span><span class="size">6WA · 286 × 150</span></figcaption>
+    </figure>
+    <figure class="pane source">
+      <div class="notice">
+        <span class="eyebrow" id="feed">CarPlay input</span>
+        <span class="size" id="period"><svg class="icon" aria-hidden="true"><use id="light" href="#day"/></svg><span id="time"></span></span>
+      </div>
+      <img id="source" width="288" height="150" alt="">
+      <canvas id="local-source" width="288" height="150" role="img" aria-label="Private local PNG" hidden></canvas>
+      <figcaption aria-live="polite"><h2 id="direction"></h2><p id="street"></p></figcaption>
+    </figure>
+  </div>
+  <div class="route" role="group" aria-label="Route steps">
+    <button id="frame0" aria-label="Step 1, right in 450 metres"><span>01</span><svg class="icon" aria-hidden="true"><use href="#right"/></svg>450 m</button>
+    <button id="frame1" aria-label="Step 2, right in 250 metres"><span>02</span><svg class="icon" aria-hidden="true"><use href="#right"/></svg>250 m</button>
+    <button id="frame2" aria-label="Step 3, right in 50 metres"><span>03</span><svg class="icon" aria-hidden="true"><use href="#right"/></svg>50 m</button>
+    <button id="frame3" aria-label="Step 4, left in 180 metres"><span>04</span><svg class="icon" aria-hidden="true"><use href="#left"/></svg>180 m</button>
+    <button id="frame4" aria-label="Step 5, turn clears"><span>05</span><svg class="icon" aria-hidden="true"><use href="#finish"/></svg>Clear</button>
+  </div>
+</section>
+<section id="controls" aria-labelledby="controls-title" hidden>
+  <div class="title">
+    <div><h1 id="controls-title">bootmod3 controls</h1><p>Choose a supported setting, then review the request.</p></div>
+    <button id="refresh"><svg class="icon" aria-hidden="true"><use href="#restart"/></svg>Refresh</button>
+  </div>
+  <div class="grid management">
+    <div class="pane controls">
+      <div class="row"><div><h3>Map slot</h3><small>Switch a configured map</small></div>
+        <div class="choices" role="group" aria-label="Map slot">
+          <button id="choice4">1</button><button id="choice5">2</button><button id="choice6">3</button><button id="choice7">4</button>
+        </div>
+      </div>
+      <div class="row"><div><h3>Exhaust flap</h3><small>Auto returns control to BMW</small></div>
+        <div class="choices" role="group" aria-label="Exhaust flap mode">
+          <button id="choice1">Auto</button><button id="choice2">Open</button><button id="choice3">Closed</button>
+        </div>
+      </div>
+      <div class="row"><div><h3>Active Sound</h3><small>Cabin audio</small></div>
+        <div class="choices" role="group" aria-label="Active Sound">
+          <button id="choice8">Off</button><button id="choice9">On</button>
+        </div>
+      </div>
+      <div class="row"><div><h3>Burble</h3><small>Calibration setting</small></div>
+        <div class="choices" role="group" aria-label="Burble">
+          <button id="choice10">Off</button><button id="choice11">4</button><button id="choice12">8</button><button id="choice13">12</button>
+        </div>
+      </div>
+    </div>
+    <div class="pane side">
+      <div role="status" aria-atomic="true">
+        <span class="signal eyebrow">Simulated readback</span>
+        <h2 id="control-status"></h2>
+        <p id="control-note"></p>
+      </div>
+      <dl>
+        <div class="readout"><dt>Current map</dt><dd id="map"></dd></div>
+        <div class="readout"><dt>Flap mode</dt><dd id="flap"></dd></div>
+        <div class="readout"><dt>Active Sound</dt><dd id="sound"></dd></div>
+        <div class="readout"><dt>Burble</dt><dd id="burble"></dd></div>
+      </dl>
+    </div>
+  </div>
+</section>
+<section id="faults" aria-labelledby="faults-title" hidden>
+  <div class="title">
+    <div><h1 id="faults-title">Engine codes</h1><p>Read the engine control unit (DME) or inspect a local report.</p></div>
+    <div class="actions">
+      <button id="paste">Paste report</button>
+      <button class="primary" id="read"><svg class="icon" aria-hidden="true"><use href="#engine"/></svg>Read demo codes</button>
+    </div>
+  </div>
+  <div class="grid management">
+    <section class="pane" id="report" aria-labelledby="report-kind">
+      <div class="bar"><span class="eyebrow" id="report-kind"></span><span class="size" id="count"></span></div>
+      <div id="entries"></div>
+      <div class="empty" id="empty">
+        <svg class="icon" aria-hidden="true"><use href="#engine"/></svg>
+        <h3 id="empty-title"></h3><p id="empty-note"></p>
+      </div>
+    </section>
+    <div class="pane side">
+      <div role="status" aria-atomic="true">
+        <span class="signal eyebrow" id="quality"></span>
+        <h2 id="fault-status"></h2><p id="fault-note"></p>
+      </div>
+      <div id="review" hidden>
+        <label for="repair"><input id="repair" type="checkbox">Simulate repairs complete</label>
+        <button id="arm" disabled>Review clear request</button>
+      </div>
+    </div>
+  </div>
+  <section class="pane" id="archive-panel" hidden>
+    <div class="notice"><h3>Before clearing · Demo report</h3><a id="download" download="F15-demo-before-clear.txt"><svg class="icon" aria-hidden="true"><use href="#down"/></svg>Save text</a></div>
+    <pre id="archive"></pre>
+  </section>
+</section>
+<div class="bar">
+  <div class="scenario">
+    <label class="eyebrow" for="scenario">Test scenario</label>
+    <select id="scenario">
+      <option value="0">Parked</option><option value="1">Moving</option>
+      <option value="2">Limited support</option><option value="3">No response</option>
+      <option value="4">Failed readback</option>
+    </select>
+    <p id="conditions"></p>
+  </div>
+  <button class="text" id="reset"><svg class="icon" aria-hidden="true"><use href="#restart"/></svg>Reset</button>
+</div>
+<footer>
+  <span>Offline only. No settings or faults on a real vehicle can change.</span>
+  <div class="key"><kbd>↑</kbd><kbd>↓</kbd> Screens &nbsp; <kbd>←</kbd><kbd>→</kbd> Options &nbsp; <kbd>Enter</kbd> Select</div>
+</footer>
+</div>
+<details><summary>Component notices and licenses</summary><pre>@@NOTICES@@</pre></details>
+</main>
+<dialog id="photo" aria-labelledby="photo-title" aria-describedby="photo-info">
+  <div class="eyebrow">Local only · Single frame</div>
+  <h2 id="photo-title">Try a CarPlay image</h2>
+  <p id="photo-info">Choose a 288 × 150 PNG up to 1 MiB from a decoded secondary display. It stays in this tab. Changing screens or selecting a route step discards it.</p>
+  <input type="file" id="picker" accept="image/png" aria-label="CarPlay PNG" hidden>
+  <a id="sample" download="F15-sample-288x150.png"><svg class="icon" aria-hidden="true"><use href="#down"/></svg>Download sample PNG</a>
+  <small id="credit">Turn mask by nbtevo-carplay-advanced · PolyForm Noncommercial 1.0.0</small>
+  <p id="image-error" role="alert" hidden>Couldn’t open this image. Choose a single 288 × 150 PNG up to 1 MiB.</p>
+  <div class="actions">
+    <button id="close-png" autofocus>Cancel</button><button id="choose" class="primary">Choose PNG</button>
+  </div>
+</dialog>
+<dialog id="ask" aria-labelledby="question" aria-describedby="warning">
+  <div class="eyebrow">Offline confirmation</div>
+  <h2 id="question"></h2>
+  <p id="warning"></p>
+  <pre id="before" hidden></pre>
+  <div class="actions">
+    <button id="cancel" autofocus>Cancel</button><button id="confirm" class="primary">Confirm</button>
+  </div>
+</dialog>
+<dialog id="reader" aria-labelledby="reader-title" aria-describedby="privacy">
+  <div class="eyebrow">Local only · Read-only</div>
+  <h2 id="reader-title">Paste an engine report</h2>
+  <p id="privacy">Use iDriveDeck EngineCodes text without identifiers. Nothing is sent or saved. Reset to remove the report.</p>
+  <textarea id="input" aria-label="EngineCodes report" autofocus autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off" maxlength="8193" rows="4" placeholder="Engine: 1 code&#10;12AB34  status 08"></textarea>
+  <button id="example" class="text">Fill example</button>
+  <p id="error" role="alert" hidden>Enter a nonempty report of at most 8,192 UTF-8 bytes.</p>
+  <div class="actions">
+    <button id="discard">Cancel</button><button id="import" class="primary">View report</button>
+  </div>
+</dialog>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+// The recovery screen never calls the simulator. The first unexpected failure
+// stops the session, even if cleanup or browser storage also fails.
+const reportKey = 'f15.cockpit.recovery.v1';
+const build = '@@BUILD@@';
+const screens = ['hud','controls','diagnostics','startup'];
+const sources = ['startup','event','window','promise'];
+const kinds = ['wasm-unavailable','wasm-load','wasm-trap','type','range','syntax','unexpected'];
+const commands = ['start','refresh','propose','apply','cancel','read','archive','clear','keep',
+                  'reset','import','step','factory'];
+const tags = commands.concat('screen','image','mask','editor','review');
+const recent = ['start'];
+let screenName = 'startup', stopped = false, report = '', disposeCockpit;
+function record(tag) {
+  recent.push(tag);
+  if (recent.length>8) recent.shift();
+}
+function attempt(fn) {
+  try { return fn(); } catch { return false; }
+}
+function category(error) {
+  // Never inspect name, message, stack, string conversions or other payloads.
+  if (typeof WebAssembly==='undefined') return 'wasm-unavailable';
+  if (error instanceof WebAssembly.RuntimeError) return 'wasm-trap';
+  if (error instanceof WebAssembly.CompileError || error instanceof WebAssembly.LinkError) return 'wasm-load';
+  if (error instanceof TypeError) return 'type';
+  if (error instanceof RangeError) return 'range';
+  if (error instanceof SyntaxError) return 'syntax';
+  return 'unexpected';
+}
+function validLine(line) {
+  return Number.isInteger(line) && line>=0 && line<=4096;
+}
+function savedReport() {
+  // Storage is shared with the origin. Accept only the exact, bounded schema
+  // written by this build, and never render or export the raw stored string.
+  const raw = window.localStorage.getItem(reportKey);
+  if (!raw || raw.length>768) return false;
+  const data = JSON.parse(raw);
+  const {schema,utc,kind,source,screen,operation,events,line} = data;
+  if (schema!==1 || data.build!==build || new Date(utc).toISOString()!==utc ||
+      !kinds.includes(kind) || !sources.includes(source) || !screens.includes(screen) ||
+      !validLine(line) || !Array.isArray(events) || !events.length || events.length>8 ||
+      !events.every(tag => tags.includes(tag)) || operation!==events[events.length-1]) return false;
+  const json = JSON.stringify({schema,build,utc,kind,source,screen,operation,events,line});
+  return json===raw && json;
+}
+function reportMessage(message) {
+  byId('report-message').textContent = message;
+}
+function showReport(json,message) {
+  report = json;
+  byId('recovery').hidden = false;
+  byId('incident').hidden = false;
+  byId('incident').open = stopped;
+  byId('saved-status').textContent = message;
+  byId('report-json').value = json;
+  byId('save-json').href = 'data:application/json;charset=utf-8,'+encodeURIComponent(json);
+  reportMessage('');
+}
+function selectReport() {
+  byId('report-json').focus();
+  byId('report-json').select();
+  reportMessage('Selected. Use your device’s Copy command.');
+}
+async function copyReport() {
+  const snapshot = report;
+  try {
+    await window.navigator.clipboard.writeText(snapshot);
+    if (snapshot===report) reportMessage('Report copied.');
+  } catch {
+    if (snapshot===report) selectReport();
+  }
+}
+function deleteReport() {
+  const removed = attempt(() => {
+    window.localStorage.removeItem(reportKey);
+    return window.localStorage.getItem(reportKey)===null;
+  });
+  if (!removed) {
+    reportMessage('Couldn’t verify deletion. Check your browser’s site storage.');
+    return;
+  }
+  report = '';
+  byId('save-json').removeAttribute('href');
+  byId('report-json').value = '';
+  byId('incident').hidden = true;
+  reportMessage('Local report deleted.');
+  byId(stopped ? 'restart-app' : 'nav-waze').focus();
+}
+function recover(error,source,line=0) {
+  if (stopped) return;
+  stopped = true;
+  const kind = attempt(() => category(error)) || 'unexpected';
+  const json = JSON.stringify({schema:1,build,utc:new Date().toISOString(),kind,source,
+    screen:screenName,operation:recent[recent.length-1],events:recent.slice(),line});
+  const saved = attempt(() => {
+    window.localStorage.setItem(reportKey,json);
+    return window.localStorage.getItem(reportKey)===json;
+  });
+  byId('deck').hidden = byId('deck').inert = true;
+  byId('cockpit-nav').hidden = byId('cockpit-nav').inert = true;
+  if (disposeCockpit) attempt(disposeCockpit);
+  for (const id of ['photo','ask','reader']) attempt(() => {
+    const dialog = byId(id);
+    if (dialog.open) dialog.close();
+  });
+  // Keep the remaining cleanup independent if one browser API fails.
+  for (const id of ['input','picker']) attempt(() => { byId(id).value = ''; });
+  for (const id of ['entries','archive','before','count']) attempt(() => { byId(id).replaceChildren(); });
+  for (const id of ['local-source','local-hud']) attempt(() => { byId(id).width = 0; });
+  attempt(() => { byId('download').removeAttribute('href'); });
+  byId('unavailable').hidden = false;
+  byId('recovery').className = 'stopped';
+  if (kind==='wasm-unavailable' || kind==='wasm-load') {
+    byId('stop-reason').textContent = 'Couldn’t start the simulator. Open the complete file in a browser with WebAssembly enabled.';
+  }
+  byId('saved-status').className = saved ? '' : 'manual';
+  showReport(json,saved
+    ? 'Saved in this browser. A later error will replace this report.'
+    : 'Couldn’t verify an automatic save. Save JSON or copy the report before reloading.');
+  byId('stopped-title').focus();
+}
+function guard(fn) {
+  return (...args) => {
+    if (stopped) return;
+    try {
+      const result = fn(...args);
+      if (result instanceof Promise) return result.catch(error => recover(error,'event'));
+      return result;
+    } catch (error) {
+      recover(error,'event');
+    }
+  };
+}
+function prepareRecovery() {
+  window.addEventListener('error',event => {
+    event.preventDefault();
+    const local = event.filename===window.location.href && validLine(event.lineno);
+    recover(event.error,'window',local ? event.lineno : 0);
+  });
+  window.addEventListener('unhandledrejection',event => {
+    event.preventDefault();
+    recover(event.reason,'promise');
+  });
+  byId('restart-app').onclick = () => window.location.reload();
+  byId('select-json').onclick = selectReport;
+  byId('copy-json').onclick = copyReport;
+  byId('delete-json').onclick = deleteReport;
+  const previous = attempt(savedReport);
+  if (previous) showReport(previous,'Saved in this browser during an earlier session.');
+}
+function cockpit() {
+  const bytes = Uint8Array.from(atob('@@WASM@@'), c => c.charCodeAt(0));
+  const core = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
+  const decoder = new TextDecoder();
+  const frames = [
+    ['@@MAP0@@','@@HUD0@@','Turn right in 450 m','Łazienkowska','Day'],
+    ['@@MAP1@@','@@HUD1@@','Turn right in 250 m','Łazienkowska','Day'],
+    ['@@MAP2@@','@@HUD2@@','Turn right in 50 m','Łazienkowska','Night'],
+    ['@@MAP3@@','@@HUD3@@','Turn left in 180 m','Żurawia','Night'],
+    ['@@MAP4@@','@@HUD4@@','No turn banner','Both image areas clear','Day']
+  ];
+  const scenarios = [
+    'Ignition on · Engine off · All demo options available',
+    'Moving. Changes and clearing are locked.',
+    'Some controls are unavailable. The engine report is incomplete.',
+    'Simulated vehicle data is unavailable. Try a local report instead.',
+    'A request can be accepted without a successful readback.'
+  ];
+  const names = ['Unknown','Auto','Open','Closed','Map 1','Map 2','Map 3','Map 4','Off','On','Off','4','8','12'];
+  const settings = ['','Exhaust flap','Exhaust flap','Exhaust flap','Map slot','Map slot','Map slot','Map slot',
+                    'Active Sound','Active Sound','Burble','Burble','Burble','Burble'];
+  const status = {
+    Unavailable: ['No readback','Refresh to check for a response. The current settings cannot be verified.'],
+    Ready: ['Current settings','Only supported options are selectable. Flap mode does not measure valve position.'],
+    Unsupported: ['Unsupported setting','This option is unavailable for the selected setup.'],
+    Missing: ['Setting unknown','The calibration or the current setting could not be verified.'],
+    Locked: ['Changes locked','Select Parked to try a change with ignition on and engine off.'],
+    Pending: ['Review request','Confirm within 10 seconds to apply this demo change.'],
+    Accepted: ['Awaiting readback','The request was accepted. The setting is still unverified.'],
+    Verified: ['Setting verified','A fresh read matched the request. Flap mode does not prove physical movement.'],
+    Failed: ['Change unverified','The request failed or the returned setting differed. Refresh before trying again.'],
+    Stale: ['Request expired','Refresh and check the current setting before making a new request.'],
+    Cancelled: ['Request cancelled','No change was requested.'],
+    Unchanged: ['Already selected','The current value already matches. No request was sent.']
+  };
+  const faults = {
+    Idle: ['No report yet','Read the sample DME or paste a local EngineCodes report.'],
+    Ready: ['Report available','Clearing can discard diagnostic context. A copy is kept here before confirmation.'],
+    Empty: ['No codes reported','The completed read returned no engine codes.'],
+    Partial: ['Incomplete report','Only part of the report is available. Clearing is disabled.'],
+    Unsupported: ['Read unsupported','No complete engine report is available for this setup.'],
+    Unavailable: ['No response','The read did not return a usable report. Fault status is unknown.'],
+    Failed: ['Report unavailable','Check the report format or retry a demo read. Fault status is unknown.'],
+    Ineligible: ['Clear unavailable','These entries cannot be cleared in this session.'],
+    Unsafe: ['Clearing locked','A clear requires a parked vehicle with ignition on and engine off.'],
+    RepairRequired: ['Repair confirmation needed','Review the codes and confirm the simulated repairs first.'],
+    ArchiveFailed: ['Copy failed','The original report could not be saved. No clear was sent.'],
+    Confirm: ['Review original report','Eligible demo codes can clear only after a separate confirmation.'],
+    Cancelled: ['Clear cancelled','No clear was sent. Review the report before trying again.'],
+    Stale: ['Report changed','The request is no longer current. Read the engine codes again.'],
+    ClearFailed: ['Clear failed','The request was unsuccessful. Read again before taking further action.'],
+    Unverified: ['Result unknown','The post-clear read failed. Do not assume the engine codes were cleared.'],
+    Remaining: ['Codes remain','The follow-up read still found codes. A normal clear cannot erase permanent codes.'],
+    Verified: ['No codes on reread','The post-clear demo read returned no codes. Clearing cannot repair a fault.']
+  };
+  const pages = [['nav-waze','navigation'],['nav-bm3','controls'],['nav-faults','faults']];
+  const choices = [4,5,6,7,1,2,3,8,9,10,11,12,13];
+  const steps = frames.map((_,i) => byId('frame'+i));
+  const ask = byId('ask');
+  const reader = byId('reader');
+  const repair = byId('repair');
+  let page = 0, state, activePrompt;
+  const photo = byId('photo');
+  const picker = byId('picker');
+  const source = byId('local-source');
+  const target = byId('local-hud');
+  let loading = null, local = false, presented = false;
+
+  disposeCockpit = () => {
+    loading = activePrompt = state = null;
+    repair.checked = false;
+    new Uint8Array(core.memory.buffer).fill(0);
+  };
+  function navigate(index) {
+    record('screen');
+    screenName = screens[index];
+    if (page!==index && local) {
+      discardFrame();
+      drawRoute();
+    }
+    page = index;
+    pages.forEach(([button,section],i) => {
+      byId(button).setAttribute('aria-current',i===page ? 'page' : 'false');
+      byId(section).hidden = i!==page;
+    });
+    disarm();
+    if (page===1) send(1);
+  }
+  function drawRoute() {
+    const [map,hud,direction,street,time] = frames[state.frame];
+    const ended = local ? !presented : state.frame===4;
+    byId('frame-action').textContent = local ? 'Discard PNG' : 'Open PNG';
+    byId('frame-icon').setAttribute('href',local ? '#remove' : '#image');
+    byId('feed').textContent = local ? 'Local PNG' : 'CarPlay input';
+    byId('period').hidden = local;
+    source.hidden = !local;
+    target.hidden = !local || state.factory || ended;
+    byId('source').hidden = local;
+    byId('source').src = map;
+    byId('source').alt = 'Synthetic CarPlay map. '+direction+'. '+street;
+    byId('projection').src = state.factory ? frames[4][1] : hud;
+    byId('projection').hidden = local || state.factory || ended;
+    byId('projection').alt = direction+' · '+street;
+    byId('overlay').hidden = !state.factory && !ended;
+    byId('handback').textContent = state.factory ? 'Factory navigation' : 'HUD clear';
+    byId('reason').textContent = state.factory ? 'Waze has yielded the display' : 'No active turn card';
+    byId('direction').textContent = local ? (presented ? 'Turn card detected' : 'No usable turn card') : direction;
+    byId('street').textContent = local ? 'Single frame · Private preview' : street;
+    byId('time').textContent = time;
+    byId('light').setAttribute('href',time==='Day' ? '#day' : '#night');
+    byId('takeover').setAttribute('aria-checked',String(state.factory));
+    steps.forEach((button,i) => button.setAttribute('aria-pressed',String(!local && i===state.frame)));
+  }
+  function discardFrame() {
+    loading = null;
+    local = presented = false;
+    // Reset each canvas backing store. Neither canvas is turned into a URL.
+    source.width = 288;
+    target.width = 286;
+  }
+  function closePhoto() {
+    loading = null;
+    picker.value = '';
+    byId('choose').disabled = false;
+    byId('image-error').hidden = true;
+    photo.close();
+  }
+  function singlePNG(bytes) {
+    // Refuse the wrong signature, IHDR, size or animation before any decode.
+    const header = [137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82];
+    if (bytes.length<33 || !header.every((n,i) => bytes[i]===n)) return false;
+    const data = new DataView(bytes.buffer);
+    if (data.getUint32(16)!==288 || data.getUint32(20)!==150) return false;
+    let pixels = false;
+    for (let i=33;i+12<=bytes.length;) {
+      const length = data.getUint32(i);
+      const tag = data.getUint32(i+4);
+      i += 12+length;
+      if (tag===0x6163544c || tag===0x49484452) return false; // acTL or a second IHDR
+      if (tag===0x49444154) pixels = true; // IDAT
+      if (tag===0x49454e44) return pixels && !length && i===bytes.length; // IEND
+    }
+    return false;
+  }
+  function mask(bitmap) {
+    const context = source.getContext('2d');
+    context.drawImage(bitmap,0,0);
+    const rgba = context.getImageData(0,0,288,150).data;
+    try {
+      new Uint8ClampedArray(core.memory.buffer,core.frameInput(),rgba.length).set(rgba);
+      const ptr = core.processFrame(rgba.length);
+      if (!ptr) return false;
+      const copy = new Uint8ClampedArray(core.memory.buffer,ptr,286*150*4).slice();
+      target.getContext('2d').putImageData(new ImageData(copy,286,150),0,0);
+      return true;
+    } finally {
+      rgba.fill(0);
+      core.dropFrame();
+    }
+  }
+  function rejectFrame() {
+    discardFrame();
+    byId('choose').disabled = false;
+    byId('image-error').hidden = false;
+  }
+  async function loadFrame() {
+    record('image');
+    const token = {};
+    loading = token;
+    const file = picker.files[0];
+    const count = picker.files.length;
+    picker.value = '';
+    byId('choose').disabled = true;
+    byId('image-error').hidden = true;
+    if (count!==1 || file.size>1048576) return rejectFrame();
+    // A bad file is recoverable. Keep application logic and the WASM call
+    // outside the catches for expected browser read/decode errors.
+    let bytes, bitmap;
+    try {
+      bytes = new Uint8Array(await file.arrayBuffer());
+    } catch {
+      if (token===loading) rejectFrame();
+      return;
+    }
+    if (token!==loading) return;
+    if (!singlePNG(bytes)) return rejectFrame();
+    try {
+      bitmap = await createImageBitmap(new Blob([bytes],{type:'image/png'}));
+    } catch {
+      if (token===loading) rejectFrame();
+      return;
+    }
+    try {
+      if (token!==loading) return;
+      if (bitmap.width!==288 || bitmap.height!==150) return rejectFrame();
+      record('mask');
+      presented = mask(bitmap);
+    } finally {
+      bitmap.close();
+    }
+    local = true;
+    drawRoute();
+    closePhoto();
+  }
+  function drawSettings() {
+    const selected = [state.map,state.flap,state.sound,state.burble];
+    for (const id of ['map','flap','sound','burble']) byId(id).textContent = names[state[id]];
+    for (const n of choices) {
+      const button = byId('choice'+n);
+      button.setAttribute('aria-pressed',String(selected.includes(n)));
+      button.disabled = state.control==='Locked' || !(state.allowed & (1<<n));
+    }
+    const [heading,note] = status[state.control];
+    byId('control-status').textContent = heading;
+    byId('control-note').textContent = note;
+  }
+  function disarm() {
+    repair.checked = false;
+    byId('arm').disabled = true;
+  }
+  function drawReport() {
+    const total = state.entries.length;
+    const complete = state.quality==='Complete';
+    const [heading,note] = faults[state.fault];
+    byId('report-kind').textContent = state.imported ? 'Local report · Read-only' : 'Demo engine report';
+    byId('quality').textContent = state.fault==='Idle' ? 'Engine diagnostics' : 'Report · '+state.quality;
+    byId('count').textContent = total || complete ? total+(total===1 ? ' code' : ' codes') : '—';
+    byId('fault-status').textContent = heading;
+    const readOnly = state.imported
+      ? 'This pasted report is read-only. Read demo codes or reset to remove it.'
+      : 'Clearing is unavailable for this report or test scenario.';
+    byId('fault-note').textContent = state.fault==='Ready' && !state.canClear ? readOnly : note;
+    byId('empty').hidden = total!==0;
+    byId('empty-title').textContent = complete ? 'No entries' : 'No entries to show';
+    byId('empty-note').textContent = complete ? 'The supplied report is empty.' : 'Only returned codes appear here.';
+    byId('entries').replaceChildren();
+    for (const entry of state.entries) {
+      const item = document.createElement('div');
+      item.className = 'item';
+      const text = document.createElement('div');
+      const code = document.createElement('strong');
+      code.textContent = entry.code;
+      const description = document.createElement('p');
+      description.textContent = entry.description || 'Description unavailable';
+      text.append(code,description);
+      if (entry.status) {
+        const value = document.createElement('small');
+        value.textContent = 'Status '+entry.status.toString(16).padStart(2,'0').toUpperCase();
+        text.append(value);
+      }
+      const kind = document.createElement('span');
+      kind.textContent = entry.kind;
+      kind.setAttribute('data-kind',entry.kind);
+      item.append(text,kind);
+      byId('entries').append(item);
+    }
+    byId('review').hidden = state.imported || !state.canClear;
+    byId('archive-panel').hidden = state.imported || !state.archive;
+    byId('archive').textContent = state.archive;
+    byId('download').href = 'data:text/plain;charset=utf-8,'+encodeURIComponent(state.archive);
+    disarm();
+  }
+  function send(op,value=0) {
+    if (op!==0) record(commands[op]);
+    if (op===9 || op===11) discardFrame();
+    // All choices, interlocks and confirmations run in the native controller.
+    const ptr = core.send(op,value,Math.floor(performance.now()));
+    const memory = new Uint8Array(core.memory.buffer);
+    state = JSON.parse(decoder.decode(memory.subarray(ptr,memory.indexOf(0,ptr))));
+    byId('scenario').value = String(state.scenario);
+    byId('conditions').textContent = scenarios[state.scenario];
+    drawRoute();
+    drawSettings();
+    drawReport();
+  }
+  function reviewRequest(clear) {
+    const ticket = clear ? state.faultTicket : state.ticket;
+    if (!ticket) return;
+    record('review');
+    // A delayed click can act only on the exact prompt it came from.
+    function answer(confirmed) {
+      if (activePrompt!==answer) return;
+      activePrompt = null;
+      ask.close();
+      byId('before').textContent = '';
+      send(clear ? (confirmed ? 7 : 8) : (confirmed ? 3 : 4),ticket);
+    }
+    activePrompt = answer;
+    byId('cancel').onclick = guard(() => answer(false));
+    byId('confirm').onclick = guard(() => answer(true));
+    ask.oncancel = guard(event => { event.preventDefault(); answer(false); });
+    byId('question').textContent = clear ? 'Clear eligible codes?' :
+      settings[state.pending]+' · '+names[state.pending]+'?';
+    byId('warning').textContent = clear
+      ? 'This is the original demo report. Permanent codes can remain. Confirm within 20 seconds to clear and reread.'
+      : 'Confirm within 10 seconds to change the simulated setting and check its readback.';
+    byId('confirm').textContent = clear ? 'Clear demo codes' : 'Apply setting';
+    byId('before').hidden = !clear;
+    byId('before').textContent = clear ? state.archive : '';
+    ask.showModal();
+  }
+  function closeReader() {
+    byId('input').value = '';
+    byId('error').hidden = true;
+    reader.close();
+  }
+  function inspect() {
+    const data = new TextEncoder().encode(byId('input').value);
+    if (!data.length || data.length>8192) {
+      // A refused paste must not leave the previous report actionable.
+      send(10,0);
+      byId('error').hidden = false;
+      return;
+    }
+    // The controller consumes the exact byte count and wipes its input.
+    new Uint8Array(core.memory.buffer,core.input(),data.length).set(data);
+    closeReader();
+    send(10,data.length);
+  }
+  function arrows(event) {
+    if (byId('recovery').contains(document.activeElement)) return;
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    const key = event.key;
+    if (key==='Enter' && (event.repeat || document.activeElement===repair)) {
+      event.preventDefault();
+      if (!event.repeat) repair.click();
+      return;
+    }
+    if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(key)) return;
+    if (reader.open || photo.open || document.activeElement===byId('scenario')) return;
+    event.preventDefault();
+    const move = key==='ArrowLeft' || key==='ArrowUp' ? -1 : 1;
+    if (ask.open) {
+      byId(move<0 ? 'cancel' : 'confirm').focus();
+    } else if (key==='ArrowUp' || key==='ArrowDown') {
+      navigate((page+move+pages.length)%pages.length);
+      byId(pages[page][0]).focus();
+    } else if (page===0) {
+      const index = Math.max(0,Math.min(steps.length-1,state.frame+move));
+      send(11,index);
+      steps[index].focus();
+    } else {
+      const all = page===1 ? ['refresh',...choices.map(i => 'choice'+i)] :
+        ['paste','read','repair','arm','download'];
+      const options = all.map(byId).filter(el => !el.disabled && !el.closest('[hidden]'));
+      const i = options.indexOf(document.activeElement);
+      const start = i<0 && move<0 ? 0 : i;
+      options[(start+move+options.length)%options.length].focus();
+    }
+  }
+
+  pages.forEach(([button],i) => byId(button).onclick = guard(() => navigate(i)));
+  steps.forEach((button,i) => button.onclick = guard(() => send(11,i)));
+  byId('sample').href = frames[0][0];
+  byId('open-png').onclick = guard(() => {
+    record('image');
+    if (local) {
+      discardFrame();
+      drawRoute();
+    } else photo.showModal();
+  });
+  byId('choose').onclick = guard(() => picker.click());
+  picker.onchange = guard(loadFrame);
+  byId('close-png').onclick = guard(closePhoto);
+  photo.oncancel = guard(event => { event.preventDefault(); closePhoto(); });
+  window.addEventListener('pagehide',guard(() => {
+    if (photo.open) closePhoto();
+    discardFrame();
+    drawRoute();
+  }));
+  byId('takeover').onclick = guard(() => send(12,Number(!state.factory)));
+  byId('scenario').onchange = guard(() => send(9,Number(byId('scenario').value)));
+  byId('reset').onclick = guard(() => send(9,state.scenario));
+  byId('refresh').onclick = guard(() => send(1));
+  for (const n of choices) {
+    byId('choice'+n).onclick = guard(() => { send(2,n); reviewRequest(false); });
+  }
+  byId('read').onclick = guard(() => send(5));
+  repair.onchange = guard(() => { byId('arm').disabled = !repair.checked; });
+  byId('arm').onclick = guard(() => { send(6,Number(repair.checked)); reviewRequest(true); });
+  byId('paste').onclick = guard(() => { record('editor'); reader.showModal(); });
+  byId('example').onclick = guard(() => {
+    byId('input').value = 'Engine: 2 codes\n12AB34  status 08\n10DC56  status 04\n';
+    byId('error').hidden = true;
+  });
+  byId('discard').onclick = guard(closeReader);
+  reader.oncancel = guard(event => { event.preventDefault(); closeReader(); });
+  byId('import').onclick = guard(inspect);
+  document.addEventListener('keydown',guard(arrows));
+  document.addEventListener('visibilitychange',guard(() => {
+    if (document.hidden && ask.open) activePrompt(false);
+  }));
+  send(0);
+  screenName = screens[0];
+  byId('deck').hidden = false;
+}
+try {
+  prepareRecovery();
+  cockpit();
+} catch (error) {
+  recover(error,'startup');
+}
+</script>
+</body>
+</html>

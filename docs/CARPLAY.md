@@ -1,0 +1,69 @@
+# Waze secondary display session
+
+**Beta · host integration.** [CarPlay](../src/f15_carplay.hpp) connects an application’s secondary-display provider, optional software decoder and clusterhud client. The host tests pass real compressed H.264 bytes through these interfaces using synthetic navigation images. A working phone session, app identification, QNX integration and physical display transport remain unverified. Read the [backup checklist](BACKUPS.md) before considering vehicle work.
+
+## What the caller provides
+
+| Component | Contract |
+| --- | --- |
+| Route owner | One new, nonzero session identifier per connection or route. Call the session on one thread with a monotonic millisecond clock. Give affirmative evidence of Waze guidance on every call. End the session if this becomes unknown. |
+| `SecondaryProvider` | `begin` receives the ID, stream 111, a 288 × 150 dark instrument-cluster view, the top-aligned navigation URL and a 286 × 150 output at (0, 0). Return true only if the request was accepted. `end` closes that request. An optional `keyframe` callback asks the source for a fresh decoder reference. Keep the centre screen independent. |
+| `HudClient` | A dedicated set of [clusterhud C functions](../vendor/clusterhud/include/clusterhud.h) for open, close, poll, caps, bitmap probe, claim, release and bitmap submission. All arguments have the public header’s types. Only the windshield MAP area is requested, at normal priority with no extended claim. |
+| Decoded input | `Decoded` from the [shared frame consumer](../src/f15_carplay_frames.hpp) carries the session, secondary feed, capture time, decoder status, an [H264Pic](../vendor/carplay/src/h264sw.h) and Y/U/V capacities. Capacity is the readable byte count from each pointer. Use full-range I420 with positive, possibly padded strides. |
+| Compressed input | Alternatively, supply an `AnnexBDecoder` with the open, close and decode signatures of the upstream software decoder, plus a function reporting readable plane capacities. Each `AccessUnit` supplies one complete Annex B unit, its session and stream number, the capture time and the accessible bytes. The external receiver removes its framing prefix first, as in [the upstream reader](https://github.com/st1ng/nbtevo-carplay-advanced/blob/be41194b9c37528fece43731f709b28ddc2d90f8/src/hudvideo.h#L564-L591). |
+
+The provider must ensure the callbacks and their context, including any decoder table, remain valid until destruction. A callback runs synchronously and cannot call back into the session. Deliver new pictures only after `Ready`, on a later clock tick. The player copies the active input rows before returning. The client must consume the submitted bitmap within the call. A busy client can try again with the newest stored picture.
+
+## Example for a host application
+
+The caller supplies the two bindings below. The repository links a scripted client in [the session tests](../tests/carplay.cpp) and a simulated display in [the macOS codec test](../tests/video_mac.cpp). No service library, upstream receiver or phone-discovery mechanism is linked.
+
+```cpp
+#include "f15_carplay.hpp"
+#include <memory>
+
+std::unique_ptr<f15::CarPlay> make_route(
+    uint64_t id, const f15::HudClient& hud, const f15::SecondaryProvider& phone,
+    const f15::AnnexBDecoder* decoder = nullptr, f15_rescue rescue = {}) {
+  return std::unique_ptr<f15::CarPlay>(new f15::CarPlay(
+      id, f15::Request::WazeNormal, true, hud, phone, decoder, rescue));
+}
+```
+
+Use heap or static storage for the large frame buffers. The host event loop can call `route->step(now, waze_active)` for setup and regular timer ticks. A 20 ms tick is a practical test interval. The timer must continue during decoder stalls and whenever the source stops delivering bytes. On a decoded session call `route->step(now, waze_active, &picture)` before reusing the plane storage. On a compressed session call `route->unit(now, waze_active, access_unit)` instead. Use a strictly increasing capture timestamp for each new picture or complete unit. Keep the original timestamp while waiting for the client. A decoder can consume a unit without producing a picture. The session ignores a repeat of that unit. A false route flag ends either path.
+
+| Result | Meaning and next action |
+| --- | --- |
+| `Negotiating` | Wait for caps or the bitmap probe. Continue ticking. Initial setup and reacquisition each have a three-second deadline. |
+| `Ready` | The secondary request has been accepted. Start supplying pictures. |
+| `Waiting` | No new image to send. Unrelated or duplicate inputs do not refresh a turn. |
+| `Busy` | A claim or submission is pending. The newest image replaces the pending one. A retry waits 20 ms or for the HUD bitmap-free event. |
+| `Sent` | The client accepted the bitmap. The service can still refuse it asynchronously. No physical visibility is implied. |
+| `Cleared` | The old or queued card was withdrawn. The next valid turn may claim the area again. |
+| `Rejected` | The input or provider failed. A decoder error can recover. If the provider has received `end`, or setup failed, replace the session only after fixing the cause. |
+| `Yielded` / `Ended` / `Ignored` | A takeover or capability change, cancellation or clock rollback, or a call on an already closed session. Start a new session with a distinct ID for a later route. |
+
+## Guardrails and timing
+
+- Both Waze sizes use the same validated F15 geometry. The generic CarPlay player [accepts widths divisible by four](https://github.com/st1ng/nbtevo-carplay-advanced/blob/be41194b9c37528fece43731f709b28ddc2d90f8/src/hudvideo.h#L435-L446). Request 288 columns and crop to the middle 286 after decoding. The view URL follows the [upstream Waze mode](https://github.com/st1ng/nbtevo-carplay-advanced/blob/be41194b9c37528fece43731f709b28ddc2d90f8/src/cpm.cpp#L2216-L2226). A matching size or a dark bar cannot identify the app.
+- A session requires the explicitly selected F15 profile and available bitmap surface. Every turn checks events, capabilities and geometry again. The first claim waits for a valid card, since the [arbiter](https://github.com/st1ng/clusterhud-service/blob/8612291355d261c68046d39f2ff68f2c89c2790c/src/svc/arbiter.c#L141-L148) needs fresh content. Only a session-specific ownership event and the matching app name explain self-ownership. A name match alone is insufficient.
+- A missing banner or timeout [releases the claim and stored image](https://github.com/st1ng/clusterhud-service/blob/8612291355d261c68046d39f2ff68f2c89c2790c/src/svc/sessions.c#L185-L194). After known ownership, the next turn uses a new client to avoid a [cached owner](https://github.com/st1ng/clusterhud-service/blob/8612291355d261c68046d39f2ff68f2c89c2790c/src/client/clusterhud_client.c#L597-L606). Factory takeover, preemption, changed capabilities or service restart immediately ends the route without a bitmap clear. The service closes only that client’s own claims. A refused operation, polling error or undrained event queue also stops the session.
+- A stale card expires at 1,200 ms from capture. A fresh, accepted turn can replace it on that tick. A blocked or duplicate update cannot prolong it. The two callback paths share all stride, age, crop, mask and compressed-size checks. See [the rendering guide](FEATURES.md).
+- Compressed units are limited to 1 MiB and require a three- or four-byte Annex B start code and a following byte. The decoder owns syntax validation. On damage or two seconds without a picture, the optional callback requests a keyframe at most once per two seconds. Three unanswered requests end recovery on the next deadline. No vehicle or phone action is automatic outside the supplied callbacks.
+
+## Handling provider failures
+
+The optional final argument is a [diagnostic sink](../src/f15_rescue.h). Its `save` function receives a context pointer and a borrowed `const f15_incident*`. Copy the record synchronously, return 1 only when saved and keep the context valid through destruction. The adapter opens no files and sends no telemetry.
+
+- `last_incident()` retains the most recent record in memory. A zero version means no incident. Each record contains only the ABI version, CarPlay area, stage, reason and the last accepted monotonic clock tick in milliseconds. There is no session identifier, navigation text, exception message, frame data or provider payload.
+- `incident_saved()` reports whether the sink confirmed persistence of that record. A missing, rejecting or throwing sink leaves this false. It never triggers a retry. The in-memory record is lost when the object is destroyed.
+- A setup timeout, exhausted keyframe recovery, invalid clock, failed client operation, invalid input or decoder error produces a diagnostic. Expected negotiation, a busy display, a normal cancellation, factory takeover and a blank banner do not. An explicit decoder error may recover on fresh input. An unexpected provider exception ends the route with `Rejected`. Further calls return `Ignored`.
+- On a fatal error the session discards queued pixels and closes its dedicated client. It never resubmits an uncertain operation or sends a blanket clear. It attempts each resource cleanup once. If `begin` throws after partially registering a request, `end` must tolerate cancellation by session ID. An explicit refusal from `begin` requires no cancellation. A throwing open function must reclaim any resource for which it returned no handle.
+- Cleanup continues if any close throws, including during destruction. The sink receives shutdown errors first and the primary failure last. This preserves the cause even if the sink keeps only one record. A failure during an otherwise normal shutdown returns `Rejected`.
+- These boundaries catch C++ exceptions only in exception-enabled builds. With exceptions disabled, providers must signal failures through return values. Native memory faults, process termination and calls that never return remain outside this mechanism.
+
+## Verification
+
+Run [the test targets](VERIFICATION.md) from the project root. `make verify` exercises pending setup, stream isolation, stale messages, ownership, factory handback, malformed access units, bounded recovery, busy-client replacement, timeouts and reconnects. It also checks exceptions at each provider callback, simultaneous shutdown and logger failures, one-time cleanup, re-entry and suppression of duplicate submissions. `make video` on macOS encodes 50 synthetic frames and sends the Annex B units through the session. The test reconstructs each original video payload byte for byte before passing it to [VideoToolbox](https://developer.apple.com/documentation/videotoolbox). It checks the simulated HUD submission, pixel equality with the original player callbacks, 40 accepted cards, ten blank frames and one withdrawal.
+
+[Waze documents cluster navigation for supported vehicles](https://support.google.com/waze/answer/9123774?hl=en). These tests cannot establish support on an F15. The remaining [vehicle verification criteria](VEHICLE_FEATURES.md) include real route changes, cancellation, ownership, display contrast and normal warning behaviour.

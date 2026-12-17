@@ -17,7 +17,9 @@ from coverage import Coverage
 
 ROOT = Path(__file__).resolve().parents[1]
 C_EXTENSIONS = {".c", ".h", ".cc", ".cpp", ".hpp", ".cxx", ".m", ".mm"}
-BINS = ("lab", "most", "profiles", "card", "fixturegen", "card_faults", "fixture_faults")
+BINS = ("lab", "most", "profiles", "card", "fixturegen", "card_faults", "fixture_faults",
+        "carplay", "controls", "faults", "idrive", "suite", "host", "host98", "host_rescue",
+        "deck_view", "recovery", "recovery_io", "replay", "replay_faults")
 
 
 def require(ok, message):
@@ -61,7 +63,7 @@ def instrumented_sources():
                 continue
             if path.suffix in C_EXTENSIONS:
                 files.add(str(path))
-            elif path.suffix != ".py" and str(path) != "tools/preview.template.html":
+            elif path.suffix != ".py" and str(path) not in {"tools/preview.template.html", "tools/cockpit.template.html"}:
                 raise SystemExit(f"Add measurement for new first-party source {path}")
     return files
 
@@ -155,6 +157,7 @@ def measured_python():
     for source in sorted(sources):
         runpy.run_path(str(Path(source).resolve()))
     execute("audit.py")
+    execute("build_id.py")
     for suite in ("upstream.py", "refresh_pr.py", "scan_cases.py"):
         runpy.run_path(str((Path("tests") / suite).resolve()), run_name="__main__")
     execute("preview.py", error="Run make preview")
@@ -165,6 +168,24 @@ def measured_python():
     execute("preview.py", "build", "--check", error="Preview differs")
     execute("preview.py", "build", "--write")
     execute("preview.py", "build", "--check")
+    execute("cockpit.py", error="Run make cockpit")
+    execute("cockpit.py", "other", "--check", error="Expected a local build")
+    execute("cockpit.py", "build", "--check")
+    cockpit = Path("docs/cockpit.html")
+    cockpit.write_text("stale", encoding="utf-8")
+    execute("cockpit.py", "build", "--check", error="Cockpit differs")
+    execute("cockpit.py", "build", "--write")
+    execute("cockpit.py", "build", "--check")
+    module = Path("build/cockpit.wasm")
+    wasm = module.read_bytes()
+    module.write_bytes(b"invalid")
+    execute("cockpit.py", "build", "--check", error="Expected a WebAssembly")
+    module.write_bytes(wasm)
+    template = Path("tools/cockpit.template.html")
+    body = template.read_bytes()
+    template.write_bytes(body + b"@@WASM@@")
+    execute("cockpit.py", "build", "--check", error="Missing or repeated")
+    template.write_bytes(body)
     cov.stop()
     filename = "build/python-coverage.json"
     cov.json_report(outfile=filename)
@@ -222,13 +243,19 @@ def measured_preview():
         except SystemExit:
             continue
         raise SystemExit("Untrusted or incomplete preview script accepted")
-    js = Path("build/preview_script.js")
+    measure_script("preview", page)
+    command("node", "tests/wasm.cjs")
+    measure_script("cockpit", Path("docs/cockpit.html").read_text(encoding="utf-8"))
+
+
+def measure_script(name, page):
+    js = Path(f"build/{name}_script.js")
     js.write_text(extract_script(page), encoding="utf-8")
     report = command("node", "--test", "--experimental-test-coverage", "--test-reporter=spec",
                      "--test-coverage-include=" + str(js), "--test-coverage-lines=100",
                      "--test-coverage-functions=100", "--test-coverage-branches=100",
-                     "tests/preview.test.cjs", capture=True)
-    require(js.name in report and "100.00" in report, "preview coverage was not reported")
+                     f"tests/{name}.test.cjs", capture=True)
+    require(js.name in report and "100.00" in report, f"{name} coverage was not reported")
     print(report, end="")
 
 
@@ -253,7 +280,8 @@ def run():
             for name in ("MAKEFLAGS","MFLAGS","MAKELEVEL","MAKEOVERRIDES"):
                 env.pop(name, None)
             command("make", "-j", "4", "CC=clang", "CXX=clang++", "D=build", "COV=1",
-                    "SAN=0", "verify", "build/fixturegen", "build/card_faults", "build/fixture_faults", env=env)
+                    "SAN=0", "verify", "build/fixturegen", "build/card_faults", "build/fixture_faults",
+                    "build/replay_faults", "build/cockpit.wasm", env=env)
             redraw = stage / "build" / "redraw"
             (redraw / "fixtures").mkdir(parents=True)
             command(str(stage / "build" / "fixturegen"), cwd=redraw,
@@ -262,6 +290,7 @@ def run():
                 require((redraw / "fixtures" / (name + ".bgra")).stat().st_size == 172800,
                         "unexpected regenerated fixture size")
             for binary, args in (("card_faults", [stage / "fixtures" / "approach.bgra"]),
+                                 ("replay_faults", [stage / "fixtures" / "approach.bgra"]),
                                  ("fixture_faults", [])):
                 output = command(str(stage / "build" / binary), *args, cwd=redraw, capture=True,
                                  stderr=subprocess.STDOUT,

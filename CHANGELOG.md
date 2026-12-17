@@ -1,5 +1,20 @@
 # Change log
 
+## Failure handling and ID6 display integration · 2026-12-17
+
+- Added [local recovery reports](docs/RECOVERY.md) to the browser and both desktop commands. Reports include a source build ID and a fixed set of fields. Browser recovery offers download, copy and deletion.
+- Added failure callbacks to the [CarPlay adapter](docs/CARPLAY.md) and [native interface](docs/NATIVE_HOST.md). ABI 2 requires rebuilding callers. An unexpected provider exception stops the session and prevents replay.
+- Added a [read-only iDriveDeck bridge](docs/DECK_VIEW.md), an independent C++98 caller and a compatibility test using hash-verified public HMI test files.
+- Added CI checks for actual Chrome restarts, blocked storage, interrupted confirmations, throwing providers, failed output and preservation of the previous log.
+
+## CarPlay sessions and iDrive controls · 2026-12-17
+
+- Added the [offline cockpit](docs/COCKPIT.md), with local PNG conversion, five scenarios, read-only pasted engine reports and an exportable synthetic pre-clear report.
+- Added the [CarPlay session adapter](docs/CARPLAY.md), secondary video negotiation, compressed and decoded input, factory handover, keyframe requests and continuous [I420 replay](docs/REPLAY.md).
+- Implemented all 13 [mode choices](docs/CONTROLS.md) with capability checks, expiring prompts, acknowledgement handling and separate verification.
+- Added the [engine fault workflow](docs/FAULTS.md), durable archive contract, stale-ticket protection, cancellation and post-clear reread. No vehicle provider is bundled.
+- Mapped [iDrive menu actions](docs/IDRIVE.md) to a [C-compatible host interface](docs/NATIVE_HOST.md). Added permission and readback tests, a reproducible WebAssembly build, native pixel comparisons and complete coverage checks for the new code.
+
 ## Required change scanning · 2026-12-17
 
 - Added four CodeQL security analyses and [a mandatory change scan](docs/VERIFICATION.md#change-scan) for PRs. Missing reports, findings and skipped scans fail the gate.
