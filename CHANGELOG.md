@@ -1,5 +1,10 @@
 # Change log
 
+## Upstream release checks · 2026-12-17
+
+- Added [daily release checks](docs/UPSTREAMS.md) for all three selected projects, with CarPlay kept on its existing beta channel.
+- Added clean-update PRs, explicit CI dispatch, exact-commit merge checks and rejection tests for changed protected files, patches, author, base, head and CI status.
+
 ## Player callbacks and verification · 2026-12-17
 
 - Added the decoded secondary-picture consumer, separate plane checks, stream selection, backpressure, stale-frame handling and factory handoff. A stale duplicate no longer clears a newer turn.

@@ -43,6 +43,8 @@ The simulator keeps the arrow, distance and street name as pixels, removes the s
 
 **What remains open** — a real Waze secondary stream, the particular car’s display configuration and physical transport still need independent validation. The F15 report used transmission type 3. The simulated service uses type 2. A pass here cannot establish that the real windshield will show a readable card.
 
+The [upstream refresh job](docs/UPSTREAMS.md) checks all three source projects daily. It preserves the F15 patch and license files. Only a clean bot PR with passing CI on its exact commit can merge automatically.
+
 ## Run locally
 
 Use a POSIX host with GNU Make, a C99 and C++14 toolchain, zlib development files, Python 3.9+, `nm` and Git. The included sources and test inputs work offline. The tested host was macOS on Apple silicon.
@@ -64,6 +66,7 @@ Run [`make ci`](docs/VERIFICATION.md#coverage-gate) on macOS with the documented
 | [Vehicle feature plan](docs/VEHICLE_FEATURES.md) | Flap modes, bootmod3 controls, engine diagnostics and what would count as vehicle verification |
 | [Feature guide](docs/FEATURES.md) | Every custom feature, input and output contracts, limits, controls and failure cases |
 | [Verification](docs/VERIFICATION.md) | Build targets, measured results, negative tests and remaining hardware questions |
+| [Upstream refreshes](docs/UPSTREAMS.md) | Daily release checks, clean-update PRs, the CarPlay beta channel and automatic merge limits |
 | [Sources and notices](SOURCES.md) | Exact revisions, what came from each project, licenses and why the profiles differ |
 | [Change log](CHANGELOG.md) | Changes introduced in this prototype |
 | [F15 profile](vendor/clusterhud/src/profile/bmw_f15_6wa.c) · [service patch](patches/clusterhud-v0.5.17-host.patch) | Separate HUD profile and the changes to the host rendering backend |

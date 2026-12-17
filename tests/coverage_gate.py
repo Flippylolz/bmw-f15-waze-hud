@@ -152,6 +152,8 @@ def measured_python():
     for source in sorted(sources):
         runpy.run_path(str(Path(source).resolve()))
     execute("audit.py")
+    for suite in ("upstream.py", "refresh_pr.py"):
+        runpy.run_path(str((Path("tests") / suite).resolve()), run_name="__main__")
     execute("preview.py", error="Run make preview")
     execute("preview.py", "other", "--check", error="Expected a local build")
     execute("preview.py", "build", "--check")
@@ -200,7 +202,8 @@ def run():
         for directory in ("src","tools","tests","docs","patches","fixtures","vendor"):
             shutil.copytree(ROOT / directory, stage / directory,
                             ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
-        shutil.copyfile(ROOT / "Makefile", stage / "Makefile")
+        for file in ("Makefile", "SOURCES.md"):
+            shutil.copyfile(ROOT / file, stage / file)
         try:
             os.chdir(stage)
             p = stage / "build" / "profraw"

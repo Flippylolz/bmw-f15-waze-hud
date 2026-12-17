@@ -16,7 +16,9 @@ The component licenses and notices are retained in their respective directories.
 
 [`vendor/origins.json`](vendor/origins.json) records the source commit IDs, Git blob IDs, local additions and extract hashes. Each range gives the first and last upstream line, inclusive, and the first line in the local wrapper. `make audit` checks the pinned local files and the patch round trip without contacting GitHub. It does not retrieve the original projects or verify their signatures.
 
-### Exact extracts and additions
+The table above tracks the current pins. [Release refreshes](docs/UPSTREAMS.md) update that table and the inventory together. The citations below identify the source locations used for the initial implementation. Consult the inventory for the current upstream line ranges.
+
+### Initial extracts and additions
 
 - The [HUD Plus pixel packer and encoder](https://github.com/LeongKY/HUD-Plus/blob/cc92d8056082a1caf7ed0d6ff03faed25cff5be3/src/bitmap.c#L109-L240) are a comparison point for the [new encoder](vendor/clusterhud/src/render/f15_6wa.c). The test reconstructs the [published marker](https://github.com/LeongKY/HUD-Plus/blob/cc92d8056082a1caf7ed0d6ff03faed25cff5be3/src/hudplus.c#L3658-L3677).
 - [`secondary.hpp`](vendor/carplay/secondary.hpp) wraps the [division helper](https://github.com/st1ng/nbtevo-carplay-advanced/blob/be41194b9c37528fece43731f709b28ddc2d90f8/src/hudvideo.h#L44-L57) and [software colour and crop methods](https://github.com/st1ng/nbtevo-carplay-advanced/blob/be41194b9c37528fece43731f709b28ddc2d90f8/src/hudvideo.h#L640-L690). [`bar_crop.hpp`](vendor/carplay/bar_crop.hpp) wraps the [three Waze masking methods](https://github.com/st1ng/nbtevo-carplay-advanced/blob/be41194b9c37528fece43731f709b28ddc2d90f8/src/hudvideo.h#L706-L743). The wrapper fixes the input and output geometry. The lab tests a decoded frame after the point where a phone stream would have been received.
