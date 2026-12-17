@@ -59,8 +59,7 @@ jobs:
               mirror=${mirrors[$(((start + attempt) % 3))]}
             fi
             if fetch "$archive.minisig" 15 4096 && fetch "$archive" 75 55800460; then
-              node "$GITHUB_WORKSPACE/tests/zig_archive.cjs"
-              tar xf "$archive"
+              node "$GITHUB_WORKSPACE/tests/zig_archive.cjs" | tar -xJf -
               echo "$RUNNER_TEMP/zig-x86_64-macos-0.15.2" >> "$GITHUB_PATH"
               exit 0
             fi

@@ -4,17 +4,20 @@
 'use strict';
 const check = require('node:assert/strict').ok;
 const { createHash, webcrypto } = require('node:crypto');
-const { readFileSync, statSync } = require('node:fs');
+const { readFileSync } = require('node:fs');
 const filename = 'zig-x86_64-macos-0.15.2.tar.xz';
 const sha256 = '375b6909fc1495d16fc2c7db9538f707456bfc3373b14ee83fdd3e22b3d43f7f';
 const key = Buffer.from('RWSGOq2NVecA2UPNdBUZykf1CCb147pkmdtYxgb3Ti+JO/wCYvhbAb/U', 'base64');
 
 async function verify() {
-  check(statSync(filename).size === 55800460, 'Wrong Zig archive size');
-  check(statSync(filename + '.minisig').size <= 4096, 'Oversized Zig signature');
+  // Curl bounds both downloads. Verify the actual buffers and pipe the same
+  // authenticated archive to tar. Never reopen a path after verifying it.
   const bytes = readFileSync(filename);
+  const proof = readFileSync(filename + '.minisig');
+  check(bytes.length === 55800460, 'Wrong Zig archive size');
+  check(proof.length <= 4096, 'Oversized Zig signature');
   check(createHash('sha256').update(bytes).digest('hex') === sha256, 'Unexpected Zig archive');
-  const lines = readFileSync(filename + '.minisig', 'ascii').trimEnd().split('\n');
+  const lines = proof.toString('ascii').trimEnd().split('\n');
   check(lines.length === 4 && lines[0].startsWith('untrusted comment: '), 'Invalid signature format');
   const sig = Buffer.from(lines[1], 'base64');
   const signedName = Buffer.from(lines[3], 'base64');
@@ -29,7 +32,8 @@ async function verify() {
   check(await webcrypto.subtle.verify('Ed25519', publicKey, signature, digest), 'Bad archive signature');
   const named = Buffer.concat([signature, Buffer.from(meta[1])]);
   check(await webcrypto.subtle.verify('Ed25519', publicKey, signedName, named), 'Bad filename signature');
-  console.log('Verified Zig 0.15.2 size, SHA-256, archive signature and signed filename.');
+  console.error('Verified Zig 0.15.2 size, SHA-256, archive signature and signed filename.');
+  process.stdout.write(bytes);
 }
 
 verify().catch(() => {
