@@ -66,8 +66,8 @@ jobs:
           done
           echo "Unable to download the pinned Zig release." >&2
           exit 1
-      - name: Test the simulator, codec, cockpit and coverage
-        run: make ci
+      - name: Test the simulator, codec, cockpit, recovery and coverage
+        run: make ci-macos
       - name: Verify the read-only menu bridge with pinned iDriveDeck test doubles
         run: python3 -I -B tests/deck_compat.py --download
 
@@ -103,9 +103,30 @@ jobs:
       - name: Require an analysis with no security findings
         run: python3 -I -B tests/check_scan.py "$RUNNER_TEMP/findings"
 
+  browser:
+    name: F15 offline preview
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the tested revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Set up Node.js for the download test
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Download the cockpit in Chrome and reopen it offline
+        run: |
+          google-chrome --version
+          make preview-browser
+
   scan:
     name: F15 change scan
-    needs: [codeql]
+    needs: [codeql, browser]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -116,10 +137,13 @@ jobs:
       REFRESH_PR: ${{ inputs.refresh_pr || github.event.pull_request.number }}
       TESTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
-      - name: Require all four security scans
+      - name: Require all four security scans and the offline browser test
         env:
           MATRIX_RESULT: ${{ needs.codeql.result }}
-        run: test "$MATRIX_RESULT" = success
+          BROWSER_RESULT: ${{ needs.browser.result }}
+        run: |
+          test "$MATRIX_RESULT" = success
+          test "$BROWSER_RESULT" = success
       - name: Load the verifier from protected main
         if: >-
           (github.event_name == 'workflow_dispatch' && (inputs.refresh_pr != '' || startsWith(github.ref, 'refs/heads/ci/refresh-'))) ||

@@ -127,11 +127,13 @@ class FakeGitHub:
                     "conclusion": "cancelled" if case == "cancelled" else "success"}
         if route == "actions/runs/88/jobs":
             jobs = [{"name": key, "conclusion": "success", "head_sha": HEAD}
-                    for key in sorted(PUBLISH["CHECKS"] | PUBLISH["SCANS"])]
+                    for key in sorted(PUBLISH["CHECKS"] | PUBLISH["SCANS"] | {"F15 offline preview"})]
             if case == "skipped":
                 jobs[0]["conclusion"] = "skipped"
             if case == "missing-scan":
                 jobs = [j for j in jobs if j["name"] != "F15 change scan"]
+            if case == "missing-preview":
+                jobs = [j for j in jobs if j["name"] != "F15 offline preview"]
             if case == "different-head":
                 jobs[1]["head_sha"] = "other"
             return {"jobs": jobs}
@@ -160,7 +162,7 @@ def test_publish():
              "unexpected-author", "extra-file", "unprotected", "failed", "cancelled", "wrong-sha",
              "skipped", "changed", "blocked", "refused", "forged-label", "lookalike", "draft",
              "tree-extra", "tree-edited", "tree-mode", "incomplete", "extra-parent", "lookalike-workflow",
-             "rerun", "missing-scan", "different-head"}
+             "rerun", "missing-scan", "missing-preview", "different-head"}
     for case in sorted(cases):
         fake = FakeGitHub(case)
         pins = deepcopy(PINS)

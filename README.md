@@ -32,7 +32,7 @@ The target is a BMW X5 F15 with NBT Evo and a 6WA cluster. **No feature has been
 | [Read engine codes](docs/FAULTS.md) | **100% passing · local reports** / **Beta · live** | Import existing EngineCodes text read-only. Distinguish no codes, partial reads, failed reads and permanent codes. |
 | Clear eligible engine faults | **Beta · simulator tested** | Archive, repair acknowledgement, explicit confirmation, one request and independent reread. The bundled demo has no ability to clear a real DME. |
 
-The [CI gate](docs/VERIFICATION.md#coverage-gate) requires **100% line and branch coverage** of the measured first-party code. It also checks native and JavaScript functions. Dependencies, test harnesses and generated data are outside that metric. The separate [required change scan](docs/VERIFICATION.md#change-scan) checks all four language groups.
+The [CI gate](docs/VERIFICATION.md#coverage-gate) requires **100% line and branch coverage** of the measured first-party code. It also checks native and JavaScript functions. Dependencies, test harnesses and generated data are outside that metric. The separate [required change scan](docs/VERIFICATION.md#change-scan) requires all four security scans and a successful Chrome download and offline test.
 
 [Vehicle acceptance criteria](docs/VEHICLE_FEATURES.md) · [Verification](docs/VERIFICATION.md) · [Source revisions](SOURCES.md)
 

@@ -92,9 +92,11 @@ $(D)/most: $(OBJ) $(D)/$(CH)/tests/most/test_most.o
 	@$(CC) $(COMMON) $^ -o $@
 test check: all
 	@python3 -I -B tests/run.py $(D)
-.PHONY: coverage ci browser
-browser:
+.PHONY: coverage ci ci-macos browser recovery-browser preview-browser
+browser: recovery-browser preview-browser
+recovery-browser:
 	@python3 -I -B tests/browser_recovery.py
+preview-browser:
 	@node tests/browser_preview.cjs
 coverage:
 	@python3 -I -B tests/coverage_gate.py
@@ -104,12 +106,13 @@ $(D)/fixturegen: $(D)/tools/fixtures.o
 $(D)/fixture_faults: $(D)/tests/fixture_faults.o
 $(D)/fixturegen $(D)/fixture_faults:
 	@$(CC) $(COMMON) $^ -framework CoreGraphics -framework CoreText -framework CoreFoundation -o $@
-ci:
+ci: ci-macos preview-browser
+ci-macos:
 	@$(MAKE) check-arm
 	@$(MAKE) -j 4 D=build-memory SAN=1 verify
 	@$(MAKE) -j 4 video
 	@$(MAKE) coverage
-	@$(MAKE) browser
+	@$(MAKE) recovery-browser
 .PHONY: cockpit check-cockpit
 ZIG ?= zig
 # A freestanding WebAssembly module, with no executable imports or host access.
