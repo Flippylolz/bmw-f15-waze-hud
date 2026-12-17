@@ -1,5 +1,11 @@
 # Change log
 
+## Waze card checks and app visibility · 2026-12-17
+
+- [Turn filtering](docs/FEATURES.md) now rejects damaged banners and incomplete symbol patterns in the synthetic F15 layout. A fresh blank map clears the HUD without treating a healthy decoder as stalled.
+- [Route checks](docs/ROUTE_CHECK.md) can compare individual foreground pixels against an independent sequence of reviewed HUD frames. The original visibility-only check remains available.
+- Added an [app session](docs/DECK_VIEW.md) for the read-only menu bridge. Tested visibility, hidden clicks, repeated entry and finalization with the pinned iDriveDeck test framework. No installer or vehicle transport is included.
+
 ## Three-tile cockpit · 2026-12-17
 
 - Added the [main menu](https://flippylolz.github.io/bmw-f15-waze-hud/#menu) with three rearrangeable tiles, keyboard navigation, a local clock and a summary of the new controls. Tile order stays in the current session.

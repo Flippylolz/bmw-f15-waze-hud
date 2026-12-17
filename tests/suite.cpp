@@ -327,12 +327,16 @@ static void test_local_frame() {
   CHECK(!p[0] && !p[SourceBytes-1]);
   CHECK(!cockpit_process_frame(SourceBytes));
   CHECK(!LocalFrame::fits(0) && LocalFrame::fits(MaxPacket));
-  // One strip of colour within a bright map with an isolated black band.
+  // A colour sentinel and two strokes within the dark navigation band.
   std::memset(p,0xe0,SourceBytes);
   std::memset(p,0,f15::Row*50);
   for(unsigned i=1;i<=20;i++) {
     auto* sample=p+f15::Row*5+(60+i)*4;
     sample[0]=255; sample[1]=100; sample[2]=33; sample[3]=255;
+  }
+  for(unsigned y=10;y<22;y++) {
+    std::memset(p+f15::Row*y+28*4,255,8*4);
+    std::memset(p+f15::Row*y+93*4,255,11*4);
   }
   const auto* rgba=cockpit_process_frame(SourceBytes);
   CHECK(rgba==p);

@@ -89,10 +89,10 @@ The separate publish job has no checkout. It checks the current `main` revision 
 | --- | --- | --- |
 | [Profile suite](../vendor/clusterhud/tests/profile/test_profiles.c) | Passed | The new family can be explicitly selected. The existing families still resolve. |
 | [Simulated MOST backend](../vendor/clusterhud/tests/most/test_most.c) | 1,087 checks, 0 failures | The upstream regression suite runs with the actual rendering functions and fake link. |
-| [F15-specific lab](../tests/lab.cpp) | 1,434 assertions, 0 failures | Crop, card policy, negotiation, unsupported targets, bitmap rendering, queue behaviour and clearing. Counts include per-row and per-column checks. |
+| [F15-specific lab](../tests/lab.cpp) | 1,551 assertions, 0 failures | Cropping, torn banners, missing symbols, isolated marks, negotiation, bitmap rendering, queues and clearing. Counts include per-row and per-column checks. |
 | [Decoded player](../tests/stream.cpp) | 103 checks, 0 failures | Padded YUV planes, session IDs, busy callbacks, stale frames, display handoff and two accepted pictures through the fake backend. |
-| [CarPlay provider](../tests/carplay.cpp) | 2,412 checks | Explicit selection, confirmed feed, screen, offsets, actual geometry, time, factory ownership, duplicate access units and bounded recovery. |
-| [Private route comparison](../tests/route_check.py) | 1,296 four-frame patterns plus real replay | Independently labelled cards, stale output, changes to input files, limits and final withdrawal. |
+| [CarPlay provider](../tests/carplay.cpp) | 2,512 checks | Explicit selection, confirmed feed, screen, offsets, geometry, factory ownership, long gaps between turns, duplicate access units and bounded recovery. |
+| [Private route comparison](../tests/route_check.py) | 1,296 four-frame patterns and up to 600 frames | Independent labels, optional opaque or transparent masks, mirrored arrows, one-pixel changes, stale output, file changes and final withdrawal. |
 | [Engine menu replay](../tests/menu_replay.py) | 0–32 retained rows | Read-only access, actual labels, paging, wrap, partial or malformed input, privacy and output errors. |
 | [Local backup comparison](../tests/backup_check.py) | Synthetic directories | Correct copies, equal-size changes, missing entries, links, incomplete reads and concurrent changes. |
 | [Stream replay](../tests/replay_checks.py) | Four playback rates | Continuous I420 input, exact output, split writes, early EOF and broken pipes. |
@@ -100,7 +100,7 @@ The separate publish job has no checkout. It checks the current `main` revision 
 | [Engine faults](../tests/faults.cpp) | Passed | Import, stale reports, unavailable or partial data, permanent faults, archive failures, duplicate confirmation and failed rereads. |
 | [Menu integration](../tests/suite.cpp) | Passed | Uses the same simulator as the browser and the [ID6 menu](../tests/idrive.cpp). Actions are scoped by application, screen and ticket. |
 | [Native host](../tests/host.c) | C99 and C++98 callers passed | Both link against the same C++14 archive. Tests cover permission defaults, imported reports, validation, reentrant callbacks, renderer output and ticket lifetimes. |
-| [Read-only display](../tests/deck_view.cpp) | C++98 caller and [upstream HMI checks](../tests/deck_compat.cpp) | Tests model updates, manual reads and paging without granting any write access. |
+| [Read-only display](../tests/deck_view.cpp) | C++98 caller and [upstream HMI checks](../tests/deck_compat.cpp) | Exercises initialization, state-specific visibility, manual reads, paging, deactivation, late callbacks and shutdown without granting write access. |
 | [Recovery](RECOVERY.md) | Browser, native and desktop tests | Interrupt a pending confirmation, verify redaction and retention, refuse replay and preserve a previous record on storage failure. |
 | [Cockpit](../tests/cockpit.test.cjs) | Passed | Five scenarios, all mode choices, local image and report handling, cancellation, recovery and guardrails. [Native and browser output](../tests/wasm.cjs) agree on every pixel of the five images. |
 | [H.264 replay](../tests/video_mac.cpp) | 50 frames, 40 cards, 10 blanks, one clear | Apple VideoToolbox encodes a moving synthetic map at 25 fps. The session accepts Annex B access units and decodes the received bytes. The two display paths must agree pixel for pixel. Each accepted card has at least 94% bright-pixel mask intersection over union with its uncompressed reference, no output below the banner and a size within budget. |

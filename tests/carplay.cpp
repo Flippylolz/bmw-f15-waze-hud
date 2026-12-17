@@ -30,7 +30,12 @@ struct Image {
       u(UV*(H/2-1)+SourceW/2,128),v(u) {
     if (light) {
       for (unsigned row=0;row<40;row++) memset(&y[row*Pitch],0,SourceW);
-      for (unsigned row=10;row<15;row++) memset(&y[row*Pitch+30],int(light),8);
+      // Distinct symbol and distance strokes share a bright band.
+      for (unsigned row=10;row<22;row++) {
+        memset(&y[row*Pitch+30],int(light),8);
+        memset(&y[row*Pitch+92],int(light),6);
+        memset(&y[row*Pitch+105],int(light),5);
+      }
     }
     pic={y.data(),u.data(),v.data(),SourceW,H,Pitch,UV};
   }
@@ -295,6 +300,27 @@ void negotiation() {
     s.cap_answer=CHS_E_OFF;
     EXPECT(p->step(3,true)==Delivery::Rejected && !s.begins);
   }
+}
+
+void between_turns() {
+  // Two seconds after the last visible turn the decoder delivers a valid,
+  // blank map. Releasing the HUD does not mean the decoder has stalled.
+  auto p=open();
+  EXPECT(p->step(1,true)==Delivery::Ready);
+  EXPECT(push(*p,first,10)==Delivery::Sent);
+  EXPECT(push(*p,blank,2010)==Delivery::Cleared);
+  EXPECT(s.releases==1 && s.sends==1 && s.keys==0);
+  // More than three keyframe intervals without a turn is normal. Continue
+  // monitoring the active stream, but never claim space for a blank.
+  for (uint64_t t=4010;t<=20010;t+=2000)
+    EXPECT(push(*p,blank,t)==Delivery::Waiting && s.keys==0 && s.claims==1);
+  EXPECT(push(*p,next,20011)==Delivery::Sent && s.claims==2 && s.sends==2);
+  // A true gap expires the card. A duplicate cannot postpone recovery.
+  EXPECT(p->step(21211,true)==Delivery::Cleared && s.releases==2);
+  const auto late=blank.sample(20011);
+  EXPECT(p->step(22011,true,&late)==Delivery::Waiting && s.keys==1);
+  EXPECT(!s.ends && s.log.empty());
+  EXPECT(p->step(22012,false)==Delivery::Ended && s.ends==1);
 }
 
 void lifecycle() {
@@ -790,6 +816,7 @@ void exceptions() {
 
 int main() {
   negotiation();
+  between_turns();
   lifecycle();
   deadline();
   priority();

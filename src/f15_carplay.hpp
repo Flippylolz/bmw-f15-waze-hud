@@ -345,11 +345,14 @@ class CarPlay {
     const bool decoder_error=in && in->status==-1;
     if (decoder_error) report(F15_STAGE_DECODE,F15_REASON_FAILURE);
     else if (result==Delivery::Rejected) report(F15_STAGE_INPUT,F15_REASON_INVALID);
-    if (result==Delivery::Rejected || result==Delivery::Cleared) watermark=clock;
-    else if (in && in->status==1) {
+    // A valid picture can withdraw the previous turn. Count it toward
+    // decoder health even when there is no longer a card to display.
+    if (in && in->status==1 && result!=Delivery::Rejected) {
       watermark=last_picture=in->captured_ms;
       key_tries=0;
     }
+    // A late sample captured before a withdrawal must never revive it.
+    if (result==Delivery::Rejected || result==Delivery::Cleared) watermark=clock;
     if (source.keyframe && ((in && in->status<0) || clock-last_picture>=KeyMs) &&
         (!key_asked || clock-last_key>=KeyMs)) {
       stage=F15_STAGE_SOURCE;
