@@ -1,0 +1,33 @@
+name: F15 CI
+
+on:
+  push:
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: F15 coverage gate
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: Check out the tested revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Set up Node.js for the preview tests
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install the pinned Python coverage tool
+        run: |
+          python3 -m venv build-ci
+          build-ci/bin/python3 -I -m pip --disable-pip-version-check install --no-index --no-deps --require-hashes -r .github/coverage-requirements.txt
+          echo "$PWD/build-ci/bin" >> "$GITHUB_PATH"
+      - name: Test the simulator, codec, preview and coverage
+        run: make ci

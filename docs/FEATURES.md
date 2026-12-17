@@ -60,7 +60,7 @@ The converter has no state between invocations. It only measures the encoded len
 - If the factory display or another app owns either area, selection yields. The simulator makes no attempt to displace an existing owner.
 - `WazeNormal` and `WazeFull` both plan a 288 × 150 phone image and 286 × 150 output at (0, 0). `Disabled` withdraws an active card when the area is free. Unsupported requests decline presentation. The mode is supplied by the caller. It cannot identify which app is on a phone.
 
-The adapter produces local `chs_bitmap` structures. A test shim passes them synchronously to the host backend. The pixel pointer is borrowed until the next call on that adapter. There is no live CarPlay negotiation, clusterhud session, media decoder or interprocess connection.
+The adapter produces local `chs_bitmap` structures. A test shim passes them synchronously to the host backend. The pixel pointer is borrowed until the next call on that adapter. The adapter has no live CarPlay negotiation, clusterhud session or interprocess connection. The separate macOS test uses VideoToolbox to produce and decode synthetic video.
 
 ## 4. Extract a card
 
@@ -84,13 +84,24 @@ The adapter produces local `chs_bitmap` structures. A test shim passes them sync
 
 A frame dated in the future or at least 1,200 ms old is stale. Freshness uses capture time. Repeated and out-of-order frames cannot refresh the timer. A timer tick at the deadline withdraws the card. A cancellation or loss of ownership advances the timestamp boundary so older queued frames cannot bring the card back. The separate simulated backend also requires a reply within 1,200 ms of staging. These are local engineering choices. The vehicle timing is unmeasured.
 
+### Decoded video and player callbacks
+
+[`PlayerStream`](../src/f15_stream.hpp) accepts a borrowed upstream `H264Pic` at the software decoder boundary, before the upstream bar mask would run. Use one heap-allocated instance per session and call it serially. The caller must identify the secondary feed, provide a unique nonzero session identifier, the capture time and the bytes available from each plane pointer. The receiver neither discovers a phone nor opens a stream. The following rules apply.
+
+- Only the selected secondary feed can supply a picture. Centre-screen images and frames from another session are ignored. Send regular clock ticks even if no pictures arrive. A stopped session cannot resume.
+- Status 1 means a 288 × 150 I420 frame, 0 means the decoder needs more data, and an error rejects the frame. The adapter checks Y, U and V dimensions, strides and accessible lengths before copying active rows. The caller can reuse the decoder storage immediately.
+- The host bridge calls `HvIo.idle` during processing and submits a 286 × 150 BGRA card at (0, 0) using `picture`. A return value of 1 accepts the card, 0 keeps only the newest pending card, and anything else rejects it. A busy renderer cannot extend the previous card’s 1,200 ms lifetime.
+- A missing banner, expiry, error or cancellation withdraws a previously submitted card through `end`. A backwards clock terminates the session. Loss of display ownership ends processing without issuing an overlay or clear. The simulated arbiter then owns the handoff.
+
+Run [`make video`](VERIFICATION.md) on macOS to feed the same path with H.264 frames. This test exercises the real codec with invented inputs. Identifying the active navigation app, obtaining the phone’s live secondary feed and confirming windshield output remain open.
+
 ## 6. Fit the F15 image to the backend
 
 The [opt-in profile](../vendor/clusterhud/src/profile/bmw_f15_6wa.c) disables cluster output. It describes the F15-specific guidance geometry separately from the bitmap area. The guidance metadata records frame 1, arrow buffers 4 and 5, a 136 × 110 box starting at (35, 20), street, distance and unit slots 12, 16 and 13, and bar 19. This path does not generate native vector Waze instructions. The bitmap route uses frame 3 and surfaces 21 and 22. Side widgets and lane overlays are left out.
 
 The [independent encoder](../vendor/clusterhud/src/render/f15_6wa.c) takes an aligned, tightly packed 286 × 150 array of ARGB words and emits fixed-width ABGR run-length data with no width or height prefix. Runs can cross rows. A packet contains up to 127 repeated or literal pixels. One through eight zero bytes terminate the image on an eight-byte boundary. The profile accepts one complete compressed image of up to 24,576 bytes. It rejects partial rows, offsets, client-selected slots, colour reduction, zoom and oversized images. It does not fragment, quantise or silently crop an oversized result.
 
-The [host patch](../patches/clusterhud-v0.5.17-host.patch) stages a whole card on the hidden surface. The first accepted card selects surface 21 and switches the frame. Later cards alternate 22 and 21. A matching simulated bitmap reply must arrive before the swap. Refused, expired, malformed or unanswered image submissions cannot promote the pending card. There is no automatic replay of a stale F15 image on a type change. Withdrawal removes both images and switches back to the guidance frame if a card was visible. The test only checks bitmap replies and simulated ordering. It cannot establish physical visibility or the actual vehicle’s response format.
+The [host patch](../patches/clusterhud-v0.5.17-host.patch) stages a whole card on the hidden surface. The first accepted card selects surface 21 and switches the frame. Later cards alternate 22 and 21. A matching simulated bitmap reply must arrive before the swap. At that moment the backend checks the selected family, display, geometry, expected hidden surface, factory priority and pending clears again. If the factory takes over or the selected layout is lost, the backend drops its F15 state without clearing the new owner’s image. Refused, expired, malformed or unanswered image submissions cannot promote the pending card. There is no automatic replay of a stale F15 image on a type change. Withdrawal removes both images and switches back to the guidance frame if a card was visible. The test only checks bitmap replies and simulated ordering. It cannot establish physical visibility or the actual vehicle’s response format.
 
 ## 7. Make changes reproducible
 

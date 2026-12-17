@@ -35,18 +35,31 @@ def run():
         raise SystemExit("Use build or build-NAME inside the project.")
     env = {key: os.environ[key] for key in ("PATH", "LC_ALL", "LANG", "TMPDIR")
            if key in os.environ}
+    if os.environ.get("F15_PROFILE") == "1":
+        profiles = build / "profraw"
+        profiles.mkdir(exist_ok=True)
+        env["LLVM_PROFILE_FILE"] = str(profiles / "card-%m-%p.profraw")
     hashes = "".join(hashlib.sha256((ROOT / "fixtures" / (name + ".bgra")).read_bytes()).hexdigest()
                      + "  " + name + ".bgra\n" for name in sorted(NAMES))
     if (ROOT / "fixtures" / "inputs.sha256").read_text() != hashes:
         raise RuntimeError("The included synthetic input frames have changed.")
     for exe in ("lab", "most", "profiles", "card"):
         check_imports(build / exe)
+    if sys.argv[2:] == ["--video"]:
+        check_imports(build / "video-mac")
+        with tempfile.TemporaryDirectory(dir=build, prefix="video-suite-") as tmp:
+            env["CLUSTERHUD_HOME"] = "state-lab"
+            subprocess.run([str(build / "video-mac"), str(ROOT / "fixtures"), str(build / "frames")],
+                           check=True, env=env, cwd=tmp)
+        return
     print("Link check passed for four host binaries.", flush=True)
     with tempfile.TemporaryDirectory(dir=build, prefix="suite-") as temp:
         wd = Path(temp)
         (wd / "state-upstream").mkdir()
         (wd / "frames").mkdir()
         for exe in ("profiles", "most", "lab"):
+            if "LLVM_PROFILE_FILE" in env:
+                env["LLVM_PROFILE_FILE"] = str(profiles / (exe + "-%m-%p.profraw"))
             cmd = [str(build / exe)]
             env["CLUSTERHUD_HOME"] = "state-upstream" if exe != "lab" else "state-lab"
             if exe == "lab":
@@ -84,6 +97,8 @@ def run():
             shutil.copyfile(wd / "frames" / (name + ".bgra"), results / (name + ".bgra"))
         (results / "sequence.json").write_text(json.dumps(records, indent=2) + "\n")
         print("Five output hashes matched. Synthetic results written under", build.name + "/frames/.", flush=True)
+        if "LLVM_PROFILE_FILE" in env:
+            env["LLVM_PROFILE_FILE"] = str(profiles / "card-%m-%p.profraw")
         subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tests" / "card_checks.py"), str(build)],
                        check=True, env=env, cwd=wd)
 

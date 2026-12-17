@@ -127,6 +127,7 @@ int lab_ack_case(unsigned scenario)
     case 6: case 7: break;               /* missing, refused */
     case 8: break;                       /* wrong synthetic sender */
     case 9: B->clear(C,CHS_DISPLAY_HUD,CHS_AREA_MAP); break;
+    case 10: ack[0]=1; break;            /* wrong high byte of the surface */
     default: return 3;
   }
   if (scenario!=6 && scenario!=7)
@@ -139,6 +140,79 @@ int lab_ack_case(unsigned scenario)
     if (count("20e:00160015")!=1 || count("20e:00010003")!=1) return 5;
   } else if (count("20e:00160015") || count("20e:00010003")) return 6;
   if (scenario==9 && (!count("220:0015") || !count("220:0016"))) return 7;
+  return 0;
+}
+/* Exercise a reply after ownership, geometry or state changes. Start with a
+   copy of the ready simulated display and a private, unpumped call queue. */
+int lab_race_case(unsigned scenario)
+{
+  static struct most_call queue[MOST_QUEUE];
+  static uint32_t pixels[N];
+  struct most_ctx ctx=*(struct most_ctx *)C;
+  struct most_term *t=most_term_of_display(&ctx,CHS_DISPLAY_HUD);
+  struct chs_picture p;
+  uint8_t area=CHS_AREA_MAP;
+  unsigned i;
+  if (!t || !term_idle(t) || t->bs.active) return 1;
+  ctx.gen=*ctx.prof;
+  ctx.prof=&ctx.gen;
+  t->q=queue;
+  t->qh=0;
+  t->bmp_out=t->bmp_clear_due=t->bmp_clear_again=0;
+  t->swap_up=0;
+  t->bmp_shown[area]=1;
+  memset(&t->bs,0,sizeof t->bs);
+  t->bs.fmt=1; t->bs.flags=2; t->bs.area=area;
+  t->bs.segs=t->bs.taken=1;
+  t->bs.start_ms=most_now(&ctx);
+  t->bs.surf=21;
+  memset(&p,0,sizeof p); p.argb=pixels; p.w=W; p.h=H;
+  switch (scenario) {
+    case 0: t->bs.segs=2; break;
+    case 1: t->bs.flags=0; break;
+    case 2: ctx.prof=NULL; break;
+    case 3: ctx.gen.family[0]='x'; break;
+    case 4: t->disp=CHS_DISPLAY_CLUSTER; break;
+    case 5: t->inst=2; break;
+    case 6: t->bs.area=CHS_AREA_SIDE; break;
+    case 7: t->map.frame=0; break;
+    case 8: t->names.jv[0]=23; break;
+    case 9: t->names.jv[1]=21; break;
+    case 10: t->names.frame3=4; break;
+    case 11: t->bmp_shown[area]=0; break;
+    case 12: t->bmp_clear_due=(uint8_t)(area+1); break;
+    case 13: t->factory_last=1; break;
+    case 14: t->tx_state=TXS_FAILED; break;
+    case 15: t->bs.surf=22; break;
+    case 16: case 17: case 18: case 19:
+      if (scenario==16) {p.x=1; p.w--;}
+      if (scenario==17) {p.y=1; p.h--;}
+      if (scenario==18) ctx.pref_col=32;
+      if (scenario==19) ctx.pref_seg_max=64;
+      if (draw_bitmap(&ctx,t,area,&p,NULL)!=(scenario==19?CHS_E_TOO_BIG:CHS_E_ARG)) return 2;
+      return (t->qn || t->bs.active) ? 3 : 0;
+    case 20:
+      t->bs.len=128; t->bs.buf=(uint8_t *)pixels;
+      draw_bitmap_again(&ctx,t,area);
+      return (t->qn || t->bs.active) ? 4 : 0;
+    case 21: case 22: case 23: case 24:
+      t->swap_up=21;
+      if (scenario==21) t->factory_last=1;
+      if (scenario==22) t->map.frame=0;
+      if (scenario==23) ctx.prof=NULL; /* selection disappeared during cleanup */
+      if (scenario==24) { ctx.prof=NULL; t->bs.fmt=0; t->swap_up=0; } /* generic cleanup */
+      draw_bitmap_clear(&ctx,t,area);
+      if (t->swap_up || t->bmp_shown[area] || (scenario!=24 && t->qn)) return 5;
+      break;
+    default: return 6;
+  }
+  if (scenario < 16) {
+    t->bs.active=2;
+    draw_step(&ctx,t);
+    if (t->bs.active || t->swap_up) return 7;
+  }
+  for (i=0;i<t->qn;i++)
+    if (queue[i].fkt==F_SWITCHVIS || queue[i].fkt==F_BITMAP) return 8;
   return 0;
 }
 void lab_close(void){close_be();}
@@ -179,6 +253,17 @@ int lab_negative_cases(void)
   memset(&p,0,sizeof p);p.argb=pixels;p.w=W;p.h=H;
   if(B->show_bitmap(C,CHS_DISPLAY_CLUSTER,CHS_AREA_MAP,&p,&lim)==CHS_OK) return 9;
   if(B->show_bitmap(C,CHS_DISPLAY_HUD,CHS_AREA_SIDE,&p,&lim)==CHS_OK) return 10;
+  {
+    struct most_term *hud=most_term_of_display(C,CHS_DISPLAY_HUD);
+    uint16_t old;
+    int result;
+    if(!hud) return 17;
+    old=hud->names.jv[0];
+    hud->names.jv[0]=23; /* unexpected geometry after the probe */
+    result=B->show_bitmap(C,CHS_DISPLAY_HUD,CHS_AREA_MAP,&p,&lim);
+    hud->names.jv[0]=old;
+    if(result!=CHS_E_UNSUPPORTED) return 16;
+  }
   p.slot=1;
   if(B->show_bitmap(C,CHS_DISPLAY_HUD,CHS_AREA_MAP,&p,&lim)==CHS_OK) return 13;
   p.slot=0;p.flags=CHS_BMP_EXTENDED;
@@ -186,6 +271,25 @@ int lab_negative_cases(void)
   p.flags=0;p.colours=32;
   if(B->show_bitmap(C,CHS_DISPLAY_HUD,CHS_AREA_MAP,&p,&lim)==CHS_OK) return 15;
   p.colours=0;
+  {
+    uint8_t bytes[12];
+    const uint32_t *saved=p.argb;
+    if(chs_f15_rle32(NULL,bytes,sizeof bytes) || chs_f15_rle32(&p,NULL,1)) return 18;
+    p.argb=NULL;
+    if(chs_f15_rle32(&p,bytes,sizeof bytes)) return 19;
+    p.argb=(const uint32_t*)((const uint8_t*)saved+1);
+    if(chs_f15_rle32(&p,bytes,sizeof bytes)) return 20;
+    p.argb=saved; p.x=1;
+    if(chs_f15_rle32(&p,bytes,sizeof bytes)) return 21;
+    p.x=0; p.y=1;
+    if(chs_f15_rle32(&p,bytes,sizeof bytes)) return 22;
+    p.y=0; p.w--;
+    if(chs_f15_rle32(&p,bytes,sizeof bytes)) return 23;
+    p.w++; p.h--;
+    if(chs_f15_rle32(&p,bytes,sizeof bytes)) return 24;
+    p.h++; p.stride=W*4;
+    if(chs_f15_rle32(&p,NULL,0)>=0) return 25;
+  }
   p.stride=W*4-4;
   if(chs_f15_rle32(&p,0,0)!=0) return 11;
   for(j=0;j<N;j++) pixels[j]=0xff000000u | ((j*2654435761u)&0xffffffu);

@@ -23,6 +23,7 @@ int lab_reference(const uint32_t *pixels, uint8_t *out, int bytes);
 int lab_encode(const uint32_t *pixels, uint8_t *out, unsigned max);
 int lab_negative_cases(void);
 int lab_ack_case(unsigned scenario);
+int lab_race_case(unsigned scenario);
 #ifdef __cplusplus
 }
 #endif

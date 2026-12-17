@@ -2,7 +2,8 @@
   "carplay": {
     "blobs": {
       "LICENSE": "5ecc88cfc4b1cff608ed640efe913c9dd97935c3",
-      "NOTICE": "5cdfc6a4bb4d2523b80bbd86731c76313c2e5efe"
+      "NOTICE": "5cdfc6a4bb4d2523b80bbd86731c76313c2e5efe",
+      "src/h264sw.h": "765ec9ea01ad335bd3dfd29f81bfc9c5a517fbca"
     },
     "commit": "be41194b9c37528fece43731f709b28ddc2d90f8",
     "custom": {
@@ -17,6 +18,18 @@
           ]
         ],
         "sha256": "e219cb58ffd4d32963146d1202194736fa968573bd50ee5c050e92a0c794df91"
+      },
+      "player_io.hpp": {
+        "blob": "c4ef04060c26f3e1ddc81c11da71d1f3fd970b93",
+        "from": "src/hudvideo.h",
+        "ranges": [
+          [
+            366,
+            381,
+            9
+          ]
+        ],
+        "sha256": "3e041263f6f338441c785935dd3d15bb86d5fa638d7be21c1ecb3a9589274d36"
       },
       "secondary.hpp": {
         "blob": "c4ef04060c26f3e1ddc81c11da71d1f3fd970b93",

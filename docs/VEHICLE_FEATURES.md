@@ -1,6 +1,6 @@
 # Vehicle features and compatibility
 
-[Status in the README](../README.md) · [Rendering features](FEATURES.md) · [Lab results](VERIFICATION.md)
+[Status in the README](../README.md) · [Backup checklist](BACKUPS.md) · [Rendering features](FEATURES.md) · [Lab results](VERIFICATION.md)
 
 **Scope.** The current repository develops the Waze display path on a computer. The proposed iDrive experience would keep navigation on the windshield and put engine tools under **My Vehicle** on the centre display. The iDriveDeck references below describe separate third-party software. No iDriveDeck plugin, DME command or installer is included here.
 

@@ -11,6 +11,9 @@ RENDER = $(wildcard $(CH)/src/render/*.c)
 LIB = $(BACK) $(PROFILES) $(RENDER) tests/no_link.c
 OBJ = $(patsubst %.c,$(D)/%.o,$(LIB))
 COMMON = -Wall -Wextra -Werror -g -O1 -DCHS_HOST -DCHS_F15_LAB -DMOST_REAL_RENDER -I$(CH)/include -I$(CH)/src/backend -I$(CH)/src/render -I$(CH)/src/svc -I$(CH)/src/profile -Ivendor/hudplus/src -Ivendor/carplay -Isrc -Itests
+ifeq ($(COV),1)
+  COMMON += -O0 -fprofile-instr-generate -fcoverage-mapping
+endif
 ifeq ($(SAN),1)
   COMMON += -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 endif
@@ -28,14 +31,32 @@ $(D)/%.o: %.c
 $(D)/%.o: %.cpp
 	@mkdir -p $(@D)
 	@$(CXX) $(COMMON) -std=c++14 -MMD -MP -c $< -o $@
-$(D)/lab: $(OBJ) $(D)/vendor/hudplus/src/reference.o $(D)/tests/bench.o $(D)/tests/lab.o
+$(D)/lab: $(OBJ) $(D)/vendor/hudplus/src/reference.o $(D)/tests/bench.o $(D)/tests/lab.o $(D)/tests/stream.o
 	@$(CXX) $(COMMON) $^ -o $@
+.PHONY: video
+$(D)/video-mac: $(OBJ) $(D)/vendor/hudplus/src/reference.o $(D)/tests/bench.o $(D)/tests/video_mac.o
+	@$(CXX) $(COMMON) $^ -framework VideoToolbox -framework CoreVideo -framework CoreMedia -framework CoreFoundation -o $@
+video: $(D)/video-mac test
+	@python3 -I -B tests/run.py $(D) --video
 $(D)/profiles: $(patsubst %.c,$(D)/%.o,$(PROFILES)) $(D)/$(CH)/src/maneuver/maneuver.o $(D)/$(CH)/tests/profile/test_profiles.o
 	@$(CC) $(COMMON) $^ -o $@
 $(D)/most: $(OBJ) $(D)/$(CH)/tests/most/test_most.o
 	@$(CC) $(COMMON) $^ -o $@
 test check: all
 	@python3 -I -B tests/run.py $(D)
+.PHONY: coverage ci
+coverage:
+	@python3 -I -B tests/coverage_gate.py
+$(D)/card_faults: $(D)/tests/card_faults.o
+	@$(CXX) $(COMMON) $^ -lz -o $@
+$(D)/fixturegen: $(D)/tools/fixtures.o
+$(D)/fixture_faults: $(D)/tests/fixture_faults.o
+$(D)/fixturegen $(D)/fixture_faults:
+	@$(CC) $(COMMON) $^ -framework CoreGraphics -framework CoreText -framework CoreFoundation -o $@
+ci:
+	@$(MAKE) -j 4 D=build-memory SAN=1 verify
+	@$(MAKE) -j 4 video
+	@$(MAKE) coverage
 .PHONY: preview check-preview audit verify guard
 audit:
 	@python3 -I -B tools/audit.py

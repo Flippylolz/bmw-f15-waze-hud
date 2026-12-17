@@ -1,16 +1,24 @@
 --- a/src/backend/most_hudterm/draw.c
 +++ b/src/backend/most_hudterm/draw.c
-@@ -19,6 +19,9 @@
-  * and on the 6WB's HUD at night or while the HMI has not said, 6 (1.5.2 hudFill: 11 is the route's own orange there). An app that
-  * wants another colour names a palette index itself (chs_draw_poly.colour). */
- static int bmp_unanswered(struct most_ctx *c, struct most_term *t);
+@@ -752,6 +752,17 @@
+   return chs_profile_refresh_ms(most_pd(c, t), area, term_call_tx(c, t, term_tx(c, t), 0), t->pace_ms); /* shared with the null back end */
+ }
+ 
 +#ifdef CHS_F15_LAB
-+static uint32_t swap_show(struct most_ctx *c, struct most_term *t, uint16_t surf);
++/* Revalidate the negotiated layout when the simulated reply arrives.
++ * A display can change hands between staging and acknowledgement. */
++static int f15_layout(const struct most_ctx *c, const struct most_term *t, uint8_t area)
++{
++  return c->prof && chs_seq(c->prof->family, "bmw-f15-6wa") &&
++         t->disp == CHS_DISPLAY_HUD && t->inst == 0 && area == CHS_AREA_MAP &&
++         t->map.frame == 1 && t->names.jv[0] == 21 && t->names.jv[1] == 22 && t->names.frame3 == 3;
++}
 +#endif
- static void bmp_clear_calls(struct most_ctx *c, struct most_term *t, uint8_t area);
- static uint8_t tone_colour(struct most_ctx *c, const struct chs_profile_display *pd, uint8_t tone)
- {
-@@ -781,6 +784,19 @@
++
+ /* every tick: redraws the terminal owes (a type change, learnt handles, a refused coding, factory output over, day / night), and the
+  * drawing that waited for the previous one to go out */
+ void draw_step(struct most_ctx *c, struct most_term *t)
+@@ -781,6 +792,24 @@
       * most twice for one picture with bmp_gate's restarts; a new picture replaces it. */
      if (t->bs.taken >= sent) t->c05_each = 1;
      if (!t->bs.taken && sent) t->c05_silent = 1; /* answered none: the next pictures' last segments do not wait */
@@ -20,9 +28,14 @@
 +         an exact, timely simulated reply permits the visibility change. */
 +      t->bmp_redo = t->bmp_redo_lost = 0;
 +      if (!t->bs.lost && sent == 1 && t->bs.taken == 1 && t->bs.flags == 2 &&
-+          t->bs.area == CHS_AREA_MAP && t->bmp_shown[CHS_AREA_MAP] && !t->bmp_clear_due &&
-+          !factory_of(c, t) && ready(c, t) && chs_since(now, t->bs.start_ms) < 1200) {
-+        t->bs.calls += swap_show(c, t, t->bs.surf);
++          f15_layout(c, t, t->bs.area) && t->bmp_shown[CHS_AREA_MAP] && !t->bmp_clear_due &&
++          !factory_of(c, t) && ready(c, t) && chs_since(now, t->bs.start_ms) < 1200 &&
++          t->bs.surf == (t->swap_up == 21 ? 22 : 21)) {
++        /* No verified F15 side widgets. Never switch using the 6WA fallback. */
++        switch_vis(c, t, t->swap_up ? t->swap_up : t->names.jv[1], t->bs.surf);
++        if (!t->swap_up) switch_vis(c, t, t->map.frame, t->names.frame3);
++        t->bs.calls += t->swap_up ? 1u : 2u;
++        t->swap_up = t->bs.surf;
 +        term_end_group(t);
 +      }
 +    } else
@@ -30,7 +43,7 @@
      if ((t->bs.lost || (t->c05_each && t->bs.taken < sent)) && t->bs.again < 2 && !t->bmp_redo && t->bs.area < CHS_AREAS &&
          t->bmp_shown[t->bs.area]) {
        most_log(c, 1, "most: 82/%02x picture: %u of %u segments taken%s: sent again", t->inst, (unsigned)t->bs.taken, (unsigned)sent,
-@@ -920,6 +936,9 @@
+@@ -920,6 +949,9 @@
  static int bmp_swap_on(const struct most_ctx *c, const struct most_term *t, const struct chs_profile_bitmap *b)
  {
    if (!t->names.jv[0] || !t->names.jv[1] || (b && b->surface)) return 0;
@@ -40,26 +53,7 @@
    if (c->pref_swap >= 0) return c->pref_swap;
    return c->prof && (c->prof->quirks & CHS_QUIRK_BMP_SWAP) != 0;
  }
-@@ -934,6 +953,18 @@
-   unsigned i;
-   uint16_t old = t->swap_up;
-   const struct chs_profile_display *pd = most_pd(c, t);
-+#ifdef CHS_F15_LAB
-+  /* The F15 has no verified side text widgets. The 6WA fallback would
-+     target other handles. Keep both of them untouched. */
-+  if (c->prof && chs_seq(c->prof->family, "bmw-f15-6wa")) {
-+    if (!old) old = t->names.jv[1];
-+    switch_vis(c, t, old, surf);
-+    if (!t->swap_up) switch_vis(c, t, t->map.frame, t->names.frame3);
-+    n = t->swap_up ? 1u : 2u;
-+    t->swap_up = surf;
-+    return n;
-+  }
-+#endif
-   if (!t->swap_texts && !t->side_shown) {
-     for (i = 0; i < 4; i++)
-       if (pd && pd->handles.side_text[i]) {
-@@ -1072,6 +1103,19 @@
+@@ -1072,6 +1104,16 @@
    if (p->x + (int32_t)p->w > xmax) return limit(lim, CHS_LIM_WIDTH, xmax - p->x, p->w);
    if (p->y + (int32_t)p->h > ymax) return limit(lim, CHS_LIM_HEIGHT, ymax - p->y, p->h);
    fmt = b->c05_format;
@@ -67,10 +61,7 @@
 +  if (fmt == 1) {
 +    /* Reject a co-opted terminal, a partial row, or a stale layout.
 +       A successful image-size request alone never selects this profile. */
-+    if (!c->prof || !chs_seq(c->prof->family, "bmw-f15-6wa") ||
-+        t->disp != CHS_DISPLAY_HUD || t->inst != 0 || area != CHS_AREA_MAP ||
-+        t->map.frame != 1 || t->names.jv[0] != 21 || t->names.jv[1] != 22 || t->names.frame3 != 3)
-+      return CHS_E_UNSUPPORTED;
++    if (!f15_layout(c, t, area)) return CHS_E_UNSUPPORTED;
 +    if (p->x || p->y || p->w != 286 || p->h != 150 || p->flags || p->slot || p->colours || most_bmp_colours(c, b, p))
 +      return CHS_E_ARG;
 +    need = (uint32_t)p->w * p->h * 4u;
@@ -79,7 +70,7 @@
    need = (uint32_t)p->w * p->h * (fmt == 0x81 ? 4u : 2u);
    if (need > c->scratch_n) return limit(lim, CHS_LIM_BYTES, (int32_t)c->scratch_n, (int32_t)need);
    out = c->comp + (t->slot ? c->comp_n : 0);
-@@ -1086,6 +1130,14 @@
+@@ -1086,6 +1128,14 @@
      if (!c->dl_lay) c->dl_lay = (uint8_t *)malloc(c->scratch_n);
      layer = delta_layer16(c, t, p, area, out, max, &dp);
    }
@@ -94,7 +85,7 @@
    if (layer) {
      r = layer;
      most_log(c, 2, "most: 82/%02x junction view as a layer: %d bytes (the base %u), box %ux%u", t->inst, r, (unsigned)t->dl_len, (unsigned)dp.w, (unsigned)dp.h);
-@@ -1199,6 +1251,17 @@
+@@ -1199,6 +1249,17 @@
    t->bs.active = 1;
    if (area == CHS_AREA_MAP && c->prof && (c->prof->quirks & CHS_QUIRK_FRAMES_EXCL)) guidance_frame_off(c, t);
    bar_off(c, t); /* one call when a C05 starts (none when hidden already); kept hidden while a bitmap is up */
@@ -112,7 +103,7 @@
    if (swap || ((c->pref_noclear || t->bs.flags || base) && t->bmp_shown[area])) {
      t->bs.calls = 0;  /* bmp_noclear, bmp_swap: the C05 replaces the slot's picture by itself (a clear before it blanked the 6WB HUD 0.4 s) */
    } else {
-@@ -1221,6 +1284,9 @@
+@@ -1221,6 +1282,9 @@
    uint32_t seg, segs;
    uint8_t tx, d[2];
    if (!b || !b->supported || !t->bs.len || !t->bs.buf) return;
@@ -122,7 +113,7 @@
    seg = bmp_seg_bytes(c, t, b, &tx);
    if (!seg) { /* type 2 does not carry pictures here: not again as type 0 */
      bmp_refused(c, t, "picture not sent again");
-@@ -1331,6 +1397,9 @@
+@@ -1331,6 +1395,9 @@
        h[7] = (uint8_t)(s->next + 1);
        h[8] = s->segs;
        h[9] = 0;
@@ -132,7 +123,7 @@
        if (term_call_ext(c, t, F_BITMAP, h, 10, s->buf + off, n, s->tx, flags)) return;
      }
      s->next++;
-@@ -1338,6 +1407,11 @@
+@@ -1338,6 +1405,11 @@
      if (t->bmp_out < 255) t->bmp_out++;
      t->bmp_out_ms = most_now(c);
      if (last) {
@@ -144,13 +135,19 @@
        if (s->flags == 2) {
          s->calls += swap_show(c, t, s->surf);
        } else if (s->show && s->flags) { /* DEV layer: shown next to the first surface, which is not hidden */
-@@ -1391,6 +1465,10 @@
+@@ -1391,6 +1463,16 @@
      return;
    }
    t->bmp_clear_due = 0;
 +#ifdef CHS_F15_LAB
-+  if (b && b->c05_format == 1 && t->swap_up && !factory_of(c, t))
-+    switch_vis(c, t, t->names.frame3, t->map.frame);
++  if ((b && b->c05_format == 1) || t->bs.fmt == 1) {
++    if (factory_of(c, t) || !f15_layout(c, t, area)) {
++      /* Discard our bookkeeping without clearing another owner's display. */
++      t->bmp_clear_again = t->bmp_shown[area] = t->swap_up = t->dl_ok = 0;
++      return;
++    }
++    if (t->swap_up) switch_vis(c, t, t->names.frame3, t->map.frame);
++  }
 +#endif
    if (bmp_swap_on(c, t, b)) { /* bmp_swap: both surfaces, either may hold the picture shown */
      unsigned i;

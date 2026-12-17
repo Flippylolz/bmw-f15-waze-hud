@@ -1,0 +1,237 @@
+"""Fail on any missed owned executable line or incomplete instrumentation.
+
+The input tree is copied so that fixture generation and intentional negative
+tests cannot modify the checkout. No network access is needed after provisioning the test environment.
+"""
+from pathlib import Path
+import os
+import re
+import runpy
+import shutil
+import subprocess
+import sys
+import tempfile
+import json
+from coverage import Coverage
+
+ROOT = Path(__file__).resolve().parents[1]
+C_EXTENSIONS = {".c", ".h", ".cc", ".cpp", ".hpp", ".cxx", ".m", ".mm"}
+BINS = ("lab", "most", "profiles", "card", "fixturegen", "card_faults", "fixture_faults")
+
+
+def require(ok, message):
+    if not ok:
+        raise SystemExit("Coverage gate failed: " + message)
+
+
+def command(*args, capture=False, **kwargs):
+    proc = subprocess.run(args, text=True, stdout=subprocess.PIPE if capture else None, **kwargs)
+    if proc.returncode:
+        if capture:
+            print(proc.stdout, file=sys.stderr)
+        raise SystemExit(f"{args[0]} failed with status {proc.returncode}")
+    return proc.stdout
+
+
+def owned_changes():
+    """Track inserted/replaced lines, never all pre-existing upstream code."""
+    areas = {}
+    path = None
+    diff = Path("patches/clusterhud-v0.5.17-host.patch").read_text()
+    for line in diff.splitlines():
+        if line.startswith("+++ b/"):
+            path = "vendor/clusterhud/" + line[6:]
+            areas[path] = set()
+        elif line.startswith("@@"):
+            line_no = int(re.search(r"\+(\d+)", line).group(1))
+        elif line.startswith("+"):
+            areas[path].add(line_no)
+            line_no += 1
+        elif line.startswith(" "):
+            line_no += 1
+    return areas
+
+
+def instrumented_sources():
+    files = set()
+    for folder in ("src", "tools"):
+        for path in Path(folder).rglob("*"):
+            if not path.is_file() or path.name == ".DS_Store":
+                continue
+            if path.suffix in C_EXTENSIONS:
+                files.add(str(path))
+            elif path.suffix != ".py" and str(path) != "tools/preview.template.html":
+                raise SystemExit(f"Add measurement for new first-party source {path}")
+    return files
+
+
+def measured_native():
+    """Union hits per source line across executables with separate profiles."""
+    hits, functions, branches = {}, {}, {}
+    root = Path.cwd().resolve()
+    for exe in BINS:
+        raw = sorted(Path("build/profraw").glob(exe + "-*.profraw"))
+        require(raw, f"no raw profiles for {exe}")
+        profile = f"build/{exe}.profdata"
+        command("xcrun", "llvm-profdata", "merge", "-sparse", *map(str, raw), "-o", profile)
+        info = command("xcrun", "llvm-cov", "export", "-format=lcov",
+                       "-instr-profile=" + profile, "build/" + exe, capture=True)
+        for record in info.split("end_of_record"):
+            record = record.strip()
+            if not record:
+                continue
+            first = record.splitlines()[0]
+            require(first.startswith("SF:"), f"missing source path in {exe}")
+            source = Path(first[3:]).resolve()
+            if root not in source.parents:
+                continue
+            name = source.relative_to(root).as_posix()
+            for row, n in re.findall(r"^DA:(\d+),(\d+)", record, re.M):
+                key = (name, int(row))
+                hits[key] = hits.get(key, 0) + int(n)
+            start = {symbol: int(line) for line, symbol in re.findall(r"^FN:(\d+),(.+)$", record, re.M)}
+            for n, symbol in re.findall(r"^FNDA:(\d+),(.+)$", record, re.M):
+                key = (name, start.get(symbol, 0), symbol)
+                functions[key] = functions.get(key, 0) + int(n)
+            for row, block, arm, n in re.findall(r"^BRDA:(\d+),(\d+),(\d+),(\d+|-)",record,re.M):
+                key = (name, int(row), block, arm)
+                branches[key] = branches.get(key, 0) + (0 if n == "-" else int(n))
+    sources = instrumented_sources()
+    changes = owned_changes()
+    # These two added files are entirely first-party. Only the encoder has
+    # executable lines. The profile is a const data initializer, tested by lookup.
+    encoder = "vendor/clusterhud/src/render/f15_6wa.c"
+    sources.add(encoder)
+    required = sources | {
+        "vendor/clusterhud/src/backend/most_hudterm/" + f for f in ("most.c", "term.c", "draw.c")}
+    def owned(name, row):
+        return name in sources or row in changes.get(name, set())
+    rows = {k: v for k, v in hits.items() if owned(*k)}
+    require(required <= {k[0] for k in rows}, "unmeasured native files " +
+            str(sorted(required - {k[0] for k in rows})))
+    funcs = {k: v for k, v in functions.items() if owned(k[0], k[1])}
+    require(sources <= {k[0] for k in funcs}, "incomplete function counters")
+    arms = {k: v for k, v in branches.items() if owned(k[0], k[1])}
+    gate("Native lines", rows)
+    gate("Native functions", funcs)
+    gate("Native branches", arms)
+
+
+def gate(label, hits):
+    require(hits, f"no {label} counters")
+    for path in sorted({k[0] for k in hits}):
+        rows = [k for k in hits if k[0] == path]
+        missing = [k[1] for k in rows if not hits[k]]
+        print(f"  {path}: {len(rows)-len(missing)}/{len(rows)}")
+        require(not missing, f"{label} below 100% in {path}, missed {sorted(set(missing))}")
+    print(f"{label}: {len(hits)}/{len(hits)} (100%)", flush=True)
+
+
+def measured_python():
+    """Collect line events for our Python utilities, including negative runs."""
+    sources = {str(f) for folder in ("src", "tools") for f in Path(folder).rglob("*.py")}
+    cov = Coverage(source=["src", "tools"], branch=True, config_file=False, data_file=None, timid=True)
+    cov.set_option("report:exclude_lines", [])
+    cov.set_option("report:partial_branches", [])
+
+    def execute(file, *args, error=None):
+        saved = sys.argv
+        sys.argv = [str(Path("tools",file).resolve()), *args]
+        try:
+            runpy.run_path(sys.argv[0], run_name="__main__")
+        except SystemExit as exc:
+            if not error or error not in str(exc):
+                raise
+        else:
+            require(not error, f"expected rejection of {args}")
+        finally:
+            sys.argv = saved
+
+    cov.start()
+    # Test that importing either tool is side-effect free.
+    for source in sorted(sources):
+        runpy.run_path(str(Path(source).resolve()))
+    execute("audit.py")
+    execute("preview.py", error="Run make preview")
+    execute("preview.py", "other", "--check", error="Expected a local build")
+    execute("preview.py", "build", "--check")
+    page = Path("docs/preview.html")
+    page.write_text(page.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    execute("preview.py", "build", "--check", error="Preview differs")
+    execute("preview.py", "build", "--write")
+    execute("preview.py", "build", "--check")
+    cov.stop()
+    filename = "build/python-coverage.json"
+    cov.json_report(outfile=filename)
+    files = json.loads(Path(filename).read_text())["files"]
+    require(sources == set(files), "unmeasured Python files " + str(sorted(sources ^ set(files))))
+    for kind in ("lines", "branches"):
+        hits = {}
+        for file, info in files.items():
+            require(not info["excluded_lines"], f"excluded Python lines in {file}")
+            for prefix in ("executed", "missing"):
+                for item in info[prefix + "_" + kind]:
+                    loc = [item] if kind == "lines" else item
+                    hits[(file, *loc)] = int(prefix == "executed")
+        require(kind != "lines" or {k[0] for k in hits} == sources, "empty Python coverage")
+        gate("Python utility " + kind, hits)
+
+
+def measured_preview():
+    page = Path("docs/preview.html").read_text(encoding="utf-8")
+    scripts = re.findall(r"<script>(.*?)</script>", page, re.S)
+    require(len(scripts) == 1 and page.count("<script") == 1, "expected one embedded preview script")
+    js = Path("build/preview_script.js")
+    js.write_text(scripts[0], encoding="utf-8")
+    report = command("node", "--test", "--experimental-test-coverage", "--test-reporter=spec",
+                     "--test-coverage-include=" + str(js), "--test-coverage-lines=100",
+                     "--test-coverage-functions=100", "--test-coverage-branches=100",
+                     "tests/preview.test.cjs", capture=True)
+    require(js.name in report and "100.00" in report, "preview coverage was not reported")
+    print(report, end="")
+
+
+def run():
+    require(sys.platform == "darwin", "the complete gate needs the macOS fixtures and LLVM tools")
+    require(not sys.flags.optimize, "Python assertions must be enabled")
+    original = Path.cwd()
+    with tempfile.TemporaryDirectory(prefix="f15-coverage-") as tmp:
+        stage = Path(tmp).resolve()
+        for directory in ("src","tools","tests","docs","patches","fixtures","vendor"):
+            shutil.copytree(ROOT / directory, stage / directory,
+                            ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
+        shutil.copyfile(ROOT / "Makefile", stage / "Makefile")
+        try:
+            os.chdir(stage)
+            p = stage / "build" / "profraw"
+            p.mkdir(parents=True)
+            os.environ["F15_PROFILE"] = "1"
+            os.environ["LLVM_PROFILE_FILE"] = str(p / "card-%m-%p.profraw")
+            env = dict(os.environ)
+            for name in ("MAKEFLAGS","MFLAGS","MAKELEVEL","MAKEOVERRIDES"):
+                env.pop(name, None)
+            command("make", "-j", "4", "CC=clang", "CXX=clang++", "D=build", "COV=1",
+                    "SAN=0", "verify", "build/fixturegen", "build/card_faults", "build/fixture_faults", env=env)
+            redraw = stage / "build" / "redraw"
+            (redraw / "fixtures").mkdir(parents=True)
+            command(str(stage / "build" / "fixturegen"), cwd=redraw,
+                    env=dict(env, LLVM_PROFILE_FILE=str(p / "fixturegen-%m-%p.profraw")))
+            for name in ("approach","near","turn","next","empty"):
+                require((redraw / "fixtures" / (name + ".bgra")).stat().st_size == 172800,
+                        "unexpected regenerated fixture size")
+            for binary, args in (("card_faults", [stage / "fixtures" / "approach.bgra"]),
+                                 ("fixture_faults", [])):
+                output = command(str(stage / "build" / binary), *args, cwd=redraw, capture=True,
+                                 stderr=subprocess.STDOUT,
+                                 env=dict(env, LLVM_PROFILE_FILE=str(p / (binary + "-%m-%p.profraw"))))
+                print(output.strip().splitlines()[-1])
+            measured_python()
+            measured_preview()
+            measured_native()
+            print("100% coverage gate passed. No missing files or missed executable lines.")
+        finally:
+            os.chdir(original)
+
+
+if __name__ == "__main__":
+    run()

@@ -45,7 +45,8 @@ inline Selection negotiate(const struct chs_caps& caps,
     return result;
   }
   result.target={"bmw-f15-6wa",true,true,true,true,0,0,W,H};
-  if (layout(result.target,result.plan)) result.state=State::Ready;
+  result.plan={SourceW,H,W,H,0,0};
+  result.state=State::Ready;
   return result;
 }
 

@@ -4,7 +4,7 @@ Run the following from the repository root on a POSIX host. The checked-in fixtu
 
 ## Build targets
 
-GNU Make, Git, `nm`, Python 3.9 or later, a GNU C99 compiler, C++14 and zlib headers and library are required for the full check. No Python packages or downloads are required. The fixture drawing tool uses macOS frameworks and is optional. Verification here used Apple clang 21 on arm64 macOS. Other toolchains have not been independently verified.
+GNU Make, Git, `nm`, Python 3.9 or later, a GNU C99 compiler, C++14 and zlib headers and library are required for `make verify`. This portable target needs no Python packages or downloads. The full CI job also runs the macOS fixtures, the video codec and the coverage tools below. Verification here used Apple clang 21 on arm64 macOS. Other toolchains have not been independently verified.
 
 ```sh
 # Normal build, all checks and the checked-in HTML
@@ -26,24 +26,51 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | `make check-preview` | Run tests, check all embedded pixels and verify the HTML, metadata and README thumbnails. |
 | `make preview` | Run tests and regenerate `docs/preview.html` and the two PNG files in `docs/assets/` from the fixed fixture list. |
 | `make verify` | Run the audit, host guards, tests and preview verification. |
+| `make video` | On macOS, run the portable tests and [H.264 replay](../tests/video_mac.cpp). |
+| `make coverage` | In the test environment below, regenerate the native, Python and JavaScript coverage reports in an isolated tree. |
+| `make ci` | Run the sanitizer build, video replay and all coverage checks. |
 
 After testing, `build/frames/` contains five 286 × 150 raw BGRA files and `sequence.json` with the measured image sizes and surface sequence. With a custom build directory, use that directory in place of `build`. The test binary uses private temporary preference files. Run it through Make to create and isolate that state.
 
-## Test results for the initial prototype
+## Coverage gate
+
+The [GitHub Actions workflow](../.github/workflows/ci.yml) runs **F15 coverage gate** for pushes, pull requests, merge groups and manual runs. The job uses a macOS 15 runner, read-only repository access, pinned action commits and Node.js 24. A failing command, missing counter set, unmeasured implementation file or missed covered-scope line or branch fails the job. The check is designed to be required on `main`.
+
+To reproduce the job on macOS, install the Xcode command line tools, a recent Python 3 with `venv` and Node.js 24. The test-only [coverage.py wheel](../.github/coverage-requirements.txt) has a pinned SHA-256. The install step requires access to the Python package host. Tests work offline once provisioned.
+
+```sh
+python3 -m venv build-ci
+build-ci/bin/python3 -I -m pip --disable-pip-version-check install --no-index --no-deps --require-hashes -r .github/coverage-requirements.txt
+PATH="$PWD/build-ci/bin:$PATH" make ci
+```
+
+| Implementation | Required result | How it is measured |
+| --- | --- | --- |
+| Native C and C++ | 100% lines, functions and branches | Apple Clang source instrumentation, separate profiles for each executable and LLVM’s LCOV counters. Function counters include the standalone and fault-injection builds. |
+| Python utilities | 100% statements and branches | [coverage.py](https://coverage.readthedocs.io/en/latest/branch.html) records execution and branch destinations. The gate checks individual missing lines and arcs. |
+| Inline preview JavaScript | 100% lines, functions and branches | Node runs the script extracted from the verified HTML. The [test](../tests/preview.test.cjs) exercises every step, key handler, button, boundary and clear state. |
+
+The [coverage script](../tests/coverage_gate.py) measures `src/`, `tools/`, the F15 encoder and the executable lines added to the upstream backend by [our patch](../patches/clusterhud-v0.5.17-host.patch). The branch and line counts can vary with the compiler. Tests, the coverage runner itself, build configuration, unchanged third-party code and wrapped excerpts, declarations, data-only initialisers, documentation and generated media are outside the coverage denominator. Profile lookup, source hashes and fixture comparisons check the data. A green check covers the simulator, with no inference about the real vehicle.
+
+The runner builds from scratch in a temporary directory. It exercises a corrupted preview and the [converter](../tests/card_faults.cpp) and [fixture](../tests/fixture_faults.c) failure paths with private test doubles. These include terminal input and output, failed reads, compression, encoder rejection, short writes and failed flushes. The production converter contains none of the fault injection.
+
+## Test results
 
 | Check | Result | What it establishes |
 | --- | --- | --- |
 | [Profile suite](../vendor/clusterhud/tests/profile/test_profiles.c) | Passed | The new family can be explicitly selected. The existing families still resolve. |
 | [Simulated MOST backend](../vendor/clusterhud/tests/most/test_most.c) | 1,087 checks, 0 failures | The upstream regression suite runs with the actual rendering functions and fake link. |
-| [F15-specific lab](../tests/lab.cpp) | 1,367 assertions, 0 failures | Crop, card policy, negotiation, unsupported targets, bitmap rendering, queue behaviour and clearing. Counts include per-row and per-column checks. |
+| [F15-specific lab](../tests/lab.cpp) | 1,434 assertions, 0 failures | Crop, card policy, negotiation, unsupported targets, bitmap rendering, queue behaviour and clearing. Counts include per-row and per-column checks. |
+| [Decoded player](../tests/stream.cpp) | 103 checks, 0 failures | Padded YUV planes, session IDs, busy callbacks, stale frames, display handoff and two accepted pictures through the fake backend. |
+| [H.264 replay](../tests/video_mac.cpp) | 50 frames, 40 cards, 10 blanks, one clear | Apple VideoToolbox compresses and decodes a moving synthetic map at 25 frames per second in media time. Each accepted card has at least 94% bright-pixel mask intersection over union with its uncompressed reference, no output below the banner and a size within budget. |
 | Software I420 cover | All 42,900 positions matched | The software player’s colour conversion at each intended source position matches the 286-column crop. A separate greyscale card produces the same BGRA and planar result. |
 | [Encoder comparison](../vendor/hudplus/src/reference.c) | 55 of 55 byte-identical | One marker, two solid images, 48 deterministic stress images and four turn cards match HUD Plus. An independent decoder recovers every source pixel. |
 | Reference marker | 2,408 compressed bytes plus 10 envelope bytes | The total of 2,418 matches the published test length. This is a reconstructed pattern. The original captured payload was unavailable for a byte comparison. |
 | Simulated card sequence | 21 → 22 → 21 → 22 → clear | All four uploads match the checked encoder. Each full image precedes its visibility change. Both image slots clear. |
-| [Reply tests](../tests/bench.c) | 10 scenarios passed | A timely delayed result works. Wrong surface, nonzero status, wrong segment, incomplete result, late result, silence, refusal, wrong sender and cancellation prevent promotion. |
+| [Reply tests](../tests/bench.c) | 11 reply cases and 25 state-change checks passed | A timely delayed result works. Changes to layout, ownership or readiness are rechecked before promotion. Either incorrect surface byte, nonzero status, wrong segment, incomplete result, late result, silence, refusal, wrong sender and cancellation prevent promotion. |
 | Corrupt or unsupported input | Passed | Truncation, invalid dimensions, extreme pitch, stale frames, ambiguous bars, wrong capabilities and excess compressed size are rejected. The encoder checks a one-byte-short output buffer with sentinels. |
 | [Converter checks](../tests/card_checks.py) | 11 PNGs and raw outputs verified | The suite verifies the file structure, checksums and RGB data, plus valid, invalid and over-budget inputs. |
-| Source and isolation checks | Passed | 47 pinned upstream files, five additions or wrapped extracts, two build guard checks and an import screen across four binaries. |
+| Source and isolation checks | Passed | 48 pinned upstream files, six additions or wrapped extracts, two build guard checks and an import screen across four binaries. |
 | Standalone page | 10 embedded images verified | Both README images match the first pair. Every step has the test suite’s measured size and surface. |
 
 The lab uses st1ng’s fake MOST link. The fallback link constructor aborts. The Makefile has no vehicle or network driver. The runner screens the four executables for selected networking and process-creation imports with `nm`. The import screen only covers the symbols on its list. The QNX guard is a host compiler test and makes no statement about a real SDK.

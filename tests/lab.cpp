@@ -13,6 +13,7 @@ static unsigned checks, verified_frames, equal_bytes, tested_images;
 #define REQUIRE(c) do { ++checks; if(!(c)) { std::fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#c); std::exit(1); } } while(0)
 using Bytes = std::vector<uint8_t>;
 using Image = std::vector<uint32_t>;
+void stream_tests(const Selection&,const Bytes&,const Bytes&,const Bytes&);
 
 // Independent decoder to check channel order, run lengths, cross-row runs
 // and zero alignment. Reads no size prefix and accepts exactly W*H pixels.
@@ -143,7 +144,7 @@ static void policy_tests(const Target& good, const Bytes& first) {
     REQUIRE(s.frame(bad,view(first,time),time).why==Reason::InvalidTarget);
     ++time;
   }
-  for(unsigned i=0;i<6;i++) {
+  for(unsigned i=0;i<8;i++) {
     Frame v=view(first,time);
     switch(i){
       case 0: v.data=nullptr;break;
@@ -151,6 +152,8 @@ static void policy_tests(const Target& good, const Bytes& first) {
       case 2: v.pitch=std::numeric_limits<size_t>::max();break;
       case 3: v.h=149;break;
       case 4: v.w=286;break;
+      case 5: v.bytes=0;break;
+      case 6: v.pitch=65537;v.bytes=std::numeric_limits<size_t>::max();break;
       default: v.bytes--;
     }
     REQUIRE(s.frame(good,v,time).why==Reason::InvalidFrame);
@@ -162,8 +165,16 @@ static void policy_tests(const Target& good, const Bytes& first) {
   REQUIRE(s.tick(200+MaxAgeMs-1,false,false).action==Outcome::Hold);
   REQUIRE(s.tick(200+MaxAgeMs,false,false).action==Outcome::Clear);
   REQUIRE(!s.showing());
-  REQUIRE(s.frame(good,view(first,201),2000).why==Reason::Stale);
+  static Session stale, replay;
+  REQUIRE(stale.frame(good,view(first,201),2000).why==Reason::Stale);
   REQUIRE(s.frame(good,view(first,2002),2001).why==Reason::Stale);
+  REQUIRE(replay.frame(good,view(first,2000),2000).action==Outcome::Present);
+  REQUIRE(replay.frame(good,view(first,1500),1999).why==Reason::OutOfOrder);
+  REQUIRE(replay.frame(good,view(first,500),2002).why==Reason::OutOfOrder && replay.showing());
+  REQUIRE(replay.frame(good,view(first,500),3200).why==Reason::Timeout && !replay.showing());
+  REQUIRE(replay.frame(good,view(first,3201),3201).action==Outcome::Present);
+  REQUIRE(replay.tick(3200,false,false).why==Reason::Timeout);
+  REQUIRE(replay.frame(good,view(first,3202),3202,false,true).why==Reason::Inactive);
   REQUIRE(s.frame(good,view(first,2200),2200).action==Outcome::Present);
   REQUIRE(s.frame(good,view(first,2201),2201,true).action==Outcome::Yield);
   REQUIRE(!s.showing() && s.frame(good,view(first,2200),2202).action==Outcome::Hold);
@@ -264,7 +275,7 @@ static void adapter_tests(const struct chs_caps& caps,const struct chs_bitmap_in
   REQUIRE(negotiate(caps,bi,Request::Other,true).state==State::Incompatible);
   auto off=negotiate(caps,bi,Request::Disabled,true);
   REQUIRE(off.state==State::Disabled);
-  for (unsigned i=0;i<27;i++) {
+  for (unsigned i=0;i<31;i++) {
     auto cap=caps;
     auto bmp=bi;
     auto& hud=cap.display[CHS_DISPLAY_HUD];
@@ -294,12 +305,16 @@ static void adapter_tests(const struct chs_caps& caps,const struct chs_bitmap_in
       case 21: bmp.max_segment_bytes--;break;
       case 22: bmp.nominal.x=1;break;
       case 23: bmp.nominal.w--;break;
-      case 24: hud.factory=1;break;
-      case 25: map.owner_level=1;break;
-      case 26: hud.area[CHS_AREA_GUIDANCE].owner_level=0;break;
+      case 24: hud.installed=0;break;
+      case 25: hud.allowed=0;break;
+      case 26: bmp.nominal.y=1;break;
+      case 27: bmp.nominal.h--;break;
+      case 28: hud.factory=1;break;
+      case 29: map.owner_level=1;break;
+      case 30: hud.area[CHS_AREA_GUIDANCE].owner_level=0;break;
     }
     auto denied=negotiate(cap,bmp,Request::WazeNormal,true);
-    REQUIRE(denied.state==(i<24? State::Incompatible:State::Occupied));
+    REQUIRE(denied.state==(i<28? State::Incompatible:State::Occupied));
     REQUIRE(!denied.plan.phone_w);
     static Adapter s;
     auto f=view(first,2000+10*i);
@@ -370,13 +385,21 @@ int main(int argc,char** argv){
     save_image(out+"/"+names[i]+".bgra",session.pixels());
     now+=450;
   }
+  stream_tests(config,first,read_frame(input+"/near.bgra"),read_frame(input+"/empty.bgra"));
   REQUIRE(lab_negative_cases()==0);
-  for(unsigned scenario=0;scenario<10;scenario++) {
+  for(unsigned scenario=0;scenario<25;scenario++) {
+    int code=lab_race_case(scenario);
+    if(code) std::fprintf(stderr,"state change %u failed at %d\n",scenario,code);
+    REQUIRE(code==0);
+  }
+  for(unsigned scenario=0;scenario<11;scenario++) {
+    if(scenario==9) continue;  // cancellation belongs last
     int code=lab_ack_case(scenario);
     if(code) std::fprintf(stderr,"reply scenario %u failed at %d\n",scenario,code);
     REQUIRE(code==0);
   }
-  std::puts("Ten simulated reply and cancellation checks passed");
+  REQUIRE(lab_ack_case(9)==0);
+  std::puts("Eleven reply and cancellation cases and 25 display state checks passed");
   lab_close();
   std::printf("Cross-check: %u/%u images pixel-identical, %u byte-identical to reference\n",tested_images,tested_images,equal_bytes);
   std::printf("F15 lab: %u checks, 0 failed. %u images captured at the fake link.\n",checks,verified_frames);

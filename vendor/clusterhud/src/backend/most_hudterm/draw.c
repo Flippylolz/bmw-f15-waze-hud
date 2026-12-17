@@ -19,9 +19,6 @@
  * and on the 6WB's HUD at night or while the HMI has not said, 6 (1.5.2 hudFill: 11 is the route's own orange there). An app that
  * wants another colour names a palette index itself (chs_draw_poly.colour). */
 static int bmp_unanswered(struct most_ctx *c, struct most_term *t);
-#ifdef CHS_F15_LAB
-static uint32_t swap_show(struct most_ctx *c, struct most_term *t, uint16_t surf);
-#endif
 static void bmp_clear_calls(struct most_ctx *c, struct most_term *t, uint8_t area);
 static uint8_t tone_colour(struct most_ctx *c, const struct chs_profile_display *pd, uint8_t tone)
 {
@@ -755,6 +752,17 @@ uint16_t draw_refresh_ms(struct most_ctx *c, struct most_term *t, uint8_t area)
   return chs_profile_refresh_ms(most_pd(c, t), area, term_call_tx(c, t, term_tx(c, t), 0), t->pace_ms); /* shared with the null back end */
 }
 
+#ifdef CHS_F15_LAB
+/* Revalidate the negotiated layout when the simulated reply arrives.
+ * A display can change hands between staging and acknowledgement. */
+static int f15_layout(const struct most_ctx *c, const struct most_term *t, uint8_t area)
+{
+  return c->prof && chs_seq(c->prof->family, "bmw-f15-6wa") &&
+         t->disp == CHS_DISPLAY_HUD && t->inst == 0 && area == CHS_AREA_MAP &&
+         t->map.frame == 1 && t->names.jv[0] == 21 && t->names.jv[1] == 22 && t->names.frame3 == 3;
+}
+#endif
+
 /* every tick: redraws the terminal owes (a type change, learnt handles, a refused coding, factory output over, day / night), and the
  * drawing that waited for the previous one to go out */
 void draw_step(struct most_ctx *c, struct most_term *t)
@@ -790,9 +798,14 @@ void draw_step(struct most_ctx *c, struct most_term *t)
          an exact, timely simulated reply permits the visibility change. */
       t->bmp_redo = t->bmp_redo_lost = 0;
       if (!t->bs.lost && sent == 1 && t->bs.taken == 1 && t->bs.flags == 2 &&
-          t->bs.area == CHS_AREA_MAP && t->bmp_shown[CHS_AREA_MAP] && !t->bmp_clear_due &&
-          !factory_of(c, t) && ready(c, t) && chs_since(now, t->bs.start_ms) < 1200) {
-        t->bs.calls += swap_show(c, t, t->bs.surf);
+          f15_layout(c, t, t->bs.area) && t->bmp_shown[CHS_AREA_MAP] && !t->bmp_clear_due &&
+          !factory_of(c, t) && ready(c, t) && chs_since(now, t->bs.start_ms) < 1200 &&
+          t->bs.surf == (t->swap_up == 21 ? 22 : 21)) {
+        /* No verified F15 side widgets. Never switch using the 6WA fallback. */
+        switch_vis(c, t, t->swap_up ? t->swap_up : t->names.jv[1], t->bs.surf);
+        if (!t->swap_up) switch_vis(c, t, t->map.frame, t->names.frame3);
+        t->bs.calls += t->swap_up ? 1u : 2u;
+        t->swap_up = t->bs.surf;
         term_end_group(t);
       }
     } else
@@ -953,18 +966,6 @@ static uint32_t swap_show(struct most_ctx *c, struct most_term *t, uint16_t surf
   unsigned i;
   uint16_t old = t->swap_up;
   const struct chs_profile_display *pd = most_pd(c, t);
-#ifdef CHS_F15_LAB
-  /* The F15 has no verified side text widgets. The 6WA fallback would
-     target other handles. Keep both of them untouched. */
-  if (c->prof && chs_seq(c->prof->family, "bmw-f15-6wa")) {
-    if (!old) old = t->names.jv[1];
-    switch_vis(c, t, old, surf);
-    if (!t->swap_up) switch_vis(c, t, t->map.frame, t->names.frame3);
-    n = t->swap_up ? 1u : 2u;
-    t->swap_up = surf;
-    return n;
-  }
-#endif
   if (!t->swap_texts && !t->side_shown) {
     for (i = 0; i < 4; i++)
       if (pd && pd->handles.side_text[i]) {
@@ -1107,10 +1108,7 @@ int draw_bitmap(struct most_ctx *c, struct most_term *t, uint8_t area, const str
   if (fmt == 1) {
     /* Reject a co-opted terminal, a partial row, or a stale layout.
        A successful image-size request alone never selects this profile. */
-    if (!c->prof || !chs_seq(c->prof->family, "bmw-f15-6wa") ||
-        t->disp != CHS_DISPLAY_HUD || t->inst != 0 || area != CHS_AREA_MAP ||
-        t->map.frame != 1 || t->names.jv[0] != 21 || t->names.jv[1] != 22 || t->names.frame3 != 3)
-      return CHS_E_UNSUPPORTED;
+    if (!f15_layout(c, t, area)) return CHS_E_UNSUPPORTED;
     if (p->x || p->y || p->w != 286 || p->h != 150 || p->flags || p->slot || p->colours || most_bmp_colours(c, b, p))
       return CHS_E_ARG;
     need = (uint32_t)p->w * p->h * 4u;
@@ -1466,8 +1464,14 @@ void draw_bitmap_clear(struct most_ctx *c, struct most_term *t, uint8_t area)
   }
   t->bmp_clear_due = 0;
 #ifdef CHS_F15_LAB
-  if (b && b->c05_format == 1 && t->swap_up && !factory_of(c, t))
-    switch_vis(c, t, t->names.frame3, t->map.frame);
+  if ((b && b->c05_format == 1) || t->bs.fmt == 1) {
+    if (factory_of(c, t) || !f15_layout(c, t, area)) {
+      /* Discard our bookkeeping without clearing another owner's display. */
+      t->bmp_clear_again = t->bmp_shown[area] = t->swap_up = t->dl_ok = 0;
+      return;
+    }
+    if (t->swap_up) switch_vis(c, t, t->names.frame3, t->map.frame);
+  }
 #endif
   if (bmp_swap_on(c, t, b)) { /* bmp_swap: both surfaces, either may hold the picture shown */
     unsigned i;

@@ -1,5 +1,12 @@
 # Change log
 
+## Player callbacks and verification · 2026-12-17
+
+- Added the decoded secondary-picture consumer, separate plane checks, stream selection, backpressure, stale-frame handling and factory handoff. A stale duplicate no longer clears a newer turn.
+- Added layout and ownership rechecks before showing a pending card. The F15 simulation discards state when ownership changes.
+- Added 50-frame H.264 replay on macOS, failure injection, sanitizer builds, coverage reports and the [100% CI gate](docs/VERIFICATION.md#coverage-gate).
+- Added a [private backup and recovery checklist](docs/BACKUPS.md) for future work.
+
 ## Integration status · 2026-12-17
 
 - Added feature-by-feature status labels and [vehicle acceptance criteria](docs/VEHICLE_FEATURES.md) for Waze, the three flap modes, the full supported bootmod3 suite and engine-code reading and clearing.

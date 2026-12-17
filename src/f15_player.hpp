@@ -69,13 +69,14 @@ class Session {
     } else if (in.format != Format::I420 || in.bytes != PlanarBytes || in.pitch != SourceW) {
       return reset(now, Reason::InvalidFrame);
     }
-    if (in.captured_ms > now || now-in.captured_ms >= MaxAgeMs)
-      return reset(now, Reason::Stale);
+    if (in.captured_ms > now) return reset(now, Reason::Stale);
+    // A very old duplicate must not erase a newer, still-fresh turn.
     if (have_clock && in.captured_ms <= watermark) {
       if (visible && now >= last_ms && now-last_ms >= MaxAgeMs)
         return reset(now, Reason::Timeout);
       return {Outcome::Hold, Reason::OutOfOrder};
     }
+    if (now-in.captured_ms >= MaxAgeMs) return reset(now, Reason::Stale);
     watermark = in.captured_ms;
     have_clock = true;
     // The Wraith software path crops before it masks the banner. With 288

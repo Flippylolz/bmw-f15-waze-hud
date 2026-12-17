@@ -31,10 +31,11 @@ static void text(CGContextRef c,int x,int y,const char *s,int size,unsigned ink,
   CTLineDraw(t,c); CFRelease(t);CFRelease(attr);CFRelease(a);CFRelease(txt);CFRelease(font);
 }
 static int make(const char *file, int night, int turn, const char* distance,const char* road) {
-  static unsigned char p[H][W][4]; char name[256];
+  static unsigned char p[H][W][4];
   CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+  if (!space) return 1;
   CGContextRef c=CGBitmapContextCreate(p,W,H,8,4*W,space,kCGImageAlphaPremultipliedFirst|kCGBitmapByteOrder32Little);
-  if(!c) return 1;
+  if (!c) { CGColorSpaceRelease(space); return 1; }
   rect(c,0,0,W,H,night?0x233349:0xd9e1eb);
   unsigned minor=night?0x384d68:0xf9fcff;
   for(int x=-40;x<380;x+=41)line(c,x,-5,x-58,163,3,minor);
@@ -57,15 +58,14 @@ static int make(const char *file, int night, int turn, const char* distance,cons
     text(c,73,32,distance,26,0xffffff,1);text(c,74,54,road,16,0xd1e4f8,0);
   }
   CGContextFlush(c); CGContextRelease(c); CGColorSpaceRelease(space);
-  snprintf(name,sizeof name,"fixtures/%s.bgra",file);
-  FILE *fp=fopen(name,"wb"); if(!fp) return 2;
+  FILE *fp=fopen(file,"wb"); if(!fp) return 2;
   size_t len=fwrite(p,1,sizeof p,fp); if(fclose(fp)) return 3;
   return len!=sizeof p;
 }
 int main(void) {
-  return make("approach",0,1,"450 m","Łazienkowska") ||
-         make("near",0,1,"250 m","Łazienkowska") ||
-         make("turn",1,1,"50 m","Łazienkowska") ||
-         make("next",1,-1,"180 m","Żurawia") ||
-         make("empty",0,0,"","");
+  return make("fixtures/approach.bgra",0,1,"450 m","Łazienkowska") ||
+         make("fixtures/near.bgra",0,1,"250 m","Łazienkowska") ||
+         make("fixtures/turn.bgra",1,1,"50 m","Łazienkowska") ||
+         make("fixtures/next.bgra",1,-1,"180 m","Żurawia") ||
+         make("fixtures/empty.bgra",0,0,"","");
 }
