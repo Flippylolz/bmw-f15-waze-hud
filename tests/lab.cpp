@@ -1,6 +1,7 @@
 // Standalone host exerciser. Never links a vehicle interface.
 #include "bench.h"
 #include "f15_adapter.hpp"
+#include "f15_private_file.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -50,7 +51,7 @@ static Bytes read_frame(const std::string& path) {
   return b;
 }
 static void save_image(const std::string& path,const uint32_t* p) {
-  FILE* f=std::fopen(path.c_str(),"wb");
+  FILE* f=f15_open_private(path.c_str(),0);
   REQUIRE(f);
   for(unsigned i=0;i<Pixels;i++){
     uint32_t v=p[i]; // explicit order also works on big-endian hosts

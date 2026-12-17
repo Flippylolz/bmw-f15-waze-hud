@@ -21,10 +21,19 @@ def blob(data):
     return hashlib.sha1(("blob %d\0" % len(data)).encode("ascii") + data).hexdigest()
 
 
-def check():
-    manifest = json.loads((VENDOR / "origins.json").read_text())
+def patch(stage, *args):
+    """Use only the checked-in host patch, outside the user's Git context."""
+    env = {"PATH": os.environ["PATH"], "LC_ALL": "C", "TMPDIR": str(stage.parent),
+           "GIT_CEILING_DIRECTORIES": str(stage.parent.resolve()),
+           "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+    for action in (["--check"], []):
+        subprocess.run(["git", "apply", *action, *args, str(PATCH)], check=True, cwd=stage, env=env)
+
+
+def check(vendor=VENDOR):
+    manifest = json.loads((vendor / "origins.json").read_text())
     for name in ("clusterhud", "hudplus", "carplay"):
-        root = VENDOR / name
+        root = vendor / name
         before = inventory(root)
         group = manifest[name]
         extra = group["custom"]
@@ -36,18 +45,9 @@ def check():
             with tempfile.TemporaryDirectory(prefix="f15-audit-") as tmp:
                 stage = Path(tmp) / "tree"
                 shutil.copytree(root, stage)
-                env = {"PATH": os.environ["PATH"], "TMPDIR": tmp,
-                       "GIT_CEILING_DIRECTORIES": str(Path(tmp).resolve()),
-                       "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
-
-                def apply(*args):
-                    subprocess.run(["git", "apply", *args, str(PATCH)], check=True, cwd=stage, env=env)
-
-                apply("--check", "--reverse")
-                apply("--reverse")
+                patch(stage, "--reverse")
                 original = inventory(stage)
-                apply("--check")
-                apply()
+                patch(stage)
                 assert inventory(stage) == before, "Patch round trip failed"
         actual = {key: blob(data) for key, data in original.items()}
         assert actual == group["blobs"], (name, "Upstream file mismatch", sorted(set(actual.items()) ^ set(group["blobs"].items())))

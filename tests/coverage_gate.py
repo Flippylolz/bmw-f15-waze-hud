@@ -3,6 +3,7 @@
 The input tree is copied so that fixture generation and intentional negative
 tests cannot modify the checkout. No network access is needed after provisioning the test environment.
 """
+from html.parser import HTMLParser
 from pathlib import Path
 import os
 import re
@@ -102,8 +103,10 @@ def measured_native():
     # executable lines. The profile is a const data initializer, tested by lookup.
     encoder = "vendor/clusterhud/src/render/f15_6wa.c"
     sources.add(encoder)
-    required = sources | {
-        "vendor/clusterhud/src/backend/most_hudterm/" + f for f in ("most.c", "term.c", "draw.c")}
+    # Each changed backend and the patched state-file helper must contribute
+    # counters even if a future Makefile edit accidentally omits one.
+    required = sources | {path for path in changes if path.startswith("vendor/clusterhud/src/backend/")}
+    required.add("vendor/clusterhud/tests/most/test_most.c")
     def owned(name, row):
         return name in sources or row in changes.get(name, set())
     rows = {k: v for k, v in hits.items() if owned(*k)}
@@ -152,6 +155,8 @@ def measured_python():
     for source in sorted(sources):
         runpy.run_path(str(Path(source).resolve()))
     execute("audit.py")
+    for suite in ("upstream.py", "refresh_pr.py", "scan_cases.py"):
+        runpy.run_path(str((Path("tests") / suite).resolve()), run_name="__main__")
     execute("preview.py", error="Run make preview")
     execute("preview.py", "other", "--check", error="Expected a local build")
     execute("preview.py", "build", "--check")
@@ -177,12 +182,48 @@ def measured_python():
         gate("Python utility " + kind, hits)
 
 
+class PreviewParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=False)
+        self.inside = False
+        self.found = False
+        self.chunks = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "script":
+            require(not self.found and not attrs, "only one inline script without attributes is allowed")
+            self.inside = self.found = True
+
+    def handle_endtag(self, tag):
+        if tag == "script":
+            require(self.inside, "extra script end tag")
+            self.inside = False
+
+    def handle_data(self, data):
+        if self.inside:
+            self.chunks.append(data)
+
+
+def extract_script(page):
+    parser = PreviewParser()
+    parser.feed(page)
+    parser.close()
+    code = "".join(parser.chunks)
+    require(parser.found and not parser.inside and code.strip(), "missing or incomplete inline script")
+    return code
+
+
 def measured_preview():
     page = Path("docs/preview.html").read_text(encoding="utf-8")
-    scripts = re.findall(r"<script>(.*?)</script>", page, re.S)
-    require(len(scripts) == 1 and page.count("<script") == 1, "expected one embedded preview script")
+    for bad in ("<script>", "<script>unfinished", "<script/>", "</script>", "<p>empty</p>",
+                "<script src='external'></script>", "<script>1</script><ScRiPT>2</SCRIPT>"):
+        try:
+            extract_script(bad)
+        except SystemExit:
+            continue
+        raise SystemExit("Untrusted or incomplete preview script accepted")
     js = Path("build/preview_script.js")
-    js.write_text(scripts[0], encoding="utf-8")
+    js.write_text(extract_script(page), encoding="utf-8")
     report = command("node", "--test", "--experimental-test-coverage", "--test-reporter=spec",
                      "--test-coverage-include=" + str(js), "--test-coverage-lines=100",
                      "--test-coverage-functions=100", "--test-coverage-branches=100",
@@ -200,7 +241,8 @@ def run():
         for directory in ("src","tools","tests","docs","patches","fixtures","vendor"):
             shutil.copytree(ROOT / directory, stage / directory,
                             ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
-        shutil.copyfile(ROOT / "Makefile", stage / "Makefile")
+        for file in ("Makefile", "SOURCES.md"):
+            shutil.copyfile(ROOT / file, stage / file)
         try:
             os.chdir(stage)
             p = stage / "build" / "profraw"

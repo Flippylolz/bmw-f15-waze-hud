@@ -1,9 +1,10 @@
 /* test_most.c - the most-hudterm back end against the scripted cluster (link_fake.c) and the fixed fitting (render_stub.c): a drawing
- * in, the exact HUDTerminal calls out. CLUSTERHUD_HOME must point at an empty temporary folder (run.sh). MOST_VERBOSE=1 prints the
+ * in, the exact HUDTerminal calls out. CLUSTERHUD_HOME must be state-upstream. MOST_VERBOSE=1 prints the
  * back end's log, MOST_DUMP=1 the call lists, MOST_ONLY=<test> runs one test.
  *
  * The drawings are made here (draw_of): the stand-in triangle the old render stub drew in BMW's arrow box (area_info.arrow), its
  * third point raised by the direction, and the texts 1.5.2 put next to it - so the golden call lists of 1.5.2 still hold. */
+#include "f15_private_file.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -111,9 +112,9 @@ static void put_state(const char *name, const char *text)
   char p[400];
   FILE *f;
   snprintf(p, sizeof p, "%s/state", g_home);
-  mkdir(p, 0755);
+  mkdir(p, 0700);
   snprintf(p, sizeof p, "%s/state/%s", g_home, name);
-  f = fopen(p, "w");
+  f = f15_open_private(p, 0);
   if (f) {
     fputs(text, f);
     fclose(f);
@@ -3261,7 +3262,7 @@ int main(void)
     fprintf(stderr, "CLUSTERHUD_HOME not set\n");
     return 2;
   }
-  snprintf(g_home, sizeof g_home, "%s", h);
+  chs_scopy(g_home, "state-upstream", sizeof g_home);
 #define T(f)                         \
   do {                               \
     int before = g_fail;             \

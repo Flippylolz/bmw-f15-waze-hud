@@ -52,11 +52,11 @@ int most_state_write(struct most_ctx *c, const char *name, const char *text)
   int fd;
   ssize_t w;
   unsigned len = chs_slen(text);
-  mkdir(c->home, 0755);
+  mkdir(c->home, 0700);
   state_path(c, 0, p, sizeof p);
-  mkdir(p, 0755);
+  mkdir(p, 0700);
   state_path(c, name, p, sizeof p);
-  fd = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  fd = open(p, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
   if (fd < 0) {
     most_log(c, 0, "most: cannot write %s", p);
     return -1;

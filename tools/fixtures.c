@@ -2,6 +2,7 @@
  * These are invented directions and schematic roads, not screenshots or routes.
  * Rebuilding is optional. The cross-platform tests use the included raw frames.
  */
+#include "../src/f15_private_file.h"
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreText/CoreText.h>
 #include <stdio.h>
@@ -58,7 +59,7 @@ static int make(const char *file, int night, int turn, const char* distance,cons
     text(c,73,32,distance,26,0xffffff,1);text(c,74,54,road,16,0xd1e4f8,0);
   }
   CGContextFlush(c); CGContextRelease(c); CGColorSpaceRelease(space);
-  FILE *fp=fopen(file,"wb"); if(!fp) return 2;
+  FILE *fp=f15_open_private(file,0); if(!fp) return 2;
   size_t len=fwrite(p,1,sizeof p,fp); if(fclose(fp)) return 3;
   return len!=sizeof p;
 }

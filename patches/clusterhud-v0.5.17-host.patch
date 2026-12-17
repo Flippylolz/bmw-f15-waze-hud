@@ -154,7 +154,21 @@
      for (i = 0; i < 2; i++) {
 --- a/src/backend/most_hudterm/most.c
 +++ b/src/backend/most_hudterm/most.c
-@@ -689,6 +689,9 @@
+@@ -425,7 +425,12 @@
+   memset(c, 0, sizeof *c);
+   if (env) c->env = *env;
+   home = getenv("CLUSTERHUD_HOME");
+-  chs_scopy(c->home, home && *home ? home : DEFAULT_HOME, sizeof c->home);
++  /* The host suite only accepts these two relative roots within its
++     private working directory. Never propagate an environment path. */
++  if (!home) return CHS_E_ARG;
++  if (chs_seq(home, "state-lab")) chs_scopy(c->home, "state-lab", sizeof c->home);
++  else if (chs_seq(home, "state-upstream")) chs_scopy(c->home, "state-upstream", sizeof c->home);
++  else return CHS_E_ARG;
+   c->night = -1;
+   for (i = 0; i < 2; i++) {
+     c->term[i].q = g_queue[i];
+@@ -689,6 +694,9 @@
       * segments in 111 ms), a type 4 batch of two segments about 100 ms */
      uint32_t calls, ms;
      est = (uint32_t)out->nominal.w * out->nominal.h * (b->c05_format == 0x81 ? 4u : 2u) / 4u;
@@ -166,6 +180,21 @@
      out->calls_per_picture = (uint16_t)(calls > 65535 ? 65535 : calls);
 --- a/src/backend/most_hudterm/term.c
 +++ b/src/backend/most_hudterm/term.c
+@@ -52,11 +52,11 @@
+   int fd;
+   ssize_t w;
+   unsigned len = chs_slen(text);
+-  mkdir(c->home, 0755);
++  mkdir(c->home, 0700);
+   state_path(c, 0, p, sizeof p);
+-  mkdir(p, 0755);
++  mkdir(p, 0700);
+   state_path(c, name, p, sizeof p);
+-  fd = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0644);
++  fd = open(p, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
+   if (fd < 0) {
+     most_log(c, 0, "most: cannot write %s", p);
+     return -1;
 @@ -314,6 +314,14 @@
  {
    uint8_t code = rx->n >= 3 ? rx->d[2] : rx->n >= 1 ? rx->d[0] : 0;
@@ -181,6 +210,46 @@
    if (rx->op == MOST_OP_RESULTACK) {
      /* the units answer `handle u16, 00, segment number`: only the answer to the next segment counts, so a late answer of a round given
       * up (the picture started again from segment 1) cannot let the last segment go early; an answer without the number counts */
+--- a/src/backend/null/null.c
++++ b/src/backend/null/null.c
+@@ -11,7 +11,7 @@
+  *                         that counts differently from the profile would
+  * The kinds an area offers are the profile's: a MOST-like family takes drawings (GUIDANCE and SIDE), a SOME/IP-like one
+  * takes guidance data (GUIDANCE) and refuses drawings.
+- * Files in $CHS_SHM_DIR (default /dev/shmem), read at every tick so a test can
++ * Files in $CHS_SHM_DIR (state-lab or state-upstream), read at every tick so a test can
+  * change them while the service runs:
+  *   clusterhud-null-factory   cluster | hud | both | absent  -> CHS_CHG_FACTORY
+  *   clusterhud-null-off       same content, "available" off -> CHS_CHG_CAPS
+@@ -29,6 +29,8 @@
+ 
+ #ifdef CHS_HOST
+ 
++#include "f15_private_file.h"
++#include "util.h"
+ #include <stdarg.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -68,7 +70,7 @@
+   if (len < 0) return;
+   if (len > (int)sizeof line - 2) len = (int)sizeof line - 2;
+   line[len++] = '\n';
+-  f = fopen(path, "a");
++  f = f15_open_private(path, 1);
+   if (!f) return;
+   fwrite(line, 1, (size_t)len, f);
+   fclose(f);
+@@ -142,7 +144,9 @@
+   memset(n, 0, sizeof *n);
+   if (env) n->env = *env;
+   s = getenv("CHS_SHM_DIR");
+-  snprintf(n->dir, sizeof n->dir, "%s", (s && *s) ? s : "/dev/shmem");
++  if (s && !strcmp(s, "state-lab")) chs_scopy(n->dir, "state-lab", sizeof n->dir);
++  else if (s && !strcmp(s, "state-upstream")) chs_scopy(n->dir, "state-upstream", sizeof n->dir);
++  else return -1;
+   family = getenv("CHS_NULL_FAMILY");
+   if (!family || !*family) family = NULL_DEFAULT_FAMILY;
+   n->night = -1;
 --- /dev/null
 +++ b/src/profile/bmw_f15_6wa.c
 @@ -0,0 +1,56 @@
@@ -330,6 +399,41 @@
  
  /* A 0x81 picture as a layer over the one before (the 6WB's second picture surface, alpha): see c05.c */
  struct chs_delta { uint16_t x, y, w, h; uint32_t n; uint8_t bad; };
+--- a/tests/most/test_most.c
++++ b/tests/most/test_most.c
+@@ -1,9 +1,10 @@
+ /* test_most.c - the most-hudterm back end against the scripted cluster (link_fake.c) and the fixed fitting (render_stub.c): a drawing
+- * in, the exact HUDTerminal calls out. CLUSTERHUD_HOME must point at an empty temporary folder (run.sh). MOST_VERBOSE=1 prints the
++ * in, the exact HUDTerminal calls out. CLUSTERHUD_HOME must be state-upstream. MOST_VERBOSE=1 prints the
+  * back end's log, MOST_DUMP=1 the call lists, MOST_ONLY=<test> runs one test.
+  *
+  * The drawings are made here (draw_of): the stand-in triangle the old render stub drew in BMW's arrow box (area_info.arrow), its
+  * third point raised by the direction, and the texts 1.5.2 put next to it - so the golden call lists of 1.5.2 still hold. */
++#include "f15_private_file.h"
+ #include <stdarg.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -111,9 +112,9 @@
+   char p[400];
+   FILE *f;
+   snprintf(p, sizeof p, "%s/state", g_home);
+-  mkdir(p, 0755);
++  mkdir(p, 0700);
+   snprintf(p, sizeof p, "%s/state/%s", g_home, name);
+-  f = fopen(p, "w");
++  f = f15_open_private(p, 0);
+   if (f) {
+     fputs(text, f);
+     fclose(f);
+@@ -3261,7 +3262,7 @@
+     fprintf(stderr, "CLUSTERHUD_HOME not set\n");
+     return 2;
+   }
+-  snprintf(g_home, sizeof g_home, "%s", h);
++  chs_scopy(g_home, "state-upstream", sizeof g_home);
+ #define T(f)                         \
+   do {                               \
+     int before = g_fail;             \
 --- a/tests/profile/test_profiles.c
 +++ b/tests/profile/test_profiles.c
 @@ -23,6 +23,9 @@

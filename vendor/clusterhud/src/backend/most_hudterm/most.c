@@ -425,7 +425,12 @@ static int most_open(const struct chs_env *env, void **ctx)
   memset(c, 0, sizeof *c);
   if (env) c->env = *env;
   home = getenv("CLUSTERHUD_HOME");
-  chs_scopy(c->home, home && *home ? home : DEFAULT_HOME, sizeof c->home);
+  /* The host suite only accepts these two relative roots within its
+     private working directory. Never propagate an environment path. */
+  if (!home) return CHS_E_ARG;
+  if (chs_seq(home, "state-lab")) chs_scopy(c->home, "state-lab", sizeof c->home);
+  else if (chs_seq(home, "state-upstream")) chs_scopy(c->home, "state-upstream", sizeof c->home);
+  else return CHS_E_ARG;
   c->night = -1;
   for (i = 0; i < 2; i++) {
     c->term[i].q = g_queue[i];

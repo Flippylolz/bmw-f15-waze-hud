@@ -16,10 +16,10 @@ static CGContextRef bitmap(void* data,size_t w,size_t h,size_t depth,size_t stri
                            CGColorSpaceRef space,uint32_t info) {
   return fail == NO_CONTEXT ? NULL : CGBitmapContextCreate(data,w,h,depth,stride,space,info);
 }
-static FILE* open_file(const char* path,const char* mode) {
+static FILE* open_file(int fd,const char* mode) {
   ++attempt;
   if (fail == NO_FILE && attempt == stop) return NULL;
-  return fopen(path,mode);
+  return fdopen(fd,mode);
 }
 static size_t write_file(const void* ptr,size_t width,size_t count,FILE* file) {
   return fwrite(ptr,width,fail==SHORT_WRITE?count-1:count,file);
@@ -31,7 +31,7 @@ static int close_file(FILE* file) {
 
 #define CGColorSpaceCreateWithName colour_space
 #define CGBitmapContextCreate bitmap
-#define fopen open_file
+#define fdopen open_file
 #define fwrite write_file
 #define fclose close_file
 #define main generate
@@ -39,7 +39,7 @@ static int close_file(FILE* file) {
 #undef main
 #undef fclose
 #undef fwrite
-#undef fopen
+#undef fdopen
 #undef CGBitmapContextCreate
 #undef CGColorSpaceCreateWithName
 
@@ -53,6 +53,7 @@ int main(void) {
     attempt=0;
     assert(generate()==1 && attempt==stop);
   }
+  assert(make("missing/directory.bgra",0,0,"","")==2);
   fail=SHORT_WRITE;
   assert(make("short.bgra",0,0,"","")==1);
   fail=CLOSE_ERROR;
