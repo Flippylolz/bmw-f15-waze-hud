@@ -34,7 +34,9 @@ After testing, `build/frames/` contains five 286 × 150 raw BGRA files and `sequ
 
 ## Coverage gate
 
-The [GitHub Actions workflow](../.github/workflows/ci.yml) runs **F15 coverage gate** for pushes to `main`, pull requests, merge groups and manual runs. The job uses a macOS 26 runner, read-only repository access, pinned action commits and Node.js 24. A failing command, missing counter set, unmeasured implementation file or missed covered-scope line or branch fails the job. The [`main` branch rule](https://github.com/Flippylolz/bmw-f15-waze-hud/rules/29839233) requires this check from GitHub Actions on an up-to-date branch.
+The [GitHub Actions workflow](../.github/workflows/ci.yml) runs **F15 coverage gate** for pushes to `main`, pull requests, merge groups and manual runs. The job uses a macOS 26 Intel runner, read-only repository access, pinned action commits and Node.js 24. A failing command, missing counter set, unmeasured implementation file or missed covered-scope line or branch fails the job. The [`main` branch rule](https://github.com/Flippylolz/bmw-f15-waze-hud/rules/29839233) requires this check from GitHub Actions on an up-to-date branch.
+
+The full suite also runs locally on Apple silicon. Neither host architecture establishes support on a BMW head unit.
 
 To reproduce the job on macOS, install the Xcode command line tools, a recent Python 3 with `venv` and Node.js 24. The test-only [coverage.py wheel](../.github/coverage-requirements.txt) has a pinned SHA-256. The install step requires access to the Python package host. Tests work offline once provisioned.
 
