@@ -103,8 +103,10 @@ def measured_native():
     # executable lines. The profile is a const data initializer, tested by lookup.
     encoder = "vendor/clusterhud/src/render/f15_6wa.c"
     sources.add(encoder)
-    required = sources | {
-        "vendor/clusterhud/src/backend/most_hudterm/" + f for f in ("most.c", "term.c", "draw.c")}
+    # Each changed backend and the patched state-file helper must contribute
+    # counters even if a future Makefile edit accidentally omits one.
+    required = sources | {path for path in changes if path.startswith("vendor/clusterhud/src/backend/")}
+    required.add("vendor/clusterhud/tests/most/test_most.c")
     def owned(name, row):
         return name in sources or row in changes.get(name, set())
     rows = {k: v for k, v in hits.items() if owned(*k)}
