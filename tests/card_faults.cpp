@@ -2,9 +2,11 @@
 // substitute only the dependencies that cannot fail on the small fixtures.
 // None of these test doubles is linked into the standalone converter.
 #include "f15_stream.hpp"
+#include "f15_recovery_file.h"
 #include <algorithm>
 #include <cassert>
 #include <cerrno>
+#include <csignal>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -15,9 +17,19 @@
 namespace {
 int terminal = -1;
 int fake_isatty(int fd) { return terminal == fd; }
-bool compress_error = false;
+bool compress_error = false, throw_compress = false;
 int fake_compress(Bytef* dst,uLongf* len,const Bytef* src,uLong size,int level) {
+  if (throw_compress) throw 42;
   return compress_error ? Z_MEM_ERROR : compress2(dst,len,src,size,level);
+}
+unsigned saves;
+bool unavailable;
+f15_incident saved;
+int capture(void* context, const f15_incident* event) {
+  assert(!context && event && event->version==F15_INCIDENT_ABI && event->area==F15_AREA_CARD);
+  ++saves;
+  saved=*event;
+  return unavailable ? 0 : 1;
 }
 FILE *input_file, *output_file;
 int fail_write(void*,const char*,int) { errno=ENOSPC; return -1; }
@@ -53,9 +65,11 @@ extern "C" int chs_f15_rle32(const struct chs_picture* p,uint8_t* out,uint32_t c
 #define stdout output_file
 #define isatty fake_isatty
 #define compress2 fake_compress
+#define f15_rescue_file capture
 #define main card_main
 #include "../tools/card.cpp"
 #undef main
+#undef f15_rescue_file
 #undef compress2
 #undef isatty
 #undef stdout
@@ -76,6 +90,7 @@ int main(int argc,char** argv) {
     assert(card_main(3,args)==2);
   }
   terminal=-1;
+  assert(!saves);
   Bytes invalid;
   assert(!preview(invalid,W,invalid));
   auto convert=[&](bool buffered) {
@@ -85,21 +100,29 @@ int main(int argc,char** argv) {
     std::vector<char> buf(SourceBytes);
     assert(input_file && output_file);
     assert(!setvbuf(output_file,buf.data(),buffered?_IOFBF:_IONBF,buf.size()));
+    saves=0;
     int status=card_main(3,args);
+    assert(saves==1 && saved.tick_ms==0);
+    assert(saved.reason==unsigned(throw_compress ? F15_REASON_EXCEPTION : F15_REASON_FAILURE));
     std::fclose(input_file);
     std::fclose(output_file);
     return status;
   };
   in.bad_eof=true;
-  assert(convert(false)==2);
+  assert(convert(false)==2 && saved.stage==F15_STAGE_INPUT);
   in.bad_eof=false;
   compress_error=true;
-  assert(convert(false)==1);
+  assert(convert(false)==1 && saved.stage==F15_STAGE_ENCODE);
   compress_error=false;
-  assert(convert(false)==1); // direct write fails
-  assert(convert(true)==1);  // buffered write succeeds, flush fails
+  throw_compress=true;
+  unavailable=true;
+  assert(convert(false)==1 && saved.stage==F15_STAGE_ENCODE);
+  throw_compress=false;
+  unavailable=false;
+  assert(convert(false)==1 && saved.stage==F15_STAGE_OUTPUT); // direct write fails
+  assert(convert(true)==1 && saved.stage==F15_STAGE_OUTPUT);  // buffered write succeeds, flush fails
   args[2]=png;
-  assert(convert(false)==4 && sizes==1);
+  assert(convert(false)==4 && sizes==1 && saved.stage==F15_STAGE_ENCODE);
 
   // The same encoder failure at the player boundary must never reach picture().
   pip::HvIo io{};

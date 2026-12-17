@@ -1,8 +1,11 @@
 """Verify the standalone converter, including every pixel of its PNGs."""
 from pathlib import Path
+import json
+import os
 import struct
 import subprocess
 import sys
+import tempfile
 import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,11 +39,40 @@ def verify_png(png, pixels, width):
     assert pos == len(png)
 
 
-def run():
-    build = Path(sys.argv[1])
+def broken_pipe(command, frame, area):
+    """A closed pipe must not kill the process or leak its input into a log."""
+    for writable in (True, False):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / ".f15-recovery"
+            if not writable:
+                folder.write_bytes(b"occupied")
+            reader, writer = os.pipe()
+            os.close(reader)
+            with os.fdopen(writer, "wb") as broken:
+                result = subprocess.run(command, input=frame, stdout=broken, stderr=subprocess.PIPE,
+                                        cwd=tmp, timeout=20)
+            assert result.returncode == 1
+            if area == "replay":
+                assert b"clears=1 output=0" in result.stderr
+            if writable:
+                assert b"Saved .f15-recovery/last-incident.json" in result.stderr
+                report = folder / "last-incident.json"
+                assert list(folder.iterdir()) == [report]
+                assert not folder.stat().st_mode & 0o077 and not report.stat().st_mode & 0o077
+                data = json.loads(report.read_bytes())
+                assert set(data) == {"schema", "build", "unix_seconds", "area", "stage", "reason", "tick_ms"}
+                assert data["schema"] == 1 and data["area"] == area and data["tick_ms"] == "0"
+                assert data["stage"] == "output" and data["reason"] == "failure"
+            else:
+                assert b"Recovery log unavailable." in result.stderr
+                assert folder.read_bytes() == b"occupied"
+
+
+def run(work):
+    build = Path(sys.argv[1]).resolve()
 
     def convert(data, fmt="bgra", mode="pixels", status=0):
-        proc = subprocess.run([str(build / "card"), fmt, mode], input=data, capture_output=True)
+        proc = subprocess.run([str(build / "card"), fmt, mode], input=data, capture_output=True, cwd=work)
         assert proc.returncode == status, (fmt, mode, proc.returncode, proc.stderr)
         assert proc.stdout or status
         if status:
@@ -81,8 +113,11 @@ def run():
             start = (y * 288 + x) * 4
             hard[start:start + 4] = bytes((x, y, 210, 255))
     convert(hard, status=4)
+    assert not (Path(work) / ".f15-recovery").exists()
+    broken_pipe([str(build / "card"), "bgra", "pixels"], first, "card")
     print("Converter checks passed for BGRA, I420, 11 PNGs, malformed and oversized frames.")
 
 
 if __name__ == "__main__":
-    run()
+    with tempfile.TemporaryDirectory() as private:
+        run(private)

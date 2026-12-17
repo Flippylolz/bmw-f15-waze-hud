@@ -1,5 +1,8 @@
 /build/
 /build-*/
+.f15-recovery/
+f15-incident*.json
+F15-recovery*.json
 .DS_Store
 *.o
 *.profraw

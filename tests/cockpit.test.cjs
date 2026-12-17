@@ -1,0 +1,902 @@
+// Run the generated cockpit script and its real embedded WebAssembly module.
+// Browser DOM, storage, clipboard and monotonic clock are test doubles.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const zlib = require('node:zlib');
+const path = require('node:path');
+const { test, after, beforeEach } = require('node:test');
+const script = path.resolve('build/cockpit_script.js');
+const html = fs.readFileSync(path.resolve('docs/cockpit.html'),'utf8');
+const frames = JSON.parse(fs.readFileSync('docs/preview.html','utf8').split('const frames = ')[1].split(';\n')[0]);
+const saved = { performance:global.performance, WebAssembly:global.WebAssembly,
+  ImageData:global.ImageData, createImageBitmap:global.createImageBitmap, window:global.window };
+const controls = new Map();
+const events = {};
+const el = id => {
+  assert.ok(controls.has(id), 'Missing element '+id);
+  return controls.get(id);
+};
+let now = 5;
+
+class Element {
+  constructor(id='',tag='') {
+    this.id = id;
+    this.attrs = {};
+    this.children = [];
+    this.files = [];
+    this.open = false;
+    this.value = '';
+    this.checked = false;
+    this.textContent = '';
+    this.hidden = /\shidden(?:\s|>)/.test(tag);
+    this.disabled = /\sdisabled(?:\s|>)/.test(tag);
+  }
+  set width(width) { this.pixels = undefined; }
+  getContext(kind) {
+    assert.equal(kind,'2d');
+    return {
+      drawImage: bitmap => { this.pixels = bitmap.data.slice(); },
+      getImageData: () => ({ data:this.pixels.slice() }),
+      putImageData: image => { this.pixels = image.data; }
+    };
+  }
+  append(...nodes) { this.children.push(...nodes); }
+  replaceChildren(...nodes) { this.children = nodes; this.textContent=''; }
+  select() { this.selected = true; }
+  contains(item) {
+    assert.equal(this.id,'recovery');
+    return ['report-json','select-json','copy-json','save-json','delete-json'].includes(item.id);
+  }
+  removeAttribute(name) { delete this.attrs[name]; delete this[name]; }
+  setAttribute(name,value) { this.attrs[name] = value; }
+  closest(selector) {
+    assert.equal(selector,'[hidden]');
+    if (this.id==='repair' || this.id==='arm') return el('review').hidden;
+    if (this.id==='download') return el('archive-panel').hidden;
+    return this.hidden;
+  }
+  focus() { global.document.activeElement = this; }
+  showModal() {
+    assert.equal(this.open,false);
+    this.origin = global.document.activeElement;
+    this.open = true;
+    el({ask:'cancel',reader:'input',photo:'close-png'}[this.id]).focus();
+  }
+  close() {
+    assert.equal(this.open,true);
+    this.open = false;
+    this.origin.focus();
+  }
+  click() {
+    if (this.disabled) return;
+    this.focus();
+    if (this.id==='picker') this.chosen = true;
+    else if (this.id==='repair') {
+      this.checked = !this.checked;
+      this.onchange();
+    } else {
+      this.onclick();
+    }
+  }
+}
+
+// The repository's fixture PNGs use one RGB8, non-interlaced, unfiltered
+// data chunk. Inflate their real pixels for our browser decode double.
+function fixture(png) {
+  const width = png.readUInt32BE(16);
+  assert.ok(width===288 || width===286);
+  assert.equal(png.readUInt32BE(20),150);
+  assert.equal(png[24],8);
+  assert.equal(png[25],2);
+  assert.equal(png.toString('ascii',37,41),'IDAT');
+  const raw = zlib.inflateSync(png.subarray(41,41+png.readUInt32BE(33)));
+  assert.equal(raw.length,(3*width+1)*150);
+  const rgba = new Uint8ClampedArray(width*150*4);
+  let i=0, p=0;
+  for (let y=0;y<150;y++) {
+    assert.equal(raw[i++],0);
+    for (let x=0;x<width;x++) {
+      rgba[p++]=raw[i++]; rgba[p++]=raw[i++]; rgba[p++]=raw[i++]; rgba[p++]=255;
+    }
+  }
+  return rgba;
+}
+const png = uri => Buffer.from(uri.split(',')[1],'base64');
+const sample = png(frames[0].input);
+let decodes, closed;
+function bitmap(data) {
+  return { width:288, height:150, data, close() { ++closed; } };
+}
+async function decode(blob) {
+  ++decodes;
+  assert.equal(blob.type,'image/png');
+  return bitmap(fixture(Buffer.from(await blob.arrayBuffer())));
+}
+function pick(...files) {
+  const input = el('picker');
+  input.files = files;
+  input.value = 'local';
+  return input.onchange();
+}
+function upload(bytes=sample) {
+  el('open-png').click();
+  assert.equal(el('photo').open,true);
+  return pick(new Blob([bytes]));
+}
+function key(name, attrs={}) {
+  let handled = false;
+  events.keydown({ key:name, ...attrs, preventDefault() { handled = true; } });
+  // Enter on a focused button is standard browser behavior.
+  if (!handled && name==='Enter') global.document.activeElement.click();
+  return handled;
+}
+function escape(id) {
+  let handled = false;
+  el(id).oncancel({ preventDefault() { handled = true; } });
+  assert.equal(handled,true);
+  assert.equal(el(id).open,false);
+}
+function scenario(n) {
+  el('scenario').value = String(n);
+  el('scenario').onchange();
+}
+function load() {
+  delete require.cache[script];
+  require(script);
+}
+function paste(report) {
+  el('paste').click();
+  el('input').value = report;
+  el('import').click();
+}
+function arm() {
+  el('repair').click();
+  el('arm').click();
+  assert.equal(el('ask').open,true);
+  assert.match(el('before').textContent,/P0301/);
+}
+function count(n) {
+  assert.equal(el('entries').children.length,n);
+  assert.equal(el('empty').hidden,n>0);
+}
+
+const reportKey='f15.cockpit.recovery.v1';
+const privateMarker='PRIVATE-VIN-1234567';
+const localURL='file:///synthetic-session/'+privateMarker+'/cockpit.html';
+let storage, writes, clipboardText, reloads;
+function mount() {
+  controls.clear();
+  for (const [tag,id] of html.matchAll(/<[^<>]*\sid="([^"]+)"[^<>]*>/g)) {
+    assert.equal(controls.has(id),false,'Duplicate ID '+id);
+    controls.set(id,new Element(id,tag));
+  }
+  global.document = {
+    hidden:false,
+    activeElement:new Element(),
+    createElement() { return new Element(); },
+    getElementById:el,
+    addEventListener(name,fn) { events[name]=fn; }
+  };
+  global.performance = { now: () => now };
+  global.window = {
+    addEventListener(name,fn) { events[name]=fn; },
+    location:{href:localURL,reload(){ ++reloads; }},
+    navigator:{clipboard:{ async writeText(text) { clipboardText=text; } }},
+    localStorage:{
+      getItem(key) { return storage.get(key) ?? null; },
+      setItem(key,value) { ++writes; storage.set(key,value); },
+      removeItem(key) { storage.delete(key); }
+    }
+  };
+  decodes = closed = 0;
+  global.createImageBitmap = decode;
+  global.ImageData = class {
+    constructor(data,w,h) {
+      assert.equal(w,286);
+      assert.equal(h,150);
+      assert.equal(data.length,w*h*4);
+      this.data = data;
+    }
+  };
+  load();
+  assert.equal(el('deck').hidden,false);
+  assert.equal(el('unavailable').hidden,true);
+}
+beforeEach(() => {
+  storage=new Map();
+  writes=reloads=0;
+  clipboardText='';
+  mount();
+});
+after(() => {
+  global.performance = saved.performance;
+  global.WebAssembly = saved.WebAssembly;
+  global.window = saved.window;
+  global.ImageData = saved.ImageData;
+  global.createImageBitmap = saved.createImageBitmap;
+  delete global.document;
+});
+
+test('All five steps use the tested source and masked pixels. Factory priority hides Waze.', () => {
+  const view = i => {
+    assert.equal(el('source').src,frames[i].input);
+    assert.equal(el('projection').src,frames[i].output);
+    assert.equal(el('time').textContent,frames[i].time);
+    assert.equal(el('projection').hidden,i===4);
+    assert.equal(el('overlay').hidden,i!==4);
+    assert.ok(el('projection').alt.length>12);
+    frames.forEach((f,j) => assert.equal(el('frame'+j).attrs['aria-pressed'],String(i===j)));
+  };
+  view(0);
+  assert.equal(key('ArrowLeft'),true);
+  view(0);
+  key('ArrowRight');
+  view(1);
+  assert.equal(document.activeElement,el('frame1'));
+  for (let i=0;i<5;i++) { el('frame'+i).click(); view(i); }
+  key('ArrowRight');
+  view(4);
+  el('frame0').click();
+  el('takeover').click();
+  assert.equal(el('takeover').attrs['aria-checked'],'true');
+  assert.equal(el('projection').src,frames[4].output);
+  assert.equal(el('projection').hidden,true);
+  assert.match(el('handback').textContent,/Factory/);
+  el('frame3').click();
+  assert.equal(el('source').src,frames[3].input);
+  assert.equal(el('projection').hidden,true);
+  el('takeover').click();
+  view(3);
+  assert.match(el('street').textContent,/Żurawia/);
+  el('reset').click();
+  view(0);
+});
+
+test('All 13 settings require confirmation and fresh, independent readback', () => {
+  el('nav-bm3').click();
+  assert.equal(el('controls').hidden,false);
+  assert.equal(el('navigation').hidden,true);
+  assert.equal(el('nav-bm3').attrs['aria-current'],'page');
+  el('refresh').click();
+  el('choice4').click();
+  assert.equal(el('ask').open,false);
+  assert.match(el('control-status').textContent,/Already/);
+  for (const [id,field,expected] of [
+    [5,'map','Map 2'],[6,'map','Map 3'],[7,'map','Map 4'],[4,'map','Map 1'],
+    [2,'flap','Open'],[3,'flap','Closed'],[1,'flap','Auto'],
+    [9,'sound','On'],[8,'sound','Off'],
+    [11,'burble','4'],[12,'burble','8'],[13,'burble','12'],[10,'burble','Off']
+  ]) {
+    const button = el('choice'+id);
+    button.click();
+    assert.equal(el('ask').open,true);
+    assert.equal(document.activeElement,el('cancel'));
+    assert.equal(el('before').hidden,true);
+    assert.ok(el('question').textContent.includes(expected));
+    assert.notEqual(el(field).textContent,expected);
+    key('ArrowRight');
+    assert.equal(document.activeElement,el('confirm'));
+    assert.equal(key('Enter'),false);
+    assert.equal(el('ask').open,false);
+    assert.equal(el(field).textContent,expected);
+    assert.equal(button.attrs['aria-pressed'],'true');
+    assert.match(el('control-status').textContent,/verified/);
+  }
+});
+
+test('Cancellation, lost visibility, timeout and scenario changes cannot imply success', () => {
+  now += 6000;
+  el('nav-bm3').click();
+  assert.equal(el('choice5').disabled,false);
+  now += 6000;
+  el('choice5').click();
+  const expiredClick = el('confirm').onclick;
+  key('ArrowLeft');
+  assert.equal(document.activeElement,el('cancel'));
+  el('cancel').click();
+  assert.equal(el('map').textContent,'Map 1');
+  el('choice5').click();
+  expiredClick();
+  assert.equal(el('ask').open,true);
+  escape('ask');
+  assert.match(el('control-status').textContent,/cancelled/);
+  el('choice5').click();
+  events.visibilitychange();
+  assert.equal(el('ask').open,true);
+  document.hidden = true;
+  events.visibilitychange();
+  assert.equal(el('ask').open,false);
+  events.visibilitychange();
+  document.hidden = false;
+  assert.equal(el('map').textContent,'Map 1');
+  el('choice5').click();
+  now += 10001;
+  el('confirm').click();
+  assert.match(el('control-status').textContent,/expired/);
+  el('refresh').click();
+  assert.equal(el('map').textContent,'Map 1');
+  scenario(1);
+  assert.equal(el('choice5').disabled,true);
+  assert.match(el('control-status').textContent,/locked/);
+  scenario(2);
+  assert.equal(el('choice5').disabled,true);
+  assert.equal(el('choice2').disabled,false);
+  assert.equal(el('map').textContent,'Unknown');
+  scenario(3);
+  assert.equal(el('choice2').disabled,true);
+  assert.equal(el('flap').textContent,'Unknown');
+  scenario(4);
+  el('choice5').click();
+  el('confirm').click();
+  assert.equal(el('map').textContent,'Unknown');
+  assert.match(el('control-status').textContent,/No readback/);
+});
+
+test('Engine reports preserve the original before clearing and keep permanent codes', () => {
+  el('nav-faults').click();
+  count(0);
+  assert.equal(el('review').hidden,true);
+  assert.equal(el('arm').disabled,true);
+  el('read').click();
+  count(3);
+  assert.equal(el('review').hidden,false);
+  assert.equal(el('arm').disabled,true);
+  el('repair').click();
+  assert.equal(el('arm').disabled,false);
+  el('repair').click();
+  assert.equal(el('arm').disabled,true);
+  arm();
+  const lateClear = el('confirm').onclick;
+  el('cancel').click();
+  assert.equal(el('arm').disabled,true);
+  assert.match(el('fault-status').textContent,/cancelled/);
+  count(3);
+  arm();
+  lateClear();
+  assert.equal(el('ask').open,true);
+  count(3);
+  now += 20001;
+  el('confirm').click();
+  count(3);
+  assert.match(el('fault-status').textContent,/Report changed|cancelled/);
+  el('read').click();
+  arm();
+  const original = el('before').textContent;
+  assert.equal(el('before').hidden,false);
+  assert.ok(original.includes('P0171') && original.includes('P0420'));
+  el('confirm').click();
+  count(1);
+  assert.equal(el('entries').children[0].children[1].textContent,'Permanent');
+  assert.equal(el('count').textContent,'1 code');
+  assert.equal(el('archive-panel').hidden,false);
+  assert.equal(el('archive').textContent,original);
+  assert.equal(decodeURIComponent(el('download').href.split(',')[1]),original);
+  assert.match(el('fault-status').textContent,/remain/);
+  assert.equal(el('review').hidden,true);
+  paste('Engine: 0 codes\n');
+  assert.equal(el('archive-panel').hidden,true);
+  el('reset').click();
+  assert.equal(el('archive').textContent,'');
+  count(0);
+});
+
+test('Unavailable, moving, partial and unverified rereads stay distinct from empty reports', () => {
+  el('nav-faults').click();
+  for (const [n,total,phrase] of [[1,3,/Report available/],[2,2,/Incomplete/],[3,0,/No response/]]) {
+    scenario(n);
+    el('read').click();
+    assert.match(el('fault-status').textContent,phrase);
+    assert.equal(el('review').hidden,true);
+    count(total);
+  }
+  scenario(4);
+  el('read').click();
+  arm();
+  el('confirm').click();
+  assert.match(el('fault-status').textContent,/unknown/);
+  assert.notEqual(el('count').textContent,'0 codes');
+  assert.equal(el('review').hidden,true);
+  assert.match(el('archive').textContent,/P0301/);
+});
+
+test('Private paste handles a complete report, a partial read and invalid UTF-8 byte lengths safely', () => {
+  el('nav-faults').click();
+  el('paste').click();
+  assert.equal(key('ArrowLeft'),false);
+  el('example').click();
+  assert.match(el('input').value,/12AB34/);
+  el('discard').click();
+  assert.equal(el('input').value,'');
+  el('paste').click();
+  el('example').click();
+  el('import').click();
+  assert.equal(el('reader').open,false);
+  assert.equal(el('input').value,'');
+  assert.match(el('report-kind').textContent,/Read-only/);
+  count(2);
+  assert.equal(el('entries').children[0].children[0].children[0].textContent,'12AB34');
+  assert.equal(el('entries').children[0].children[0].children[2].textContent,'Status 08');
+  assert.equal(el('review').hidden,true);
+  paste('Engine: 1 code (pending/confirmed only)\n12AB34  status 01\n');
+  count(1);
+  assert.equal(el('entries').children[0].children[1].textContent,'Active');
+  assert.match(el('fault-status').textContent,/Incomplete/);
+  paste('Engine: 0 codes\n');
+  count(0);
+  assert.equal(el('count').textContent,'0 codes');
+  paste('<script>Invalid report</script>');
+  assert.equal(el('count').textContent,'—');
+  assert.match(el('fault-status').textContent,/unavailable/);
+  assert.equal(el('review').hidden,true);
+  for (const malformed of ['', 'ł'.repeat(4097)]) {
+    el('read').click();
+    assert.equal(el('review').hidden,false);
+    paste(malformed);
+    assert.equal(el('error').hidden,false);
+    assert.equal(el('review').hidden,true);
+    count(0);
+    escape('reader');
+    assert.equal(el('input').value,'');
+    assert.equal(el('error').hidden,true);
+  }
+});
+
+test('Keyboard respects edit fields, shortcuts, modal priority and disabled controls', () => {
+  for (const modifier of ['metaKey','ctrlKey','altKey','shiftKey'])
+    assert.equal(key('ArrowRight',{[modifier]:true}),false);
+  assert.equal(key('F'),false);
+  assert.equal(key('Enter',{repeat:true}),true);
+  el('scenario').focus();
+  assert.equal(key('ArrowDown'),false);
+  el('nav-waze').click();
+  key('ArrowDown');
+  assert.equal(document.activeElement,el('nav-bm3'));
+  key('ArrowRight');
+  assert.equal(document.activeElement,el('refresh'));
+  key('ArrowRight');
+  assert.equal(document.activeElement,el('choice4'));
+  key('ArrowLeft');
+  assert.equal(document.activeElement,el('refresh'));
+  key('ArrowDown');
+  key('ArrowLeft');
+  assert.equal(document.activeElement,el('read'));
+  key('Enter');
+  key('ArrowRight');
+  assert.equal(document.activeElement,el('repair'));
+  assert.equal(key('Enter'),true);
+  assert.equal(el('arm').disabled,false);
+  key('Enter',{repeat:true});
+  assert.equal(el('arm').disabled,false);
+  key('ArrowUp');
+  assert.equal(el('arm').disabled,true);
+  assert.equal(el('controls').hidden,false);
+  scenario(2);
+  key('ArrowLeft');
+  assert.equal(document.activeElement,el('choice3'));
+  key('ArrowUp');
+  assert.equal(el('navigation').hidden,false);
+});
+
+test('A missing WebAssembly runtime never exposes functional controls', () => {
+  el('deck').hidden = true;
+  global.WebAssembly = undefined;
+  try { load(); } finally { global.WebAssembly = saved.WebAssembly; }
+  assert.equal(el('deck').hidden,true);
+  assert.equal(el('unavailable').hidden,false);
+  const report=JSON.parse(storage.get(reportKey));
+  assert.equal(report.screen,'startup');
+  assert.equal(report.source,'startup');
+  assert.equal(report.kind,'wasm-unavailable');
+  assert.match(el('stop-reason').textContent,/WebAssembly/);
+});
+
+test('The actual WASM mask produces each expected HUD from the local sample PNGs', async () => {
+  assert.equal(el('sample').href,frames[0].input);
+  for (let i=0;i<5;i++) {
+    const bytes=png(frames[i].input);
+    await upload(bytes);
+    assert.equal(el('photo').open,false);
+    assert.equal(el('picker').value,'');
+    assert.equal(el('local-source').hidden,false);
+    assert.equal(el('source').hidden,true);
+    assert.equal(el('projection').hidden,true);
+    assert.deepEqual(el('local-source').pixels,fixture(bytes));
+    assert.equal(el('local-hud').hidden,i===4);
+    assert.equal(el('overlay').hidden,i!==4);
+    assert.equal(el('direction').textContent,i===4?'No usable turn card':'Turn card detected');
+    assert.doesNotMatch(el('street').textContent,/Łazienkowska|Żurawia/);
+    if (i<4) {
+      const expected=fixture(png(frames[i].output));
+      const actual=el('local-hud').pixels;
+      assert.equal(actual.length,expected.length);
+      for (let p=0;p<actual.length;p++)
+        if (p%4!==3 && actual[p]!==expected[p]) assert.fail('Unexpected RGB byte at '+p);
+    } else assert.equal(el('local-hud').pixels,undefined);
+    el('takeover').click();
+    assert.equal(el('local-hud').hidden,true);
+    assert.equal(el('local-source').hidden,false);
+    el('takeover').click();
+    assert.equal(el('local-hud').hidden,i===4);
+    el('open-png').click();
+    assert.equal(el('local-source').pixels,undefined);
+    assert.equal(el('local-hud').pixels,undefined);
+    assert.equal(el('projection').hidden,false);
+  }
+  assert.equal(decodes,5);
+  assert.equal(closed,5);
+});
+
+test('Local frames leave no canvas data after screen, scenario, route and page changes', async () => {
+  for (const end of [() => el('reset').click(),() => scenario(4),() => el('frame1').click(),
+                     () => key('ArrowRight'),() => events.pagehide(),() => el('nav-bm3').click()]) {
+    await upload();
+    assert.equal(el('local-hud').hidden,false);
+    end();
+    assert.equal(el('local-hud').hidden,true);
+    assert.equal(el('local-source').hidden,true);
+    assert.equal(el('local-source').pixels,undefined);
+    assert.equal(el('local-hud').pixels,undefined);
+  }
+});
+
+test('Only a single 288 by 150 static PNG up to 1 MiB can reach the decoder', async () => {
+  el('open-png').click();
+  assert.equal(key('ArrowDown'),false);
+  el('choose').click();
+  assert.equal(el('picker').chosen,true);
+  const edit = (index,value) => {
+    const data=Buffer.from(sample);
+    data.writeUInt32BE(value,index);
+    return data;
+  };
+  const altered = [
+    Buffer.from('not PNG'),Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script></script></svg>'),
+    edit(16,289),edit(20,151),edit(37,0x6163544c),edit(37,0x49484452),edit(37,0x74455874),
+    edit(sample.length-12,1), Buffer.concat([sample,Buffer.alloc(1)]), sample.subarray(0,40)
+  ];
+  for (const files of [[],[new Blob([sample]),new Blob([sample])],[{size:1048577}],
+                       ...altered.map(b=>[new Blob([b])])]) {
+    await pick(...files);
+    assert.equal(el('image-error').hidden,false);
+    assert.equal(el('photo').open,true);
+    assert.equal(el('local-hud').hidden,true);
+    assert.equal(el('choose').disabled,false);
+  }
+  assert.equal(decodes,0);
+  global.createImageBitmap = async () => { throw new Error('Decode refused'); };
+  await pick(new Blob([sample]));
+  assert.equal(el('image-error').hidden,false);
+  for (const issue of [{width:360},{height:360}]) {
+    global.createImageBitmap = async () => Object.assign(bitmap([]),issue);
+    await pick(new Blob([sample]));
+    assert.equal(el('image-error').hidden,false);
+    assert.equal(el('local-source').pixels,undefined);
+  }
+  assert.equal(closed,2);
+  el('close-png').click();
+  assert.equal(el('image-error').hidden,true);
+  assert.equal(el('photo').open,false);
+});
+
+test('A later selection wins over cancelled file reads, decode errors and stale bitmaps', async () => {
+  let finish;
+  const waiting = new Promise(resolve => {finish=resolve;});
+  el('open-png').click();
+  const reading=pick({ size:sample.length, arrayBuffer() { return waiting; } });
+  escape('photo');
+  finish(sample);
+  await reading;
+  assert.equal(decodes,0);
+  for (const fail of [false,true]) {
+    let entered, finishDecode, rejectDecode;
+    const start = new Promise(resolve=>{entered=resolve;});
+    global.createImageBitmap = () => new Promise((resolve,reject) => {
+      entered();
+      finishDecode=resolve;
+      rejectDecode=reject;
+    });
+    const slow=upload();
+    await start;
+    assert.equal(el('choose').disabled,true);
+    events.pagehide();
+    assert.equal(el('photo').open,false);
+    global.createImageBitmap=decode;
+    await upload(png(frames[3].input));
+    const pixels=el('local-hud').pixels;
+    if (fail) rejectDecode(new Error('Late decode failure'));
+    else finishDecode(bitmap(fixture(sample)));
+    await slow;
+    assert.equal(el('local-hud').pixels,pixels);
+    assert.equal(el('image-error').hidden,true);
+    el('open-png').click();
+  }
+  assert.equal(closed,3);
+});
+
+function dispatch(type,properties) {
+  let prevented=false;
+  events[type]({ ...properties,preventDefault() { prevented=true; } });
+  assert.equal(prevented,true);
+}
+function report() {
+  const json=el('report-json').value;
+  assert.ok(json.length>0 && json.length<=768);
+  assert.equal(el('save-json').href,'data:application/json;charset=utf-8,'+encodeURIComponent(json));
+  assert.doesNotMatch(json,/PRIVATE|Users|file:\/\/|P0301|P0420|12AB34|10DC56|Żurawia|Łazienkowska|data:image/);
+  const fields=JSON.parse(json);
+  assert.deepEqual(Object.keys(fields),['schema','build','utc','kind','source','screen','operation','events','line']);
+  assert.equal(fields.schema,1);
+  assert.match(fields.build,/^[a-f0-9]{16}$/);
+  assert.equal(new Date(fields.utc).toISOString(),fields.utc);
+  assert.equal(fields.operation,fields.events.at(-1));
+  assert.ok(fields.events.length<=8);
+  return fields;
+}
+
+test('Invalid imports and file errors remain recoverable without writing a report', async () => {
+  paste('invalid '+privateMarker);
+  el('open-png').click();
+  await pick({size:1, arrayBuffer() { throw new Error(privateMarker); }});
+  assert.equal(el('image-error').hidden,false);
+  let reject;
+  const waiting=pick({size:3, arrayBuffer(){ return new Promise((_,fail)=>{reject=fail;}); }});
+  escape('photo');
+  reject(new Error(privateMarker));
+  await waiting;
+  await upload(Buffer.from('not PNG'));
+  escape('photo');
+  el('frame3').click();
+  assert.equal(el('source').src,frames[3].input);
+  assert.equal(el('recovery').hidden,true);
+  assert.equal(writes,0);
+  assert.equal(storage.size,0);
+});
+
+test('Window error stops all actions and saves one bounded, allowlisted incident', async () => {
+  storage.set('other-site-data',privateMarker);
+  for (let i=0;i<11;i++) el('frame3').click();
+  el('nav-faults').click();
+  paste('Engine: 1 code\n12AB34  status 08\n');
+  count(1);
+  el('paste').click();
+  el('input').value=privateMarker;
+  const bad=new TypeError(privateMarker);
+  bad.stack=localURL;
+  dispatch('error',{filename:localURL,lineno:1304,error:bad,message:privateMarker});
+  assert.equal(reloads,0);
+  assert.equal(writes,1);
+  assert.equal(el('deck').hidden,true);
+  assert.equal(el('cockpit-nav').hidden,true);
+  assert.equal(el('unavailable').hidden,false);
+  assert.equal(el('reader').open,false);
+  assert.equal(el('input').value,'');
+  assert.equal(el('entries').children.length,0);
+  assert.equal(el('count').textContent,'');
+  assert.equal(document.activeElement,el('stopped-title'));
+  assert.equal(el('incident').open,true);
+  assert.match(el('saved-status').textContent,/Saved in this browser/);
+  assert.equal(storage.get(reportKey),el('report-json').value);
+  const crash=report();
+  assert.equal(crash.source,'window');
+  assert.equal(crash.screen,'diagnostics');
+  assert.equal(crash.line,1304);
+  assert.equal(crash.kind,'type');
+  assert.deepEqual(crash.events,['step','step','step','step','screen','editor','import','editor']);
+  dispatch('unhandledrejection',{reason:new Error('secondary '+privateMarker)});
+  el('read').click();
+  el('reset').click();
+  events.pagehide();
+  assert.equal(key('ArrowDown'),false);
+  assert.equal(el('entries').children.length,0);
+  assert.equal(writes,1);
+  assert.deepEqual(report(),crash);
+  assert.equal(clipboardText,'');
+  el('restart-app').click();
+  assert.equal(reloads,1);
+  mount();
+  assert.equal(el('recovery').hidden,false);
+  assert.equal(el('incident').open,false);
+  assert.match(el('saved-status').textContent,/earlier session/);
+  assert.deepEqual(report(),crash);
+  assert.equal(el('navigation').hidden,false);
+  count(0);
+  el('incident').open=true;
+  el('select-json').click();
+  assert.equal(el('report-json').selected,true);
+  assert.equal(key('ArrowRight'),false);
+  await el('copy-json').onclick();
+  assert.equal(clipboardText,storage.get(reportKey));
+  assert.match(el('report-message').textContent,/copied/);
+  el('frame2').click();
+  assert.equal(el('source').src,frames[2].input);
+  el('delete-json').click();
+  assert.equal(el('save-json').href,undefined);
+  assert.equal(el('report-json').value,'');
+  assert.equal(el('incident').hidden,true);
+  assert.match(el('report-message').textContent,/deleted/);
+  assert.equal(storage.has(reportKey),false);
+  assert.equal(storage.get('other-site-data'),privateMarker);
+  mount();
+  assert.equal(el('recovery').hidden,true);
+  assert.equal(writes,1);
+});
+
+test('An interrupted review cannot be confirmed after recovery or replayed by reload', () => {
+  el('nav-faults').click();
+  el('read').click();
+  arm();
+  const confirm=el('confirm').onclick;
+  dispatch('unhandledrejection',{reason:new RangeError(privateMarker)});
+  assert.equal(report().source,'promise');
+  assert.equal(report().kind,'range');
+  assert.equal(report().operation,'review');
+  assert.equal(el('ask').open,false);
+  assert.equal(el('repair').checked,false);
+  for (const id of ['archive','before']) assert.equal(el(id).textContent,'');
+  assert.equal(el('download').href,undefined);
+  confirm();
+  events.visibilitychange();
+  assert.equal(writes,1);
+  assert.equal(el('entries').children.length,0);
+  mount();
+  el('nav-faults').click();
+  count(0);
+  el('read').click();
+  count(3);
+  assert.equal(el('ask').open,false);
+  assert.equal(reloads,0);
+  el('nav-bm3').click();
+  el('choice5').click();
+  const apply=el('confirm').onclick;
+  dispatch('error',{filename:'file:///elsewhere',lineno:77,error:new SyntaxError(privateMarker)});
+  const crash=report();
+  assert.equal(crash.screen,'controls');
+  assert.equal(crash.line,0);
+  assert.equal(crash.kind,'syntax');
+  assert.equal(storage.size,1);
+  assert.equal(writes,2);
+  apply();
+  assert.equal(el('map').textContent,'Map 1');
+  mount();
+  el('nav-bm3').click();
+  assert.equal(el('map').textContent,'Map 1');
+  assert.deepEqual(report(),crash);
+});
+
+test('A synchronous handler exception closes the session even if cleanup also fails', () => {
+  el('nav-bm3').click();
+  el('input').value=privateMarker;
+  el('entries').replaceChildren=()=>{throw new Error('cleanup '+privateMarker);};
+  el('download').href=privateMarker;
+  global.performance.now=()=>{throw new Error('event '+privateMarker);};
+  el('choice5').click();
+  assert.equal(el('download').href,undefined);
+  assert.equal(el('input').value,'');
+  assert.equal(el('ask').open,false);
+  assert.equal(el('deck').hidden,true);
+  assert.equal(writes,1);
+  const crash=report();
+  assert.equal(crash.source,'event');
+  assert.equal(crash.kind,'unexpected');
+  assert.equal(crash.operation,'propose');
+  assert.equal(crash.screen,'controls');
+  el('delete-json').click();
+  assert.equal(document.activeElement,el('restart-app'));
+  assert.equal(el('deck').hidden,true);
+});
+
+test('An actual WebAssembly trap during async processing wipes the PNG and surfaces recovery', async () => {
+  // A tiny module exports a single function containing the unreachable instruction.
+  const trap=new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from([
+    0,97,115,109,1,0,0,0,1,4,1,96,0,0,3,2,1,0,7,5,1,1,120,0,0,10,5,1,3,0,0,11
+  ]))).exports.x;
+  el('local-hud').getContext=trap;
+  await upload();
+  assert.equal(closed,1);
+  assert.equal(el('photo').open,false);
+  assert.equal(el('image-error').hidden,true);
+  assert.equal(el('local-source').pixels,undefined);
+  assert.equal(el('local-hud').pixels,undefined);
+  assert.equal(writes,1);
+  const crash=report();
+  assert.equal(crash.kind,'wasm-trap');
+  assert.equal(crash.operation,'mask');
+  assert.equal(crash.source,'event');
+  assert.equal(crash.screen,'hud');
+});
+
+test('A bitmap resolved after a fatal signal is closed and never reaches the canvases', async () => {
+  let reached, finish;
+  const decoding=new Promise(resolve=>{reached=resolve;});
+  global.createImageBitmap=()=>new Promise(resolve=>{finish=resolve;reached();});
+  const pending=upload();
+  await decoding;
+  dispatch('error',{error:new WebAssembly.CompileError(privateMarker),filename:localURL,lineno:100000});
+  assert.equal(report().kind,'wasm-load');
+  assert.equal(report().line,0);
+  assert.equal(report().operation,'image');
+  assert.equal(el('photo').open,false);
+  finish(bitmap(fixture(sample)));
+  await pending;
+  assert.equal(closed,1);
+  assert.equal(el('local-source').pixels,undefined);
+  assert.equal(el('local-hud').pixels,undefined);
+  assert.equal(writes,1);
+});
+
+test('Untrusted rejection reasons never reach the diagnostic or interrupt fallback', () => {
+  let read=false;
+  const reason=new Proxy({},{
+    get() { read=true; throw new Error(privateMarker); },
+    getPrototypeOf() { throw new Error(privateMarker); }
+  });
+  dispatch('unhandledrejection',{reason});
+  assert.equal(read,false);
+  assert.equal(report().kind,'unexpected');
+  assert.equal(writes,1);
+  mount();
+  dispatch('unhandledrejection',{reason:{name:privateMarker,message:privateMarker}});
+  assert.equal(report().kind,'unexpected');
+});
+
+test('Storage and clipboard restrictions leave a manually selectable, downloadable report', async () => {
+  Object.defineProperty(window,'localStorage',{get(){ throw new Error(privateMarker); }});
+  load();
+  assert.equal(el('recovery').hidden,true);
+  dispatch('unhandledrejection',{reason:privateMarker});
+  const crash=report();
+  assert.equal(crash.kind,'unexpected');
+  assert.match(el('saved-status').textContent,/before reloading/);
+  assert.equal(writes,0);
+  delete window.navigator.clipboard;
+  await el('copy-json').onclick();
+  assert.equal(el('report-json').selected,true);
+  assert.equal(document.activeElement,el('report-json'));
+  assert.match(el('report-message').textContent,/Selected/);
+  el('delete-json').click();
+  assert.match(el('report-message').textContent,/verify deletion/);
+  assert.deepEqual(report(),crash);
+  mount();
+  window.localStorage.setItem=()=>{};
+  dispatch('unhandledrejection',{reason:new Error(privateMarker)});
+  assert.match(el('saved-status').textContent,/before reloading/);
+  assert.equal(storage.size,0);
+  assert.equal(el('incident').open,true);
+  assert.equal(report().source,'promise');
+});
+
+test('Delayed clipboard completion cannot overwrite a deletion notice', async () => {
+  for (const ok of [true,false]) {
+    mount();
+    dispatch('error',{error:new Error(privateMarker)});
+    let finish;
+    window.navigator.clipboard.writeText=()=>new Promise((resolve,reject)=>{finish=ok?resolve:reject;});
+    const pending=el('copy-json').onclick();
+    el('delete-json').click();
+    finish();
+    await pending;
+    assert.equal(el('report-json').value,'');
+    assert.match(el('report-message').textContent,/deleted/);
+  }
+});
+
+test('Reject malformed, oversized or noncanonical storage and any unapproved data fields', () => {
+  dispatch('unhandledrejection',{reason:privateMarker});
+  const valid=report();
+  const invalid=[
+    {schema:0},{build:privateMarker},{utc:'invalid'},{utc:'2020-12-01'},{kind:privateMarker},
+    {source:privateMarker},{screen:privateMarker},{operation:privateMarker},{line:-1},{line:1.5},
+    {events:{}},{events:[]},{events:Array(9).fill('start')},{events:[privateMarker,'start']},
+    {stack:privateMarker},{entries:['P0301']},{__proto__:null, extra:privateMarker}
+  ];
+  for (const raw of ['null','{',privateMarker.repeat(70),...invalid.map(patch=>JSON.stringify({...valid,...patch}))]) {
+    storage.set(reportKey,raw);
+    mount();
+    assert.equal(el('recovery').hidden,true);
+    assert.equal(el('report-json').value,'');
+    assert.equal(el('save-json').href,undefined);
+    assert.equal(el('deck').hidden,false);
+    assert.equal(storage.get(reportKey),raw);
+    assert.equal(writes,1);
+  }
+});

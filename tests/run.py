@@ -44,7 +44,10 @@ def run():
                      + "  " + name + ".bgra\n" for name in sorted(NAMES))
     if (ROOT / "fixtures" / "inputs.sha256").read_text() != hashes:
         raise RuntimeError("The included synthetic input frames have changed.")
-    for exe in ("lab", "most", "profiles", "card"):
+    suites = ("controls", "faults", "idrive", "suite", "host", "host98", "host_rescue",
+              "deck_view", "carplay", "recovery", "recovery_io")
+    binaries = ("lab", "most", "profiles", "card", "replay") + suites
+    for exe in binaries:
         check_imports(build / exe)
     if sys.argv[2:] == ["--video"]:
         check_imports(build / "video-mac")
@@ -53,12 +56,12 @@ def run():
             subprocess.run([str(build / "video-mac"), str(ROOT / "fixtures"), str(build / "frames")],
                            check=True, env=env, cwd=tmp)
         return
-    print("Link check passed for four host binaries.", flush=True)
+    print(f"Link check passed for {len(binaries)} host binaries.", flush=True)
     with tempfile.TemporaryDirectory(dir=build, prefix="suite-") as temp:
         wd = Path(temp)
         (wd / "state-upstream").mkdir()
         (wd / "frames").mkdir()
-        for exe in ("profiles", "most", "lab"):
+        for exe in ("profiles", "most", *suites, "lab"):
             if "LLVM_PROFILE_FILE" in env:
                 env["LLVM_PROFILE_FILE"] = str(profiles / (exe + "-%m-%p.profraw"))
             cmd = [str(build / exe)]
@@ -103,6 +106,10 @@ def run():
         if "LLVM_PROFILE_FILE" in env:
             env["LLVM_PROFILE_FILE"] = str(profiles / "card-%m-%p.profraw")
         subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tests" / "card_checks.py"), str(build)],
+                       check=True, env=env, cwd=wd)
+        if "LLVM_PROFILE_FILE" in env:
+            env["LLVM_PROFILE_FILE"] = str(profiles / "replay-%m-%p.profraw")
+        subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tests" / "replay_checks.py"), str(build)],
                        check=True, env=env, cwd=wd)
 
 

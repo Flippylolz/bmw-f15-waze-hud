@@ -7,7 +7,7 @@ Run the following from the repository root on a POSIX host. The checked-in fixtu
 GNU Make, Git, `nm`, Python 3.9 or later, a GNU C99 compiler, C++14 and zlib headers and library are required for `make verify`. This portable target needs no Python packages or downloads. The full CI job also runs the macOS fixtures, the video codec and the coverage tools below. Verification here used Apple clang 21 on arm64 macOS. Other toolchains have not been independently verified.
 
 ```sh
-# Normal build, all checks and the checked-in HTML
+# Portable build, unit tests and the five-step preview
 make -j 4 verify
 
 # Separate build with AddressSanitizer and UndefinedBehaviorSanitizer
@@ -18,7 +18,9 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 
 | Target | Result |
 | --- | --- |
-| `make` | Build the host profile tests, simulated MOST tests, F15 lab and card converter. |
+| `make` | Build the display, controller, iDrive adapter and simulator tests, card converter and stream tool. |
+| `make host-lib` | Build the [ID6 host library](NATIVE_HOST.md) at `build/libf15_host.a`. |
+| `make check-arm` | Use Clang to compile the host interface for freestanding ARMv7 EABI. This produces a relocatable object only. |
 | `make card` | Build the [single-frame converter](FEATURES.md#2-convert-one-decoded-frame). |
 | `make test` or `make check` | Check linked imports and input hashes. Run suites in a temporary directory, compare all five output hashes and verify converter output. |
 | `make audit` | Reverse the host patch in a disposable copy, verify upstream Git blob IDs and local SHA-256 values, then reapply the patch and compare every byte. |
@@ -26,9 +28,11 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | `make check-preview` | Run tests, check all embedded pixels and verify the HTML, metadata and README thumbnails. |
 | `make preview` | Run tests and regenerate `docs/preview.html` and the two PNG files in `docs/assets/` from the fixed fixture list. |
 | `make verify` | Run the audit, host guards, tests and preview verification. |
+| `make cockpit` / `make check-cockpit` | Rebuild or compare [the interactive HTML](COCKPIT.md), including the exact WebAssembly bytes. Both require the pinned Zig toolchain. |
 | `make video` | On macOS, run the portable tests and [H.264 replay](../tests/video_mac.cpp). |
+| `make browser` | Use a temporary Chrome profile to check interruption, recovery, export and deletion across three launches. |
 | `make coverage` | In the test environment below, regenerate the native, Python and JavaScript coverage reports in an isolated tree. |
-| `make ci` | Run the sanitizer build, video replay and all coverage checks. |
+| `make ci` | Run the ARM compile check, sanitizer build, video replay, reproducible cockpit build, coverage and browser restart test. |
 
 After testing, `build/frames/` contains five 286 × 150 raw BGRA files and `sequence.json` with the measured image sizes and surface sequence. With a custom build directory, use that directory in place of `build`. The test binary uses private temporary preference files. Run it through Make to create and isolate that state.
 
@@ -38,7 +42,7 @@ The [GitHub Actions workflow](../.github/workflows/ci.yml) runs **F15 coverage g
 
 The full suite also runs locally on Apple silicon. Neither host architecture establishes support on a BMW head unit.
 
-To reproduce the job on macOS, install the Xcode command line tools, a recent Python 3 with `venv` and Node.js 24. The test-only [coverage.py wheel](../.github/coverage-requirements.txt) has a pinned SHA-256. The install step requires access to the Python package host. Tests work offline once provisioned.
+To reproduce the job on macOS, install the Xcode command line tools, a recent Python 3 with `venv`, Chrome and Node.js 24. The [GitHub runner image](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-Readme.md) includes Chrome. Each browser test uses a new temporary profile. The test-only [coverage.py wheel](../.github/coverage-requirements.txt) has a pinned SHA-256. Install [Zig 0.15.2](https://ziglang.org/download/#release-0.15.2) on `PATH` to compile the native logic for the browser. Confirm the archive hash against the [official download index](https://ziglang.org/download/index.json). CI rotates through three [Zig-listed mirrors](https://ziglang.org/download/community-mirrors.txt) and falls back to the official release site on download errors. The [archive verifier](../tests/zig_archive.cjs) requires the exact Intel macOS size, SHA-256, archive signature and signed filename against the [published release key](https://ziglang.org/download/) before extraction. A failed integrity check stops the job. See [Zig’s mirror guidance](https://ziglang.org/download/community-mirrors/). No system-wide installation is needed. Tests work offline once the tools are available.
 
 ```sh
 python3 -m venv build-ci
@@ -46,13 +50,15 @@ build-ci/bin/python3 -I -m pip --disable-pip-version-check install --no-index --
 PATH="$PWD/build-ci/bin:$PATH" make ci
 ```
 
+The mandatory job also runs `python3 -I -B tests/deck_compat.py --download`. This separate [compatibility check](DECK_VIEW.md) downloads four test files from the pinned iDriveDeck revision, verifies all four SHA-256 values before compilation and builds the test in a temporary directory. A local checkout of the same revision can provide the files offline.
+
 | Implementation | Required result | How it is measured |
 | --- | --- | --- |
 | Native C and C++ | 100% lines, functions and branches | Apple Clang source instrumentation, separate profiles for each executable and LLVM’s LCOV counters. Function counters include the standalone and fault-injection builds. |
 | Python utilities | 100% statements and branches | [coverage.py](https://coverage.readthedocs.io/en/latest/branch.html) records execution and branch destinations. The gate checks individual missing lines and arcs. |
-| Inline preview JavaScript | 100% lines, functions and branches | Node runs the script extracted from the verified HTML. The [test](../tests/preview.test.cjs) exercises every step, key handler, button, boundary and clear state. |
+| Inline JavaScript for both pages | 100% lines, functions and branches | Node executes the extracted [preview](../tests/preview.test.cjs) and [cockpit](../tests/cockpit.test.cjs) scripts with the generated page data. The cockpit tests use the real WebAssembly module. |
 
-The [coverage script](../tests/coverage_gate.py) measures `src/`, `tools/`, the F15 encoder and the executable lines added to the upstream backends and their state-file test helper by [our patch](../patches/clusterhud-v0.5.17-host.patch). The branch and line counts can vary with the compiler. Other test harnesses, the coverage runner itself, build configuration, unchanged third-party code and wrapped excerpts, declarations, data-only initialisers, documentation and generated media are outside the coverage denominator. Profile lookup, source hashes and fixture comparisons check the data. A green check covers the simulator, with no inference about the real vehicle.
+The [coverage script](../tests/coverage_gate.py) measures `src/`, `tools/`, the F15 encoder and the executable lines added to the upstream backends and their state-file test helper by [our patch](../patches/clusterhud-v0.5.17-host.patch). The branch and line counts can vary with the compiler. The browser build uses the same native source as the instrumented executable. It is also checked with [direct WebAssembly tests](../tests/wasm.cjs). Other test harnesses, the coverage runner itself, build configuration, unchanged third-party code and wrapped excerpts, declarations, data-only initialisers, documentation and generated media are outside the coverage denominator. Profile lookup, source hashes and fixture comparisons check the data. A green check covers the simulator, with no inference about the real vehicle.
 
 The runner builds from scratch in a temporary directory. It exercises a corrupted preview and the [converter](../tests/card_faults.cpp) and [fixture](../tests/fixture_faults.c) failure paths with private test doubles. These include terminal input and output, failed reads, compression, encoder rejection, short writes and failed flushes. The production converter contains none of the fault injection.
 
@@ -72,7 +78,16 @@ The simulator, fixture generator and test backend request owner-only file access
 | [Simulated MOST backend](../vendor/clusterhud/tests/most/test_most.c) | 1,087 checks, 0 failures | The upstream regression suite runs with the actual rendering functions and fake link. |
 | [F15-specific lab](../tests/lab.cpp) | 1,434 assertions, 0 failures | Crop, card policy, negotiation, unsupported targets, bitmap rendering, queue behaviour and clearing. Counts include per-row and per-column checks. |
 | [Decoded player](../tests/stream.cpp) | 103 checks, 0 failures | Padded YUV planes, session IDs, busy callbacks, stale frames, display handoff and two accepted pictures through the fake backend. |
-| [H.264 replay](../tests/video_mac.cpp) | 50 frames, 40 cards, 10 blanks, one clear | Apple VideoToolbox compresses and decodes a moving synthetic map at 25 frames per second in media time. Each accepted card has at least 94% bright-pixel mask intersection over union with its uncompressed reference, no output below the banner and a size within budget. |
+| [CarPlay provider](../tests/carplay.cpp) | 1,548 checks | Explicit selection, capability changes, factory ownership, backpressure, duplicate access units and bounded recovery. |
+| [Stream replay](../tests/replay_checks.py) | Four playback rates | Continuous I420 input, exact output, split writes, early EOF and broken pipes. |
+| [Control choices](../tests/controls.cpp) | All 13 choices | Confirmation, session and sensor mismatches, interlocks, unsupported modes and independent readback. |
+| [Engine faults](../tests/faults.cpp) | Passed | Import, stale reports, unavailable or partial data, permanent faults, archive failures, duplicate confirmation and failed rereads. |
+| [Menu integration](../tests/suite.cpp) | Passed | Uses the same simulator as the browser and the [ID6 menu](../tests/idrive.cpp). Actions are scoped by application, screen and ticket. |
+| [Native host](../tests/host.c) | C99 and C++98 callers passed | Both link against the same C++14 archive. Tests cover permission defaults, imported reports, validation, reentrant callbacks, renderer output and ticket lifetimes. |
+| [Read-only display](../tests/deck_view.cpp) | C++98 caller and [upstream HMI checks](../tests/deck_compat.cpp) | Tests model updates, manual reads and paging without granting any write access. |
+| [Recovery](RECOVERY.md) | Browser, native and desktop tests | Interrupt a pending confirmation, verify redaction and retention, refuse replay and preserve a previous record on storage failure. |
+| [Cockpit](../tests/cockpit.test.cjs) | Passed | Five scenarios, all mode choices, local image and report handling, cancellation, recovery and guardrails. [Native and browser output](../tests/wasm.cjs) agree on every pixel of the five images. |
+| [H.264 replay](../tests/video_mac.cpp) | 50 frames, 40 cards, 10 blanks, one clear | Apple VideoToolbox encodes a moving synthetic map at 25 fps. The session accepts Annex B access units and decodes the received bytes. The two display paths must agree pixel for pixel. Each accepted card has at least 94% bright-pixel mask intersection over union with its uncompressed reference, no output below the banner and a size within budget. |
 | Software I420 cover | All 42,900 positions matched | The software player’s colour conversion at each intended source position matches the 286-column crop. A separate greyscale card produces the same BGRA and planar result. |
 | [Encoder comparison](../vendor/hudplus/src/reference.c) | 55 of 55 byte-identical | One marker, two solid images, 48 deterministic stress images and four turn cards match HUD Plus. An independent decoder recovers every source pixel. |
 | Reference marker | 2,408 compressed bytes plus 10 envelope bytes | The total of 2,418 matches the published test length. This is a reconstructed pattern. The original captured payload was unavailable for a byte comparison. |
@@ -80,11 +95,11 @@ The simulator, fixture generator and test backend request owner-only file access
 | [Reply tests](../tests/bench.c) | 11 reply cases and 25 state-change checks passed | A timely delayed result works. Changes to layout, ownership or readiness are rechecked before promotion. Either incorrect surface byte, nonzero status, wrong segment, incomplete result, late result, silence, refusal, wrong sender and cancellation prevent promotion. |
 | Corrupt or unsupported input | Passed | Truncation, invalid dimensions, extreme pitch, stale frames, ambiguous bars, wrong capabilities and excess compressed size are rejected. The encoder checks a one-byte-short output buffer with sentinels. |
 | [Converter checks](../tests/card_checks.py) | 11 PNGs and raw outputs verified | The suite verifies the file structure, checksums and RGB data, plus valid, invalid and over-budget inputs. |
-| Source and isolation checks | Passed | 48 pinned upstream files, six additions or wrapped extracts, two build guard checks and an import screen across four binaries. |
+| Source and isolation checks | Passed | 48 pinned upstream files, six additions or wrapped extracts, two build guard checks and an import screen across the portable test binaries and tools. |
 | [Upstream release checks](UPSTREAMS.md) | Three clean synthetic updates, 11 rejection cases and 39 PR scenarios | Checks source selection, unchanged local files, patch and notice preservation, revision matching and merge refusal when required checks fail. |
 | Standalone page | 10 embedded images verified | Both README images match the first pair. Every step has the test suite’s measured size and surface. |
 
-The lab uses st1ng’s fake MOST link. The simulated backends accept only `state-lab` and `state-upstream` under the temporary working directory. Unknown and missing directory names fail before any state file is opened. The fallback link constructor aborts. The Makefile has no vehicle or network driver. The runner screens the four executables for selected networking and process-creation imports with `nm`. The import screen only covers the symbols on its list. The QNX guard is a host compiler test and makes no statement about a real SDK.
+The lab uses st1ng’s fake MOST link. The simulated backends accept only `state-lab` and `state-upstream` under the temporary working directory. Unknown and missing directory names fail before any state file is opened. The fallback link constructor aborts. The Makefile has no vehicle or network driver. The runner screens the host executables for selected networking and process-creation imports with `nm`. The import screen only covers the symbols on its list. The QNX guard is a host compiler test and makes no statement about a real SDK.
 
 ## Reproducing fixtures
 
@@ -105,9 +120,11 @@ Rasterisation can differ across OS or font versions. For an intentional fixture 
 ## Remaining questions
 
 1. **Vehicle identity and hardware.** An F15 body, an NBT Evo version screen and a cluster photograph do not establish the fitted display’s complete capabilities. A returned image size alone cannot establish that the junction layer is visible. The [F15 and Wraith evidence](../SOURCES.md) comes from individual configurations.
-2. **CarPlay integration.** The adapter starts after decoding. A live session would have to provide the actual secondary stream, the selected app and route lifecycle. A real, consented, de-identified sample is needed to evaluate different Waze and iOS versions, dark maps, overlapping notifications and banner timings.
+2. **CarPlay integration.** The session accepts an upstream compressed access unit or an already decoded picture. The bundled source and arbiter are scripted. A live session would have to provide the actual secondary stream, the selected app and route lifecycle. A real, consented, de-identified sample is needed to evaluate different Waze and iOS versions, dark maps, overlapping notifications and banner timings.
 3. **Transport and ownership.** The host path tests type 2 and a synthetic reply shape. The published F15 demonstration used type 3. An independent bench would need to validate transport, real acknowledgements, stale or duplicate replies, queue behaviour, factory navigation priority and hand-back. A repeated reply for the same surface cannot be uniquely identified by its slot and segment alone.
 4. **Visibility.** Simulated acceptance does not prove correct placement, contrast, refresh rate, flicker, preserved vehicle warnings or recovery after interruption. Real-world validation remains outside this repository. Do not rely on the prototype for navigation.
+
+5. **Vehicle controls.** Hardware testing requires an approved host, reliable live capability and interlock data, an independent reference for readback, and a durable evidence archive. A passing provider test cannot establish which map is active, whether a valve moved or whether a real DME fault has been resolved.
 
 ## Reporting results publicly
 

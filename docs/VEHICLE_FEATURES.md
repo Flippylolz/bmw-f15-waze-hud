@@ -2,7 +2,7 @@
 
 [Status in the README](../README.md) · [Backup checklist](BACKUPS.md) · [Rendering features](FEATURES.md) · [Lab results](VERIFICATION.md)
 
-**Scope.** The current repository develops the Waze display path on a computer. The proposed iDrive experience would keep navigation on the windshield and put engine tools under **My Vehicle** on the centre display. The iDriveDeck references below describe separate third-party software. No iDriveDeck plugin, DME command or installer is included here.
+**Scope.** The [offline cockpit](COCKPIT.md) and [host adapters](IDRIVE.md) implement the menu workflows on a computer. Waze targets the windshield. Engine and audio tools target the centre display under **My Vehicle**. The project includes no iDriveDeck plugin binary, phone receiver, DME transport or installer. All bundled changes go to a simulated provider.
 
 ## What counts as working
 
@@ -17,15 +17,15 @@ A test on a different chassis or ECU cannot promote a row to “vehicle verified
 
 ## Waze via wireless CarPlay
 
-The target is a readable arrow, distance and street name on the factory HUD, with the original centre display unaffected. The software expects a secondary display. [Waze limits cluster navigation to supported vehicles](https://support.google.com/waze/answer/9123774?hl=en). Seeing Waze on the centre screen is a separate capability.
+The target is a readable arrow, distance and street name on the factory HUD, with the original centre display unaffected. The [CarPlay session adapter](CARPLAY.md) accepts compressed video units or decoded pictures and asks its provider for a separate 288 × 150 display. The source must confirm Waze route activity. The adapter crops to 286 × 150, submits a turn when eligible and relinquishes the area on factory takeover. [Waze limits cluster navigation to supported vehicles](https://support.google.com/waze/answer/9123774?hl=en). Seeing Waze on the centre screen is a separate capability.
 
 To mark this vehicle verified, record a genuine Waze turn, a changing distance, an opposite turn, the transition to no banner, a cancelled route, factory navigation taking over and a reconnect. Check that the normal display, warning indicators and existing CarPlay behaviour remain intact. Day and night contrast and competing overlays also need assessment. The simulated transport difference is documented in [Sources](../SOURCES.md).
 
-## Proposed iDrive controls
+## iDrive controls and diagnostics
 
-The [iDriveDeck project description](https://github.com/inotbarnacle/iDriveDeck/blob/9c947a55efd6a197d061fc9aa2828380d62a6ebb/README.md#L43-L48) and its [Bootmod3 menu](https://github.com/inotbarnacle/iDriveDeck/blob/9c947a55efd6a197d061fc9aa2828380d62a6ebb/source/native/manifests/Bootmod3Suite.xml#L102-L127) provide the reference for these controls. None is bundled in this repository.
+The [iDriveDeck project description](https://github.com/inotbarnacle/iDriveDeck/blob/9c947a55efd6a197d061fc9aa2828380d62a6ebb/README.md#L43-L48) and its [Bootmod3 menu](https://github.com/inotbarnacle/iDriveDeck/blob/9c947a55efd6a197d061fc9aa2828380d62a6ebb/source/native/manifests/Bootmod3Suite.xml#L102-L127) provide the reference for these controls. The [mode controller](CONTROLS.md) and [diagnostic controller](FAULTS.md) implement these choices independently. The [C host interface](NATIVE_HOST.md) starts with access disabled. Actual head-unit integration requires a compatible runtime, trustworthy observations and an authorised provider for each operation.
 
-| Menu item | Intended behaviour | What blocks a vehicle-verified label |
+| Menu item | Implemented behaviour in the simulator | What blocks a vehicle-verified label |
 | --- | --- | --- |
 | **Exhaust flap · Auto / On / Off** | Auto returns control to BMW. On requests open. Off requests closed. Display the result as a request unless position is actually verified. | Confirm the fitted valve and actuator, controller support, all three physical outcomes and restoration of automatic operation. A software acknowledgement cannot prove motion. |
 | **bootmod3 · Current map / Maps 1–4** | Read the currently selected slot, present only configured slots and verify any requested change by reading the slot back. | Identify the active compatible CustomROM and its specific supported profile. Confirm the configured slots. Selecting a slot is different from flashing a tune. |
