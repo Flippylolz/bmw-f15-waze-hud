@@ -8,6 +8,18 @@ The hosted page offers a fresh copy. It never includes your current settings, im
 
 The page starts in **Parked**. You can try every feature without an account, a cable or a running vehicle. This is a desktop and mobile demonstration of the menu logic. Every setting and clear request goes to an in-memory simulator. Closing or resetting the page discards the simulation state. A separate local error report can survive a reload if the simulator stops unexpectedly.
 
+## Main menu
+
+Select **Menu** or use the [direct menu link](https://flippylolz.github.io/bmw-f15-waze-hud/#menu). Three live tiles show the current demo turn, map slot and flap mode, and the last engine report status. On a phone the tiles stack vertically. **What’s new** explains the shortcuts. The artwork is original. See [the design notes](NEWER_IDRIVE.md) for what carries over from newer BMW systems.
+
+[![F15-style main menu with Waze, a map-slot gauge and an engine diagnostics tile](assets/menu.png)](https://flippylolz.github.io/bmw-f15-waze-hud/#menu)
+
+1. Select a tile or use the arrow keys to move the red highlight and **Enter** to open it. Use the red back chevron or **Esc** to return to the same tile. If a dialog is open, close it first.
+2. Select **Arrange tiles**, select a tile, then move it with the on-screen arrows or keyboard. Select **Done** or press **Enter** on the tile. The order lasts until **Reset** or reload. Rearranging tiles never submits a request.
+3. Try another demo turn and open **bootmod3** or **Engine codes**. Select the turn above that screen to return to the same guidance. The shortcut disappears on **Clear** and while **Factory navigation** has priority.
+
+The menu uses the built-in route. Leaving the Waze screen discards a private PNG. An imported engine report appears on the menu only as **Local report** and **Read-only**. The tiles never show its codes, descriptions or count. The map-slot dial reflects a simulated setting, independent of engine speed. If a value is unavailable the dial hides its needle.
+
 ## Waze HUD
 
 1. Step through **450 m**, **250 m**, **50 m**, **180 m** and **Clear**. The map shows an invented route. The windshield keeps just the turn card. Switch on **Factory navigation** to see it yield the display.

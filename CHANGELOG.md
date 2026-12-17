@@ -1,5 +1,11 @@
 # Change log
 
+## Three-tile cockpit · 2026-12-17
+
+- Added the [main menu](https://flippylolz.github.io/bmw-f15-waze-hud/#menu) with three rearrangeable tiles, keyboard navigation, a local clock and a summary of the new controls. Tile order stays in the current session.
+- Added a direct return to the current demo turn, red focus indicators and a back chevron. Private images and imported fault details stay off the menu.
+- Documented [what fits an F15 from newer BMW systems](docs/NEWER_IDRIVE.md). These changes affect the browser preview only.
+
 ## Private offline checks and screen confirmation · 2026-12-17
 
 - Added [backup comparison](docs/BACKUP_CHECK.md), [labelled turn replay](docs/ROUTE_CHECK.md) and [native menu replay](docs/MENU_REPLAY.md). Tests use synthetic inputs only.

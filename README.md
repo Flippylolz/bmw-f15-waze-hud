@@ -2,9 +2,9 @@
 
 [![F15 CI](https://github.com/Flippylolz/bmw-f15-waze-hud/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Flippylolz/bmw-f15-waze-hud/actions/workflows/ci.yml)
 
-**[Open the interactive cockpit](https://flippylolz.github.io/bmw-f15-waze-hud/)** · [Standalone HTML](https://flippylolz.github.io/bmw-f15-waze-hud/cockpit.html) · [Simulator guide](docs/COCKPIT.md)
+**[Open the interactive cockpit](https://flippylolz.github.io/bmw-f15-waze-hud/)** · **[Three-tile menu](https://flippylolz.github.io/bmw-f15-waze-hud/#menu)** · [Standalone HTML](https://flippylolz.github.io/bmw-f15-waze-hud/cockpit.html) · [Simulator guide](docs/COCKPIT.md)
 
-Pick a turn to see Waze guidance above an illustrated F15 cluster. Choose **Compare** to inspect the CarPlay input and projected pixels. Explore the **bootmod3** and **Engine codes** tabs with sample data. To keep the simulator, select **Save offline** and open the downloaded HTML file in a browser. The [same file](docs/cockpit.html) is in this repo.
+Pick a turn to see Waze guidance above an illustrated F15 cluster. Choose **Compare** to inspect the CarPlay input and projected pixels. Open **Menu** to arrange the three tiles. Try a simulated map change or read demo engine codes, then select the turn above either screen to return to the HUD. **Save offline** downloads the [same self-contained HTML](docs/cockpit.html) as this repo.
 
 [![Preview of a Waze turn on the windshield above an illustrated X5 dashboard](docs/assets/cockpit.png)](https://flippylolz.github.io/bmw-f15-waze-hud/)
 
@@ -29,6 +29,7 @@ These desktop tools work on files you already have. Keep private files outside t
 | Function | Status | What was tested or remains open |
 | --- | --- | --- |
 | [Driver view and comparison](docs/COCKPIT.md) | **100% passing · simulator** | Both views share the same turn pixels and factory navigation priority. The Pages preview offers a standalone HTML download with the same controls. |
+| [Three live tiles and guidance shortcut](docs/COCKPIT.md#main-menu) | **100% passing · simulator** | Keyboard navigation, changing tile order, status updates, direct return to the active demo turn, display handoff and private import handling. |
 | [Waze turn extraction and encoding](docs/FEATURES.md) | **100% passing · offline** | Crop, mask and clearing on five scenes. All 55 encoder comparisons match the reference byte for byte. |
 | [Private PNG import](docs/COCKPIT.md) and [raw video replay](docs/REPLAY.md) | **100% passing · offline** | WebAssembly and native pixels match on every fixture. The stream tool handles multiple frames, partial input and final withdrawal. |
 | [CarPlay session and HUD adapter](docs/CARPLAY.md) | **100% passing · offline** | H.264 encode/decode of 50 synthetic frames. The adapter checks the provider’s observed stream and geometry before delivery and rejects missing, stale or mismatched reports. |
@@ -45,7 +46,7 @@ These desktop tools work on files you already have. Keep private files outside t
 
 The [CI gate](docs/VERIFICATION.md#coverage-gate) requires **100% line and branch coverage** of the measured first-party code. It also checks native and JavaScript functions. Dependencies, test harnesses and generated data are outside that metric. The separate [required change scan](docs/VERIFICATION.md#change-scan) requires all four security scans and a successful Chrome download and offline test.
 
-[Vehicle acceptance criteria](docs/VEHICLE_FEATURES.md) · [Verification](docs/VERIFICATION.md) · [Source revisions](SOURCES.md)
+[Which newer iDrive features fit an F15?](docs/NEWER_IDRIVE.md) · [Vehicle acceptance criteria](docs/VEHICLE_FEATURES.md) · [Verification](docs/VERIFICATION.md) · [Source revisions](SOURCES.md)
 
 | Synthetic CarPlay input · 288 × 150 | Simulated HUD output · 286 × 150 |
 |:---:|:---:|
