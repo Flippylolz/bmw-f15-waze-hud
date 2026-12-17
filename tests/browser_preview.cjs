@@ -8,6 +8,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { setTimeout: delay } = require('node:timers/promises');
 
 const prefix = '/bmw-f15-waze-hud/';
 const page = fs.readFileSync('docs/cockpit.html');
@@ -17,7 +18,7 @@ const mac = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 // Chrome's private pipe uses consecutive, zero-terminated JSON messages.
 // There is no debugger port. Ignore message and console text in CI reports.
 function browser(folder) {
-  const processEnv = { HOME:os.homedir(), PATH:process.env.PATH, TMPDIR:folder };
+  const processEnv = { HOME:os.homedir(), PATH:process.env.PATH, TMPDIR:os.tmpdir() };
   const chrome = spawn(process.platform === 'darwin' ? mac : 'google-chrome', [
     '--headless', '--no-startup-window', '--no-first-run', '--no-default-browser-check',
     '--disable-sync', '--disable-background-networking', '--disable-component-update',
@@ -25,6 +26,7 @@ function browser(folder) {
   ], { env:processEnv, stdio:['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
   const events = new EventEmitter(), pending = new Map(), requests = [];
   let sessionId, id = 0, buf = '', exceptions = 0;
+  let download = 'waiting';
   const exited = once(chrome, 'close');
   chrome.stdio[4].setEncoding('utf8');
   chrome.stdio[4].on('data', chunk => {
@@ -39,9 +41,9 @@ function browser(folder) {
         if (item.error) reject(new Error('Browser command failed: ' + method));
         else resolve(item.result);
       } else if (item.method === 'Page.loadEventFired') events.emit('load');
-      else if (item.method === 'Browser.downloadProgress') {
-        if (item.params.state === 'completed') events.emit('download');
-      } else if (item.method === 'Network.requestWillBeSent') {
+      else if (item.method === 'Browser.downloadWillBegin') download = 'started';
+      else if (item.method === 'Browser.downloadProgress') download = item.params.state;
+      else if (item.method === 'Network.requestWillBeSent') {
         const url = item.params.request.url;
         if (/^https?:/.test(url)) requests.push(url);
       } else if (item.method === 'Runtime.exceptionThrown') ++exceptions;
@@ -53,9 +55,9 @@ function browser(folder) {
       chrome.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + '\0');
     });
   }
-  async function inspect(fn) {
+  async function inspect(fn, userGesture = false) {
     const { result, exceptionDetails } = await send('Runtime.evaluate', {
-      expression:'(' + fn.toString() + ')()', returnByValue:true
+      expression:'(' + fn.toString() + ')()', returnByValue:true, userGesture
     });
     if (exceptionDetails) throw new Error('Failed to inspect the cockpit');
     return result.value;
@@ -72,20 +74,42 @@ function browser(folder) {
     const target = await send('Target.createTarget', { url:'about:blank' });
     sessionId = (await send('Target.attachToTarget', { targetId:target.targetId, flatten:true })).sessionId;
     for (const domain of ['Page','Runtime','Network']) await send(domain + '.enable');
+    await send('Page.bringToFront');
+  }
+  async function downloaded(file) {
+    // The final file is the acceptance criterion. A protocol event alone
+    // cannot tell us whether Chrome made every byte available on disk.
+    for (let attempt = 0; attempt < 150; ++attempt) {
+      if (download === 'canceled') throw new Error('Chrome cancelled the download');
+      try {
+        const bytes = await fs.promises.readFile(file);
+        if (bytes.length >= page.length) {
+          assert(page.equals(bytes), 'Download differs from the checked HTML');
+          return;
+        }
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+      await delay(100);
+    }
+    throw new Error('No complete offline file. Browser download state: ' + download);
   }
   async function close() {
     chrome.kill('SIGTERM');
     await exited;
   }
-  return { start, send, inspect, open, events, requests, errors:() => exceptions, close };
+  return { start, send, inspect, open, downloaded, requests, errors:() => exceptions, close };
 }
 
 async function verify(c, server, folder) {
+  console.log('Chrome preview · start temporary profile');
   await c.start();
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const root = 'http://127.0.0.1:' + server.address().port + prefix;
+  console.log('Chrome preview · load the hosted simulator');
   await c.open(root);
+  console.log('Chrome preview · compare layouts across eight widths');
   for (const width of [320, 390, 690, 691, 895, 896, 1024, 1280]) {
     await c.send('Emulation.setDeviceMetricsOverride', {
       width, height:896, mobile:width < 691, deviceScaleFactor:1
@@ -108,19 +132,22 @@ async function verify(c, server, folder) {
     });
     assert(ok, 'Preview layout failed at width ' + width);
   }
-  const link = await c.inspect(() => {
+  console.log('Chrome preview · check the download link and activate it');
+  // The compositor may still be using an earlier viewport. Check layout
+  // hit testing, then activate the actual anchor as a user gesture once.
+  const href = await c.inspect(() => {
     const anchor = document.getElementById('save-offline');
     const box = anchor.getBoundingClientRect();
-    return { x:box.x + box.width/2, y:box.y + box.height/2, href:anchor.href };
-  });
-  assert.equal(link.href, root + 'cockpit.html');
-  const completed = once(c.events, 'download');
-  for (const type of ['mousePressed','mouseReleased']) {
-    await c.send('Input.dispatchMouseEvent', { type, x:link.x, y:link.y, button:'left', clickCount:1 });
-  }
-  await completed;
+    const hit = document.elementFromPoint(box.x + box.width/2, box.y + box.height/2);
+    if (!hit || !anchor.contains(hit) || !anchor.hasAttribute('download')) return null;
+    if (anchor.href !== new URL('./cockpit.html', location.href).href) return null;
+    anchor.click();
+    return anchor.href;
+  }, true);
+  assert.equal(href, root + 'cockpit.html');
   const file = path.join(folder, filename);
-  assert(page.equals(fs.readFileSync(file)), 'Download differs from the checked HTML');
+  await c.downloaded(file);
+  console.log('Chrome preview · reopen the exact download with the network disabled');
   server.close();
   await c.send('Network.emulateNetworkConditions', {
     offline:true, latency:0, downloadThroughput:0, uploadThroughput:0
