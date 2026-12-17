@@ -12,6 +12,16 @@ The target is a BMW X5 F15 with NBT Evo and a 6WA cluster. **No feature has been
 
 > **Before any vehicle work, [back up and verify the current setup](docs/BACKUPS.md).** Keep a private, dated iDrive backup. Record the active bootmod3 map, slot settings and diagnostic evidence separately. Test the backup and confirm a recovery plan before approving any change.
 
+## Test existing material privately
+
+These desktop tools work on files you already have. Keep private files outside the checkout and never attach them to public issues. Each guide explains how to interpret incomplete evidence.
+
+| What you have | Offline check | What remains unknown |
+| --- | --- | --- |
+| Two local copies of an export | [Compare backup folders](docs/BACKUP_CHECK.md) using SHA-256 without printing names or contents | What the original export omitted and whether it can restore a unit |
+| A decoded Waze sequence and independent visibility labels | [Check the sequence](docs/ROUTE_CHECK.md) for missing, unexpected or retained cards | Direction, legibility, physical HUD ownership and actual timing |
+| An existing iDriveDeck EngineCodes text report | [Replay the read-only menu](docs/MENU_REPLAY.md) and check every four-row page, including wraparound | The underlying engine diagnosis and the physical display |
+
 ## What works today
 
 **100% passing** applies to the specified offline checks. **Beta** means the integration code exists but needs a compatible provider and hardware verification. The tests cannot establish the reliability of a real vehicle.
@@ -21,7 +31,8 @@ The target is a BMW X5 F15 with NBT Evo and a 6WA cluster. **No feature has been
 | [Driver view and comparison](docs/COCKPIT.md) | **100% passing · simulator** | Both views share the same turn pixels and factory navigation priority. The Pages preview offers a standalone HTML download with the same controls. |
 | [Waze turn extraction and encoding](docs/FEATURES.md) | **100% passing · offline** | Crop, mask and clearing on five scenes. All 55 encoder comparisons match the reference byte for byte. |
 | [Private PNG import](docs/COCKPIT.md) and [raw video replay](docs/REPLAY.md) | **100% passing · offline** | WebAssembly and native pixels match on every fixture. The stream tool handles multiple frames, partial input and final withdrawal. |
-| [CarPlay session and HUD adapter](docs/CARPLAY.md) | **100% passing · offline** | Real H.264 encode/decode of 50 synthetic frames. A scripted secondary feed and HUD client exercise handoff, busy responses and stale frames. |
+| [CarPlay session and HUD adapter](docs/CARPLAY.md) | **100% passing · offline** | H.264 encode/decode of 50 synthetic frames. The adapter checks the provider’s observed stream and geometry before delivery and rejects missing, stale or mismatched reports. |
+| [Backup comparison](docs/BACKUP_CHECK.md), [labelled clips](docs/ROUTE_CHECK.md) and [engine menu replay](docs/MENU_REPLAY.md) | **100% passing · offline** | Synthetic copies, true and false turn labels, malformed clips and imported reports across one to eight menu pages. |
 | [Local recovery logs](docs/RECOVERY.md) | **100% passing · offline** | Interrupted actions stop. The browser and desktop tools save one redacted incident locally. Native integrations require a storage callback. |
 | Live Waze via iPhone CarPlay on the windshield | **Beta** | Needs a phone session, real display-ownership checks, physical transport and visible output on the target cluster. |
 | [iDrive menu routing](docs/IDRIVE.md) and [C host interface](docs/NATIVE_HOST.md) | **100% passing · offline** | C99 and C++98 clients, typed events, four-row reports, permission checks and confirmation replay. ARMv7 compiles. A compatible iDrive host is still needed. |

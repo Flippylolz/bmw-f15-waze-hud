@@ -43,11 +43,17 @@ const Image first(208),next(244),blank(0);
 enum Fault : unsigned {
   OpenHud=1, Poll=2, Caps=4, Probe=8, Claim=16, Draw=32, Release=64, CloseHud=128,
   Start=256, Stop=512, Key=1024, OpenDecoder=2048, Decode=4096, Capacity=8192,
-  CloseDecoder=16384, Logger=32768
+  CloseDecoder=16384, Logger=32768, Readback=65536
 };
 
 struct Script {
-  unsigned faults=0;
+  unsigned faults=0, readbacks=0;
+  bool current_time=true;
+  Request requested=Request::Disabled;
+  // Independent provider fixture. Never construct the receipt from begin().
+  SecondaryReceipt actual{SecondaryStatus::Confirmed,17,0,111,Feed::Secondary,
+                          Request::WazeNormal,SecondaryView::TopAlignedGuidance,
+                          {288,150,286,150,0,0},true,CHS_DISPLAY_HUD};
   std::vector<f15_incident> log;
   int saved=1;
   CarPlay* recursive=nullptr;
@@ -175,12 +181,22 @@ int bitmap(chs_t* c,uint8_t display,uint8_t area,const struct chs_bitmap* b) {
 
 bool begin(void* ctx,const SecondaryPlan& request) {
   EXPECT(ctx==&s && request.session==17 && request.stream==111 && request.dark);
+  EXPECT(request.destination==CHS_DISPLAY_HUD);
   EXPECT(!strcmp(request.url,"maps:/car/instrumentcluster?showETA=yes&maneuverLayout=topAligned&showSpeedLimit=no"));
   const auto& p=request.layout;
   EXPECT(p.phone_w==288 && p.phone_h==150 && p.output_w==286 && p.output_h==150 && !p.x && !p.y);
   ++s.begins;
+  s.requested=request.mode;
   fault(Start);
   return !s.no_screen;
+}
+SecondaryReceipt readback(void* ctx,uint64_t now) {
+  EXPECT(ctx==&s && s.begins==1 && !s.ends);
+  ++s.readbacks;
+  fault(Readback);
+  auto r=s.actual;
+  if (s.current_time) r.observed_ms=now;
+  return r;
 }
 void end(void* ctx,uint64_t session) { EXPECT(ctx==&s && session==17); ++s.ends; fault(Stop); }
 void key(void* ctx,uint64_t session) { EXPECT(ctx==&s && session==17); ++s.keys; fault(Key); }
@@ -204,7 +220,7 @@ const AnnexBDecoder codec{open_decoder,close_decoder,decode,readable};
 using SessionPtr=std::unique_ptr<CarPlay>;
 SessionPtr open(bool compressed=false,bool keys=true,f15_rescue rescue={}) {
   s=Script{};
-  return SessionPtr(new CarPlay(17,Request::WazeNormal,true,hud,{&s,begin,end,keys?key:nullptr},
+  return SessionPtr(new CarPlay(17,Request::WazeNormal,true,hud,{&s,begin,end,keys?key:nullptr,readback},
                                 compressed?&codec:nullptr,rescue));
 }
 Delivery push(CarPlay& player,const Image& img,uint64_t time) {
@@ -216,11 +232,12 @@ void negotiation() {
   s=Script{};
   for(unsigned k=0;k<4;k++) {
     auto mode=k==0?Request::Other:k==1?Request::Disabled:Request::WazeNormal;
-    SessionPtr p(new CarPlay(k==2?0:17,mode,k!=3,hud,{&s,begin,end,key}));
+    SessionPtr p(new CarPlay(k==2?0:17,mode,k!=3,hud,{&s,begin,end,key,readback}));
     EXPECT(p->step(1,true)==Delivery::Rejected && !s.opens);
   }
   {
-    SessionPtr p(new CarPlay(17,Request::WazeFull,true,hud,{&s,begin,end,key}));
+    s.actual.mode=Request::WazeFull;
+    SessionPtr p(new CarPlay(17,Request::WazeFull,true,hud,{&s,begin,end,key,readback}));
     s.cap_answer=CHS_E_PENDING;
     EXPECT(p->step(100,true)==Delivery::Negotiating && !s.probes);
     s.cap_answer=CHS_OK;
@@ -228,6 +245,7 @@ void negotiation() {
     EXPECT(p->step(200,true)==Delivery::Negotiating && !s.begins);
     s.probe_answer=CHS_OK;
     EXPECT(p->step(300,true)==Delivery::Ready && s.begins==1 && !s.claims);
+    EXPECT(s.requested==Request::WazeFull && s.readbacks==1);
     EXPECT(p->step(301,true)==Delivery::Waiting && s.begins==1 && !s.claims);
     EXPECT(p->step(302,false)==Delivery::Ended);
     EXPECT(p->step(303,true)==Delivery::Ignored && s.closes==1 && s.ends==1);
@@ -485,6 +503,109 @@ void incident(const CarPlay& p,unsigned stage,unsigned reason,uint64_t time,bool
   }
 }
 
+void receipts() {
+  const uint8_t bytes[]={0,0,1,0x65};
+  const AccessUnit au{17,111,12,bytes,sizeof bytes};
+  {
+    // Older bindings without a receipt callback cannot open a route.
+    s=Script{};
+    SessionPtr p(new CarPlay(17,Request::WazeNormal,true,hud,{&s,begin,end,key},nullptr,recorder));
+    EXPECT(p->step(1,true)==Delivery::Rejected);
+    incident(*p,F15_STAGE_SOURCE,F15_REASON_UNVERIFIED,1);
+    EXPECT(!s.opens && !s.begins && !s.ends);
+  }
+  for(unsigned i=0;i<20;i++) {
+    auto p=open(true,true,recorder);
+    auto& r=s.actual;
+    switch(i) {
+      case 0: r={}; break;
+      case 1: r.session=16; break;
+      case 2: r.stream=110; break;
+      case 3: r.feed=Feed::Centre; break;
+      case 4: r.mode=Request::WazeFull; break;
+      case 5: r.view=SecondaryView::MapOnly; break;
+      case 6: r.view=SecondaryView::InstructionCard; break;
+      case 7: r.dark=false; break;
+      case 8: r.layout={248,116,248,116,0,0}; break;
+      case 9: r.layout.phone_w=284; break;
+      case 10: r.layout.phone_h=148; break;
+      case 11: r.layout.output_w=284; break;
+      case 12: r.layout.output_h=116; break;
+      case 13: r.layout.x=-158; break;
+      case 14: r.layout.y=-1; break;
+      case 15: r.layout.x=1; break;
+      case 16: s.current_time=false; r.observed_ms=11; break;
+      case 17: s.current_time=false; r.observed_ms=13; break;
+      case 18: r.destination=CHS_DISPLAY_CLUSTER; break;
+      case 19: r.layout.phone_w=286; break;
+    }
+    EXPECT(p->unit(12,true,au)==Delivery::Rejected && s.requested==Request::WazeNormal);
+    incident(*p,F15_STAGE_SOURCE,F15_REASON_UNVERIFIED,12);
+    EXPECT(p->unit(13,true,au)==Delivery::Ignored);
+    p.reset();
+    EXPECT(s.begins==1 && s.readbacks==1 && s.ends==1 && s.decoder_close==1 && s.closes==1);
+    EXPECT(!s.decodes && !s.claims && !s.sends && !s.releases && !s.keys && s.log.size()==1);
+  }
+  {
+    // Negotiation can take several ticks. The establishing call never
+    // consumes the supplied frame and a pre-confirmation sample stays old.
+    auto p=open(true,true,recorder);
+    s.actual.status=SecondaryStatus::Pending;
+    EXPECT(p->step(4,true)==Delivery::Negotiating);
+    EXPECT(p->unit(12,true,au)==Delivery::Negotiating && !s.decodes && !s.sends);
+    s.actual.status=SecondaryStatus::Confirmed;
+    s.current_time=false;
+    s.actual.observed_ms=14;
+    EXPECT(p->unit(15,true,au)==Delivery::Ready && !s.decodes);
+    EXPECT(p->unit(16,true,au)==Delivery::Waiting && !s.decodes);
+    EXPECT(p->unit(17,true,{17,111,17,bytes,sizeof bytes})==Delivery::Sent);
+    EXPECT(s.decodes==1 && s.begins==1 && s.readbacks==5 && s.log.empty());
+    s.actual.observed_ms=13;
+    EXPECT(p->step(18,true)==Delivery::Rejected);
+    incident(*p,F15_STAGE_SOURCE,F15_REASON_UNVERIFIED,18);
+    EXPECT(!s.releases && s.sends==1 && s.ends==1);
+  }
+  {
+    auto p=open(false,true,recorder);
+    s.actual.status=SecondaryStatus::Pending;
+    EXPECT(push(*p,first,30)==Delivery::Negotiating);
+    EXPECT(p->step(3029,true)==Delivery::Negotiating && !s.keys);
+    EXPECT(p->step(3030,true)==Delivery::Rejected);
+    incident(*p,F15_STAGE_SETUP,F15_REASON_TIMEOUT,3030);
+    EXPECT(s.begins==1 && s.ends==1 && s.readbacks==2 && !s.sends);
+  }
+  {
+    auto p=open(false,true,recorder);
+    s.actual.status=SecondaryStatus::Pending;
+    EXPECT(p->step(30,true)==Delivery::Negotiating);
+    EXPECT(p->step(31,false)==Delivery::Ended && s.ends==1 && s.log.empty());
+  }
+  {
+    auto p=open(false,true,recorder);
+    s.current_time=false;
+    s.actual.observed_ms=100;
+    EXPECT(p->step(100,true)==Delivery::Ready);
+    EXPECT(push(*p,first,1299)==Delivery::Sent);
+    EXPECT(push(*p,next,1300)==Delivery::Rejected);
+    incident(*p,F15_STAGE_SOURCE,F15_REASON_UNVERIFIED,1300);
+    EXPECT(s.sends==1 && !s.releases && s.ends==1);
+  }
+  for(unsigned i=0;i<3;i++) {
+    auto p=open(false,true,recorder);
+    EXPECT(p->step(10,true)==Delivery::Ready);
+    s.answer=CHS_E_BUSY;
+    EXPECT(push(*p,first,30)==Delivery::Busy);
+    s.answer=CHS_OK;
+    s.event(CHS_EV_BITMAP_FREE);
+    if (!i) s.actual.status=SecondaryStatus::Pending;
+    if (i==1) s.actual.status=SecondaryStatus::Missing;
+    if (i==2) s.actual.layout.phone_w=248;
+    EXPECT(p->step(31,true)==Delivery::Rejected);
+    incident(*p,F15_STAGE_SOURCE,F15_REASON_UNVERIFIED,31);
+    EXPECT(s.sends==1 && s.claims==1 && !s.releases && s.ends==1 && s.closes==1);
+  }
+}
+
 void explicit_failures() {
   EXPECT(!f15_rescue_save(recorder,nullptr));
   {
@@ -583,6 +704,14 @@ void explicit_failures() {
 void exceptions() {
   const uint8_t payload[]={0,0,1,0x65};
   const AccessUnit unit{17,111,12,payload,sizeof payload};
+  {
+    auto p=open(true,true,recorder);
+    s.faults=Readback;
+    EXPECT(p->step(9,true)==Delivery::Rejected);
+    incident(*p,F15_STAGE_SOURCE,F15_REASON_EXCEPTION,9);
+    EXPECT(p->step(10,true)==Delivery::Ignored && s.readbacks==1 && s.log.size()==1);
+    EXPECT(s.begins==1 && s.ends==1 && s.closes==1 && s.decoder_close==1 && !s.claims);
+  }
   for(auto f:{OpenHud,Poll,Caps,Probe,OpenDecoder,Start}) {
     auto p=open(true,true,recorder);
     s.faults=f;
@@ -665,6 +794,7 @@ int main() {
   deadline();
   priority();
   compressed();
+  receipts();
   explicit_failures();
 #if defined(__EXCEPTIONS) || defined(__cpp_exceptions)
   exceptions();

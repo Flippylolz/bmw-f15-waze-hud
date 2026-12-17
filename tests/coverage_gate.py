@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 C_EXTENSIONS = {".c", ".h", ".cc", ".cpp", ".hpp", ".cxx", ".m", ".mm"}
 BINS = ("lab", "most", "profiles", "card", "fixturegen", "card_faults", "fixture_faults",
         "carplay", "controls", "faults", "idrive", "suite", "host", "host98", "host_rescue",
-        "deck_view", "recovery", "recovery_io", "replay", "replay_faults")
+        "deck_view", "recovery", "recovery_io", "replay", "replay_faults", "menu_replay")
 
 
 def require(ok, message):
@@ -158,7 +158,7 @@ def measured_python():
         runpy.run_path(str(Path(source).resolve()))
     execute("audit.py")
     execute("build_id.py")
-    for suite in ("upstream.py", "refresh_pr.py", "scan_cases.py"):
+    for suite in ("upstream.py", "refresh_pr.py", "scan_cases.py", "route_check.py", "backup_check.py"):
         runpy.run_path(str((Path("tests") / suite).resolve()), run_name="__main__")
     execute("preview.py", error="Run make preview")
     execute("preview.py", "other", "--check", error="Expected a local build")

@@ -1,5 +1,11 @@
 # Change log
 
+## Private offline checks and screen confirmation · 2026-12-17
+
+- Added [backup comparison](docs/BACKUP_CHECK.md), [labelled turn replay](docs/ROUTE_CHECK.md) and [native menu replay](docs/MENU_REPLAY.md). Tests use synthetic inputs only.
+- Changed the [secondary display provider](docs/CARPLAY.md#confirming-the-active-screen) to require independent screen readback. An older binding without this callback fails closed. The adapter checks the session and geometry again before a queued retry.
+- Kept installation and vehicle transport outside this release. These checks do not establish that a head unit can be restored or that a turn reached the windshield.
+
 ## Public cockpit preview · 2026-12-17
 
 - Added [Driver view](https://flippylolz.github.io/bmw-f15-waze-hud/) with an illustrated F15 cluster, windshield and center display. **Compare** keeps the same turn card or private PNG in view.

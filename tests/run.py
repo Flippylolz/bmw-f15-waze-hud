@@ -46,7 +46,7 @@ def run():
         raise RuntimeError("The included synthetic input frames have changed.")
     suites = ("controls", "faults", "idrive", "suite", "host", "host98", "host_rescue",
               "deck_view", "carplay", "recovery", "recovery_io")
-    binaries = ("lab", "most", "profiles", "card", "replay") + suites
+    binaries = ("lab", "most", "profiles", "card", "replay", "menu_replay") + suites
     for exe in binaries:
         check_imports(build / exe)
     if sys.argv[2:] == ["--video"]:
@@ -110,6 +110,10 @@ def run():
         if "LLVM_PROFILE_FILE" in env:
             env["LLVM_PROFILE_FILE"] = str(profiles / "replay-%m-%p.profraw")
         subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tests" / "replay_checks.py"), str(build)],
+                       check=True, env=env, cwd=wd)
+        if "LLVM_PROFILE_FILE" in env:
+            env["LLVM_PROFILE_FILE"] = str(profiles / "menu_replay-%m-%p.profraw")
+        subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tests" / "menu_replay.py"), str(build)],
                        check=True, env=env, cwd=wd)
 
 
