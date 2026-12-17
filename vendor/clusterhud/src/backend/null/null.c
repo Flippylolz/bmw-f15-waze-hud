@@ -11,7 +11,7 @@
  *                         that counts differently from the profile would
  * The kinds an area offers are the profile's: a MOST-like family takes drawings (GUIDANCE and SIDE), a SOME/IP-like one
  * takes guidance data (GUIDANCE) and refuses drawings.
- * Files in $CHS_SHM_DIR (default /dev/shmem), read at every tick so a test can
+ * Files in $CHS_SHM_DIR (state-lab or state-upstream), read at every tick so a test can
  * change them while the service runs:
  *   clusterhud-null-factory   cluster | hud | both | absent  -> CHS_CHG_FACTORY
  *   clusterhud-null-off       same content, "available" off -> CHS_CHG_CAPS
@@ -30,6 +30,7 @@
 #ifdef CHS_HOST
 
 #include "f15_private_file.h"
+#include "util.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -143,7 +144,9 @@ static int null_open(const struct chs_env *env, void **ctx) {
   memset(n, 0, sizeof *n);
   if (env) n->env = *env;
   s = getenv("CHS_SHM_DIR");
-  snprintf(n->dir, sizeof n->dir, "%s", (s && *s) ? s : "/dev/shmem");
+  if (s && !strcmp(s, "state-lab")) chs_scopy(n->dir, "state-lab", sizeof n->dir);
+  else if (s && !strcmp(s, "state-upstream")) chs_scopy(n->dir, "state-upstream", sizeof n->dir);
+  else return -1;
   family = getenv("CHS_NULL_FAMILY");
   if (!family || !*family) family = NULL_DEFAULT_FAMILY;
   n->night = -1;

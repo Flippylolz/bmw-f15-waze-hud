@@ -82,7 +82,7 @@ The simulator, fixture generator and test backend request owner-only file access
 | [Upstream release checks](UPSTREAMS.md) | Three clean synthetic updates, 11 rejection cases and 39 PR scenarios | Checks source selection, unchanged local files, patch and notice preservation, revision matching and merge refusal when required checks fail. |
 | Standalone page | 10 embedded images verified | Both README images match the first pair. Every step has the test suite’s measured size and surface. |
 
-The lab uses st1ng’s fake MOST link. The fallback link constructor aborts. The Makefile has no vehicle or network driver. The runner screens the four executables for selected networking and process-creation imports with `nm`. The import screen only covers the symbols on its list. The QNX guard is a host compiler test and makes no statement about a real SDK.
+The lab uses st1ng’s fake MOST link. The simulated backends accept only `state-lab` and `state-upstream` under the temporary working directory. Unknown and missing directory names fail before any state file is opened. The fallback link constructor aborts. The Makefile has no vehicle or network driver. The runner screens the four executables for selected networking and process-creation imports with `nm`. The import screen only covers the symbols on its list. The QNX guard is a host compiler test and makes no statement about a real SDK.
 
 ## Reproducing fixtures
 
