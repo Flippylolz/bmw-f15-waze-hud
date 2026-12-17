@@ -573,6 +573,42 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
   #options{padding:18px}
   #options select{padding-inline:6px}
 }
+/* Private frame review. Keep file operations separate from vehicle settings. */
+#photo{width:min(528px,93vw);max-height:92dvh;overflow-y:auto}
+#photo .file-actions,#review-tools,#label-actions,.clip-track,.clip-info,.blind-label{
+  display:flex;align-items:center;gap:12px}
+#photo .file-actions{margin-top:13px;flex-wrap:wrap}
+#photo .file-actions>*{margin:0;flex:1}
+#photo .file-group{border-top:1px solid #47494c;margin-top:18px;padding-top:16px}
+#photo .file-group h3{margin-bottom:5px}
+#photo .file-group p,#photo-info{font-size:14px}
+#photo .actions{margin-top:18px}
+#photo #credit{margin-top:15px}
+.blind-label{margin-top:11px;font-size:15px;cursor:pointer}
+#clip-error{color:#ffb697;padding-top:12px}
+#clip-bar{margin-top:18px;border-block:1px solid #515359;padding:12px 0}
+.clip-track>input{flex:1;min-width:0;accent-color:var(--accent)}
+.clip-track button{font-size:15px;padding-inline:12px}
+.clip-track button:last-child .icon{transform:rotate(180deg)}
+.clip-info{justify-content:space-between;margin-top:10px;font-size:14px}
+#clip-count{white-space:nowrap}
+#clip-status{text-align:right}
+#review-tools{justify-content:space-between;flex-wrap:wrap;border-top:1px solid #373a40;
+  margin-top:12px;padding-top:12px}
+#label-actions{flex-wrap:wrap}
+#label-actions button[aria-pressed=true]{background:var(--selected);color:white;border-color:var(--accent)}
+#review-tools a{color:var(--gold)}
+@media(max-width:690px){
+  #clip-bar{order:4;padding:10px 0;margin-top:14px}
+  .clip-track,.clip-info,#review-tools,#label-actions{gap:7px}
+  .clip-track button,#review-tools button,#review-tools a{padding:7px;font-size:13px}
+  .clip-track .icon{width:14px;height:14px}
+  #clip-status,#clip-count,#label-count{font-size:13px}
+  #photo{padding:17px}
+  #photo .file-actions{gap:8px}
+  #photo .file-actions>*{padding:7px;font-size:13px}
+  #photo h2{font-size:24px}
+}
 </style>
 </head>
 <body>
@@ -765,7 +801,7 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
       <svg class="icon" aria-hidden="true"><use id="view-icon" href="#compare"/></svg><span id="view-label">Compare</span>
     </button>
     <div class="frame-tools">
-      <button id="open-png"><svg class="icon" aria-hidden="true"><use id="frame-icon" href="#image"/></svg><span id="frame-action">Open PNG</span></button>
+      <button id="open-png"><svg class="icon" aria-hidden="true"><use id="frame-icon" href="#image"/></svg><span id="frame-action">Open file</span></button>
       <button id="takeover" class="switch" role="switch" aria-checked="false">Factory navigation<span aria-hidden="true"></span></button>
     </div>
   </div>
@@ -968,11 +1004,29 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
         <span class="size" id="period"><svg class="icon" aria-hidden="true"><use id="light" href="#day"/></svg><span id="time"></span></span>
       </div>
       <img id="source" width="288" height="150" alt="">
-      <canvas id="local-source" width="288" height="150" role="img" aria-label="Private local PNG" hidden></canvas>
+      <canvas id="local-source" width="288" height="150" role="img" aria-label="Local CarPlay frame" hidden></canvas>
       <figcaption aria-live="polite"><h2 id="direction"></h2><p id="street"></p></figcaption>
     </figure>
   </div>
-  <div class="route" role="group" aria-label="Route steps">
+  <div id="clip-bar" hidden>
+    <div class="clip-track">
+      <button id="prev-frame"><svg class="icon" aria-hidden="true"><use href="#back"/></svg>Previous</button>
+      <input id="frame-slider" type="range" min="1" step="1" aria-label="Frame" aria-describedby="clip-count">
+      <button id="next-frame">Next<svg class="icon" aria-hidden="true"><use href="#back"/></svg></button>
+    </div>
+    <div class="clip-info"><strong id="clip-count"></strong><p id="clip-status" role="status"></p></div>
+    <div id="review-tools" hidden>
+      <div id="label-actions" role="group" aria-label="Expected HUD">
+        <button id="expect-turn" aria-pressed="false">Expect turn</button>
+        <button id="expect-clear" aria-pressed="false">Expect clear</button>
+      </div>
+      <p id="label-count"></p>
+      <button id="reveal-clip" class="primary" disabled>See results</button>
+      <button id="next-difference" hidden>Next difference</button>
+      <a id="save-labels" download="F15-labels.txt" hidden><svg class="icon" aria-hidden="true"><use href="#down"/></svg>Save labels</a>
+    </div>
+  </div>
+  <div id="demo-route" class="route" role="group" aria-label="Route steps">
     <button id="frame0" aria-label="Step 1, right in 450 metres"><span>01</span><svg class="icon" aria-hidden="true"><use href="#right"/></svg>450 m</button>
     <button id="frame1" aria-label="Step 2, right in 250 metres"><span>02</span><svg class="icon" aria-hidden="true"><use href="#right"/></svg>250 m</button>
     <button id="frame2" aria-label="Step 3, right in 50 metres"><span>03</span><svg class="icon" aria-hidden="true"><use href="#right"/></svg>50 m</button>
@@ -1139,16 +1193,31 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
   <div class="actions"><button id="options-cancel">Cancel</button><button id="options-save" class="primary">Save</button></div>
 </dialog>
 <dialog id="photo" aria-labelledby="photo-title" aria-describedby="photo-info">
-  <div class="eyebrow">Local only · Single frame</div>
-  <h2 id="photo-title">Try a CarPlay image</h2>
-  <p id="photo-info">Choose a 288 × 150 PNG up to 1 MiB from a decoded secondary display. It stays in this tab. Changing screens or selecting a route step discards it.</p>
+  <div class="eyebrow">Local only · 288 × 150</div>
+  <h2 id="photo-title">Inspect a CarPlay frame</h2>
+  <p id="photo-info">Files stay in this tab. Leaving Waze or switching to factory navigation drops the file.</p>
   <input type="file" id="picker" accept="image/png" aria-label="CarPlay PNG" hidden>
-  <a id="sample" download="F15-sample-288x150.png"><svg class="icon" aria-hidden="true"><use href="#down"/></svg>Download sample PNG</a>
-  <small id="credit">Turn mask by nbtevo-carplay-advanced · PolyForm Noncommercial 1.0.0</small>
-  <p id="image-error" role="alert" hidden>Couldn’t open this image. Choose a single 288 × 150 PNG up to 1 MiB.</p>
-  <div class="actions">
-    <button id="close-png" autofocus>Cancel</button><button id="choose" class="primary">Choose PNG</button>
+  <input type="file" id="clip-picker" accept=".i420,.yuv" aria-label="Decoded I420 clip" hidden>
+  <div class="file-group">
+    <h3>Single image</h3><p>One PNG up to 1 MiB.</p>
+    <div class="file-actions">
+      <button id="choose">Choose PNG</button>
+      <a id="sample" download="F15-sample-288x150.png"><svg class="icon" aria-hidden="true"><use href="#down"/></svg>Sample PNG</a>
+    </div>
   </div>
+  <p id="image-error" role="alert" hidden>Couldn’t open this image. Choose a single 288 × 150 PNG up to 1 MiB.</p>
+  <div class="file-group">
+    <h3>Frame sequence</h3>
+    <p>1–600 decoded I420 frames, 64,800 bytes each. The demo uses five synthetic frames in grayscale.</p>
+    <label class="blind-label" for="blind"><input id="blind" type="checkbox">Label frames before revealing the HUD</label>
+    <div class="file-actions">
+      <button id="choose-clip">Choose I420</button>
+      <button id="demo-clip" class="primary">Try demo clip</button>
+    </div>
+  </div>
+  <p id="clip-error" role="alert" hidden>Choose one raw 288 × 150 I420 clip with 1–600 complete frames.</p>
+  <div class="actions"><button id="close-png" autofocus>Cancel</button></div>
+  <small id="credit">Turn mask by nbtevo-carplay-advanced · PolyForm Noncommercial 1.0.0</small>
 </dialog>
 <dialog id="ask" aria-labelledby="question" aria-describedby="warning">
   <div class="eyebrow">Offline confirmation</div>
@@ -1182,7 +1251,7 @@ const sources = ['startup','event','window','promise'];
 const kinds = ['wasm-unavailable','wasm-load','wasm-trap','type','range','syntax','unexpected'];
 const commands = ['start','refresh','propose','apply','cancel','read','archive','clear','keep',
                   'reset','import','step','factory'];
-const tags = commands.concat('screen','image','mask','editor','review','view','arrange','favorite','options');
+const tags = commands.concat('screen','image','mask','editor','review','view','arrange','favorite','options','clip','label');
 const recent = ['start'];
 let screenName = 'startup', stopped = false, report = '', disposeCockpit;
 function record(tag) {
@@ -1262,6 +1331,14 @@ function deleteReport() {
   reportMessage('Local report deleted.');
   byId(stopped ? 'restart-app' : 'nav-waze').focus();
 }
+function clearClipUi() {
+  byId('save-labels').removeAttribute('href');
+    byId('next-difference').hidden = true;
+  byId('save-labels').hidden = byId('clip-bar').hidden = true;
+  for (const id of ['expect-turn','expect-clear']) byId(id).setAttribute('aria-pressed','false');
+  byId('clip-status').textContent = byId('clip-count').textContent = byId('label-count').textContent = '';
+  byId('frame-slider').value = byId('frame-slider').max = '1';
+}
 function recover(error,source,line=0) {
   if (stopped) return;
   stopped = true;
@@ -1280,10 +1357,12 @@ function recover(error,source,line=0) {
     if (dialog.open) dialog.close();
   });
   // Keep the remaining cleanup independent if one browser API fails.
-  for (const id of ['input','picker']) attempt(() => { byId(id).value = ''; });
+  for (const id of ['input','picker','clip-picker']) attempt(() => { byId(id).value = ''; });
   for (const id of ['entries','archive','before','count','tile-count','tile-quality']) attempt(() => { byId(id).replaceChildren(); });
   for (const id of ['local-source','local-hud']) attempt(() => { byId(id).width = 0; });
   attempt(() => { byId('download').removeAttribute('href'); });
+  attempt(clearClipUi);
+  for (const id of ['direction','street','reason','handback']) attempt(() => { byId(id).textContent = ''; });
   byId('unavailable').hidden = false;
   byId('recovery').className = 'stopped';
   if (kind==='wasm-unavailable' || kind==='wasm-load') {
@@ -1405,6 +1484,10 @@ function cockpit() {
   let page = 0, state, activePrompt;
   const photo = byId('photo');
   const picker = byId('picker');
+  const clipPicker = byId('clip-picker');
+  const slider = byId('frame-slider');
+  const clipBytes = 64800;
+  let clip = null;
   const source = byId('local-source');
   const target = byId('local-hud');
   let loading = null, local = false, presented = false;
@@ -1561,7 +1644,7 @@ function cockpit() {
   }
 
   disposeCockpit = () => {
-    loading = activePrompt = state = null;
+    loading = activePrompt = state = clip = null;
     repair.checked = false;
     new Uint8Array(core.memory.buffer).fill(0);
     window.clearInterval(clockTimer);
@@ -1589,9 +1672,9 @@ function cockpit() {
   function drawRoute() {
     const [map,hud,direction,street,time] = frames[state.frame];
     const ended = local ? !presented : state.frame===4;
-    byId('frame-action').textContent = local ? 'Discard PNG' : 'Open PNG';
+    byId('frame-action').textContent = local ? (clip ? 'Discard clip' : 'Discard PNG') : 'Open file';
     byId('frame-icon').setAttribute('href',local ? '#remove' : '#image');
-    byId('feed').textContent = local ? 'Local PNG' : 'CarPlay input';
+    byId('feed').textContent = local ? (clip ? 'I420 clip' : 'Local PNG') : 'CarPlay input';
     byId('period').hidden = local;
     source.hidden = !local;
     target.hidden = !local || state.factory || ended;
@@ -1608,6 +1691,9 @@ function cockpit() {
     byId('direction').textContent = local ? (presented ? 'Turn card detected' : 'No usable turn card') : direction;
     byId('street').textContent = local ? 'Single frame · Private preview' : street;
     byId('time').textContent = time;
+    byId('clip-bar').hidden = !clip;
+    byId('demo-route').hidden = Boolean(clip);
+    if (clip) drawClip();
     byId('route-grid').setAttribute('data-time',local ? 'Day' : time);
     byId('drive-gear').textContent = ['P','D','P','–','P'][state.scenario];
     byId('route-grid').setAttribute('data-moving',String(state.scenario===1));
@@ -1621,6 +1707,8 @@ function cockpit() {
   }
   function discardFrame() {
     loading = null;
+    clip = null;
+    clearClipUi();
     local = presented = false;
     // Reset each canvas backing store. Neither canvas is turned into a URL.
     source.width = 288;
@@ -1628,10 +1716,181 @@ function cockpit() {
   }
   function closePhoto() {
     loading = null;
-    picker.value = '';
-    byId('choose').disabled = false;
-    byId('image-error').hidden = true;
+    picker.value = clipPicker.value = '';
+    byId('blind').checked = false;
+    fileBusy(false);
+    byId('clip-error').hidden = byId('image-error').hidden = true;
     photo.close();
+  }
+  function fileBusy(busy) {
+    byId('choose').disabled = byId('choose-clip').disabled = byId('demo-clip').disabled = busy;
+  }
+  function canLabel() {
+    return clip && clip.blind && (clip.status===1 || clip.status===2);
+  }
+  function completeReview() {
+    return !clip.expected.includes(null) && !clip.actual.includes(null);
+  }
+  function drawClip() {
+    const {index,total,status,blind,expected,actual,review} = clip;
+    const ready = status===1 || status===2;
+    const tagged = expected.filter(label => label!==null).length;
+    slider.max = String(total);
+    slider.value = String(index+1);
+    byId('prev-frame').disabled = index===0;
+    byId('next-frame').disabled = index===total-1;
+    byId('clip-count').textContent = 'Frame '+(index+1)+' / '+total;
+    byId('street').textContent = clip.file ? 'Local file · Private' : 'Demo · Grayscale';
+    byId('review-tools').hidden = !review;
+    byId('label-actions').hidden = byId('reveal-clip').hidden = !blind;
+    byId('expect-turn').disabled = byId('expect-clear').disabled = !ready;
+    byId('expect-turn').setAttribute('aria-pressed',String(expected[index]===1));
+    byId('expect-clear').setAttribute('aria-pressed',String(expected[index]===0));
+    const save = byId('save-labels');
+    save.hidden = !review || blind || !ready || !completeReview();
+    byId('next-difference').hidden = true;
+    if (save.hidden) save.removeAttribute('href');
+    else save.href = 'data:text/plain;charset=us-ascii,'+encodeURIComponent(expected.join('\n')+'\n');
+    byId('reveal-clip').disabled = !canLabel() || !completeReview();
+    if (blind) {
+      byId('handback').textContent = 'HUD hidden';
+      byId('reason').textContent = 'Review the source first';
+      byId('direction').textContent = 'Source frame';
+      byId('label-count').textContent = tagged+' of '+total+' labeled';
+    } else if (review) {
+      const missing = actual.indexOf(null);
+      const differences = expected.filter((value,i) => value!==actual[i]).length;
+      byId('next-difference').hidden = save.hidden || !differences;
+      byId('label-count').textContent = missing>=0 ? 'Recheck frame '+(missing+1) :
+        differences+' of '+total+' differ';
+    }
+    let message = 'Inspect the source and HUD';
+    if (!ready) {
+      message = status===-1 ? 'Reading frame…' :
+        (status===3 ? 'Card too large for the HUD' : 'Frame unreadable');
+      byId('direction').textContent = message;
+      byId('reason').textContent = 'No frame to compare';
+    } else if (blind) {
+      message = 'Should this frame show a turn?';
+    } else if (review) {
+      message = expected[index]===actual[index] ? 'Matches your label' :
+        (expected[index] ? 'Turn missing' : 'Unexpected turn');
+    }
+    byId('clip-status').textContent = message;
+  }
+  async function demoFrame(index) {
+    // Same neutral-chroma conversion as the command-line replay example.
+    const png = Uint8Array.from(atob(frames[index][0].split(',')[1]),c=>c.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([png],{type:'image/png'}));
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 288;
+      canvas.height = 150;
+      const context = canvas.getContext('2d');
+      context.drawImage(bitmap,0,0);
+      const image = context.getImageData(0,0,288,150).data;
+      const raw = new Uint8Array(clipBytes).fill(128);
+      for (let i=0;i<288*150;i++) raw[i]=image[i*4+1];
+      return raw;
+    } finally { bitmap.close(); }
+  }
+  function bufferAt(ptr,length) {
+    if (!ptr) throw new RangeError();
+    return new Uint8ClampedArray(core.memory.buffer,ptr,length);
+  }
+  function paint(canvas,ptr,width) {
+    const pixels = bufferAt(ptr,width*150*4).slice();
+    canvas.getContext('2d').putImageData(new ImageData(pixels,width,150),0,0);
+  }
+  function processClip(raw) {
+    if (raw.length!==clipBytes) return 0;
+    try {
+      bufferAt(core.clipInput(),clipBytes).set(raw);
+      const status = core.processClipFrame(clipBytes);
+      if (status===1 || status===2) {
+        paint(source,core.clipSource(),288);
+        clip.actual[clip.index] = Number(status===1);
+        if (status===1 && !clip.blind) {
+          paint(target,core.clipHud(),286);
+          presented = true;
+        }
+      }
+      return status;
+    } finally { core.dropFrame(); }
+  }
+  async function seek(index) {
+    if (!clip || !Number.isInteger(index) || index<0 || index>=clip.total) return;
+    record('clip');
+    const token = loading = {};
+    const file = clip.file;
+    presented = false;
+    source.width = 288;
+    target.width = 286;
+    clip.index = index;
+    clip.status = -1;
+    drawRoute();
+    const start = index*clipBytes;
+    let raw;
+    if (file) {
+      try { raw = new Uint8Array(await file.slice(start,start+clipBytes).arrayBuffer()); }
+      catch { raw = new Uint8Array(0); }
+    } else raw = await demoFrame(index);
+    try {
+      // Another seek, screen change, takeover or recovery wins every race.
+      if (token!==loading) return;
+      clip.status = processClip(raw);
+      if (clip.status!==1 && clip.status!==2) {
+        clip.actual[index] = null;
+        if (clip.blind) clip.expected[index] = null;
+      }
+      drawRoute();
+    } finally { raw.fill(0); }
+  }
+  function stepClip(delta) {
+    if (clip) return seek(clip.index+delta);
+  }
+  function openClip(file,total) {
+    const review = byId('blind').checked;
+    closePhoto();
+    clip = {file,total,review,blind:review,expected:Array(total).fill(null),actual:Array(total).fill(null)};
+    local = true;
+    if (driver) changeView();
+    return seek(0);
+  }
+  function readClip() {
+    const file = clipPicker.files[0];
+    const count = clipPicker.files.length;
+    clipPicker.value = '';
+    if (!photo.open) return;
+    byId('image-error').hidden = true;
+    if (count!==1 || !Number.isSafeInteger(file.size) || file.size<clipBytes ||
+        file.size>600*clipBytes || file.size%clipBytes) {
+      byId('clip-error').hidden = false;
+      return;
+    }
+    return openClip(file,file.size/clipBytes);
+  }
+  function label(value) {
+    if (!canLabel()) return;
+    record('label');
+    clip.expected[clip.index] = value;
+    const next = clip.expected.indexOf(null);
+    if (next>=0) return seek(next);
+    drawClip();
+  }
+  function showDifference(start) {
+    const {expected,actual} = clip;
+    for (let offset=0;offset<clip.total;offset++) {
+      const i = (start+offset)%clip.total;
+      if (expected[i]!==actual[i]) return seek(i);
+    }
+    return seek(0);
+  }
+  function reveal() {
+    if (!canLabel() || !completeReview()) return;
+    clip.blind = false;
+    slider.focus();
+    return showDifference(0);
   }
   function singlePNG(bytes) {
     // Refuse the wrong signature, IHDR, size or animation before any decode.
@@ -1655,11 +1914,10 @@ function cockpit() {
     context.drawImage(bitmap,0,0);
     const rgba = context.getImageData(0,0,288,150).data;
     try {
-      new Uint8ClampedArray(core.memory.buffer,core.frameInput(),rgba.length).set(rgba);
+      bufferAt(core.frameInput(),rgba.length).set(rgba);
       const ptr = core.processFrame(rgba.length);
       if (!ptr) return false;
-      const copy = new Uint8ClampedArray(core.memory.buffer,ptr,286*150*4).slice();
-      target.getContext('2d').putImageData(new ImageData(copy,286,150),0,0);
+      paint(target,ptr,286);
       return true;
     } finally {
       rgba.fill(0);
@@ -1668,18 +1926,19 @@ function cockpit() {
   }
   function rejectFrame() {
     discardFrame();
-    byId('choose').disabled = false;
+    fileBusy(false);
     byId('image-error').hidden = false;
   }
   async function loadFrame() {
+    if (!photo.open) { picker.value = ''; return; }
     record('image');
     const token = {};
     loading = token;
     const file = picker.files[0];
     const count = picker.files.length;
     picker.value = '';
-    byId('choose').disabled = true;
-    byId('image-error').hidden = true;
+    fileBusy(true);
+    byId('clip-error').hidden = byId('image-error').hidden = true;
     if (count!==1 || file.size>1048576) return rejectFrame();
     // A bad file is recoverable. Keep application logic and the WASM call
     // outside the catches for expected browser read/decode errors.
@@ -1851,6 +2110,7 @@ function cockpit() {
       arrange(false);
       return;
     }
+    if (clip && document.activeElement===slider) return;
     if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(key)) return;
     event.preventDefault();
     const move = key==='ArrowLeft' || key==='ArrowUp' ? -1 : 1;
@@ -1863,6 +2123,7 @@ function cockpit() {
       byId(pages[page][0]).focus();
     } else if (page===0) {
       if (state.factory) return;
+      if (clip) return stepClip(move);
       const index = Math.max(0,Math.min(steps.length-1,state.frame+move));
       send(11,index);
       steps[index].focus();
@@ -1922,6 +2183,18 @@ function cockpit() {
     } else photo.showModal();
   });
   byId('choose').onclick = guard(() => picker.click());
+  byId('choose-clip').onclick = guard(() => clipPicker.click());
+  clipPicker.onchange = guard(readClip);
+  byId('demo-clip').onclick = guard(() => openClip(null,frames.length));
+  slider.oninput = guard(() => seek(Number(slider.value)-1));
+  byId('prev-frame').onclick = guard(() => stepClip(-1));
+  byId('next-frame').onclick = guard(() => stepClip(1));
+  byId('expect-turn').onclick = guard(() => label(1));
+  byId('expect-clear').onclick = guard(() => label(0));
+  byId('reveal-clip').onclick = guard(reveal);
+  byId('next-difference').onclick = guard(() => {
+    if (!byId('next-difference').hidden) return showDifference(clip.index+1);
+  });
   picker.onchange = guard(loadFrame);
   byId('close-png').onclick = guard(closePhoto);
   photo.oncancel = guard(event => { event.preventDefault(); closePhoto(); });

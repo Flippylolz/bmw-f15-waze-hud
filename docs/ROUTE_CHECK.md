@@ -4,6 +4,8 @@
 
 ## Run locally
 
+To prepare labels, open the [standalone cockpit](COCKPIT.md#review-a-clip), select **Open file**, tick **Label frames before revealing the HUD** and choose your decoded file. Check each source picture, then use **See results** and **Save labels**. The export contains your expected visibility bits. Preserve the frame rate separately. The browser does not infer a rate from a raw file.
+
 Use a trusted checkout on macOS or Linux with Python 3.9 or later. Run the following in the project root with local files that you are authorised to use. Keep the files outside the checkout and out of shared folders. File names supplied on the command line can appear in shell history.
 
 ```sh

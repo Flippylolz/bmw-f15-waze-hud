@@ -4,6 +4,8 @@
 
 ## Try the bundled route
 
+For an interactive example, use the [offline clip viewer](COCKPIT.md#review-a-clip). It can compare a single frame at any index. Use the command below to check how a continuous stream withdraws an earlier card.
+
 Run this from the repository root. The example uses the green channel as a grey test image and neutral chroma. It repeats each of five synthetic frames ten times, so playback at 10 fps lasts five seconds. The command keeps output in the ignored build directory.
 
 ```sh

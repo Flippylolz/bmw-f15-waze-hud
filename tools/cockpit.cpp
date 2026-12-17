@@ -268,6 +268,18 @@ static f15::demo::LocalFrame local_frame;
 #else
 #define PUBLIC_NAME(name)
 #endif
+extern "C" PUBLIC_NAME("clipInput") uint8_t* cockpit_clip_input() {
+  return local_frame.clipInput();
+}
+extern "C" PUBLIC_NAME("processClipFrame") uint32_t cockpit_process_clip_frame(uint32_t size) {
+  return local_frame.processClip(size);
+}
+extern "C" PUBLIC_NAME("clipSource") const uint8_t* cockpit_clip_source() {
+  return local_frame.clipSource();
+}
+extern "C" PUBLIC_NAME("clipHud") const uint8_t* cockpit_clip_hud() {
+  return local_frame.clipHud();
+}
 extern "C" PUBLIC_NAME("frameInput") uint8_t* cockpit_frame_input() {
   return local_frame.input();
 }

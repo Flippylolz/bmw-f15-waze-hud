@@ -19,6 +19,7 @@ These desktop tools work on files you already have. Keep private files outside t
 | What you have | Offline check | What remains unknown |
 | --- | --- | --- |
 | Two local copies of an export | [Compare backup folders](docs/BACKUP_CHECK.md) using SHA-256 without printing names or contents | What the original export omitted and whether it can restore a unit |
+| An existing decoded secondary-display clip without labels | [Review each frame](docs/COCKPIT.md#review-a-clip) in the offline cockpit. Record expected turn visibility before revealing the computed HUD. | Frame rate, route ownership and the actual windshield image |
 | A decoded Waze sequence and independent visibility labels | [Check the sequence](docs/ROUTE_CHECK.md) for missing, unexpected or retained cards. Add optional reviewed HUD frames to detect altered arrows and lost text. | The checker cannot read street names, infer a turn or verify physical HUD ownership and timing |
 | An existing iDriveDeck EngineCodes text report | [Replay the read-only menu](docs/MENU_REPLAY.md) and check every four-row page, including wraparound | The underlying engine diagnosis and the physical display |
 
@@ -33,6 +34,7 @@ These desktop tools work on files you already have. Keep private files outside t
 | [Split screen and eight favorites](docs/COCKPIT.md#split-screen-and-favorites) | **100% passing · simulator** | Map, turn arrow, next demo junction, compact layout and editable view shortcuts. No physical preset keys are connected. Starting factory navigation discards the previous turn. |
 | [Waze turn extraction and encoding](docs/FEATURES.md) | **100% passing · offline** | Five scenes, incomplete arrows, torn banners and isolated marks. All 55 encoder comparisons match the reference byte for byte. |
 | [Private PNG import](docs/COCKPIT.md) and [raw video replay](docs/REPLAY.md) | **100% passing · offline** | WebAssembly and native pixels match on every fixture. The stream tool handles multiple frames, partial input and final withdrawal. |
+| [Local clip review and label export](docs/COCKPIT.md#review-a-clip) | **100% passing · offline** | Step through 1–600 decoded I420 frames. Blind review, jumps to differences, bounds checks, invalidation of failed reads, late replies and cleanup have automated tests. |
 | [CarPlay session and HUD adapter](docs/CARPLAY.md) | **100% passing · offline** | H.264 encode/decode of 50 synthetic frames. The adapter checks the provider’s observed stream and geometry before delivery and rejects missing, stale or mismatched reports. |
 | [Backup comparison](docs/BACKUP_CHECK.md), [labelled clips](docs/ROUTE_CHECK.md) and [engine menu replay](docs/MENU_REPLAY.md) | **100% passing · offline** | Synthetic copies, true and false turn labels, malformed clips and imported reports across one to eight menu pages. |
 | [Local recovery logs](docs/RECOVERY.md) | **100% passing · offline** | Interrupted actions stop. The browser and desktop tools save one redacted incident locally. Native integrations require a storage callback. |
