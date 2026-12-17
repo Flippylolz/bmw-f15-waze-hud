@@ -1,5 +1,10 @@
 # Change log
 
+## Integration status · 2026-12-17
+
+- Added feature-by-feature status labels and [vehicle acceptance criteria](docs/VEHICLE_FEATURES.md) for Waze, the three flap modes, the full supported bootmod3 suite and engine-code reading and clearing.
+- Separated tested local behaviours from upstream capabilities and planned work. No vehicle changes are included.
+
 ## Initial offline prototype · 2026-12-17
 
 - Added the explicit `bmw-f15-6wa` windshield profile and a patch against clusterhud-service v0.5.17. Generic 6WA behaviour stays separate.

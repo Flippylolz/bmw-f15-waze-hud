@@ -4,6 +4,24 @@
 
 The simulator keeps the arrow, distance and street name as pixels, removes the surrounding map, and clears both image surfaces when the banner goes away. It runs on a computer. There is no vehicle connection, live phone integration or iDrive installer.
 
+## What works today
+
+**No end-to-end vehicle feature has passed a test on the target X5 yet.** “100% passing” measures the listed offline tests only. It is not a reliability guarantee.
+
+| Function | Status | Evidence or remaining work |
+| --- | --- | --- |
+| Turn-card extraction, crop and PNG converter | **100% passing · offline** | All five saved outputs and 11 converter PNGs checked pixel by pixel or by hash. |
+| Fixed-width encoding | **100% passing · offline** | All 55 images match the HUD Plus reference byte for byte. |
+| Simulated HUD switching and clearing | **100% passing · offline** | Four turn cards, a clear and all ten reply and cancellation scenarios passed. |
+| Live Waze via CarPlay on the factory HUD | **Beta · bench only** | The decoded-frame path works in simulation. The phone session and physical windshield remain unverified. |
+| Exhaust flap · Auto / On (open) / Off (closed) | **Planned** | iDriveDeck offers these requests. Physical valve movement and automatic hand-back need verification. |
+| bootmod3 · current map and slots 1–4 | **Planned** | Requires a compatible CustomROM profile and configured slots. |
+| bootmod3 · Active Sound and burble settings | **Planned** | Each control needs its own support and state check. |
+| Read check-engine codes in iDrive | **Planned** | A separate iDriveDeck app reads engine faults. Its results need validation on this setup. |
+| Clear eligible engine codes in iDrive | **Planned** | The intended flow preserves the report, asks for confirmation and rereads the remaining faults. |
+
+[Vehicle feature plan and compatibility evidence](docs/VEHICLE_FEATURES.md) · [Reproduce the offline tests](docs/VERIFICATION.md)
+
 | Synthetic CarPlay input · 288 × 150 | Simulated HUD output · 286 × 150 |
 |:---:|:---:|
 | ![Invented right turn in 450 m above a schematic street map](docs/assets/approach-input.png) | ![Only the arrow, distance and street remain on an unlit background](docs/assets/approach-output.png) |
@@ -33,6 +51,7 @@ build/card bgra png < fixtures/approach.bgra > build/approach.png
 
 | Start here | What it covers |
 | --- | --- |
+| [Vehicle feature plan](docs/VEHICLE_FEATURES.md) | Flap modes, bootmod3 controls, engine diagnostics and what would count as vehicle verification |
 | [Feature guide](docs/FEATURES.md) | Every custom feature, input and output contracts, limits, controls and failure cases |
 | [Verification](docs/VERIFICATION.md) | Build targets, measured results, negative tests and remaining hardware questions |
 | [Sources and notices](SOURCES.md) | Exact revisions, what came from each project, licenses and why the profiles differ |
