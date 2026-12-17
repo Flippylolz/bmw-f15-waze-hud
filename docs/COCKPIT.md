@@ -16,13 +16,32 @@ Select **Menu** or use the [direct menu link](https://flippylolz.github.io/bmw-f
 
 1. Select a tile or use the arrow keys to move the red highlight and **Enter** to open it. Use the red back chevron or **Esc** to return to the same tile. If a dialog is open, close it first.
 2. Select **Arrange tiles**, select a tile, then move it with the on-screen arrows or keyboard. Select **Done** or press **Enter** on the tile. The order lasts until **Reset** or reload. Rearranging tiles never submits a request.
-3. Try another demo turn and open **bootmod3** or **Engine codes**. Select the turn above that screen to return to the same guidance. The shortcut disappears on **Clear** and while **Factory navigation** has priority.
+3. Try another demo turn and open **bootmod3** or **Engine codes**. Select the map or compact turn shortcut to return to the same guidance.
 
 The menu uses the built-in route. Leaving the Waze screen discards a private PNG. An imported engine report appears on the menu only as **Local report** and **Read-only**. The tiles never show its codes, descriptions or count. The map-slot dial reflects a simulated setting, independent of engine speed. If a value is unavailable the dial hides its needle.
 
+## Split screen and favorites
+
+Press **4** to focus the exhaust flap row. Left and Right enter that row at the last or first enabled choice. A favorite checks the age of the previous result. If it has expired, the values disappear and either arrow takes you to **Refresh**. On a wide screen, select **Map** at the top of the right pane, choose **Turn arrow** and save. Use **1** to return to the windshield or **2** to compare the actual source and mask.
+
+[![A white turn arrow beside the four simulated settings and eight numbered favorites](assets/split.png)](https://flippylolz.github.io/bmw-f15-waze-hud/)
+
+**Options** lets you choose a layout for the two settings and diagnostics screens. At widths of 981 CSS pixels and above, **Map** uses the original demo image. **Turn arrow** redraws the known demo direction. **Compact** keeps a short link to active guidance above the page. Narrow screens automatically use that link. The map and arrow stay off the menu when a private file is open.
+
+The demo has two distinct junctions. The right turn counts down from 450 to 250 to 50 metres. The following left turn appears separately in the pane until it becomes the current turn. These annotations come from the scripted route. The software never guesses the next turn from a picture or adds a second instruction to the windshield.
+
+| Default key | Destination |
+| --- | --- |
+| 1 and 2 | Driver view and Compare |
+| 3 and 4 | Map slot and exhaust flap rows |
+| 5 and 6 | Active Sound and burble rows |
+| 7 and 8 | Engine codes and main menu |
+
+Choose **Options**, select a **Key** and choose a **Favorite**. Repeat to edit several keys, then choose **Save**. **Unassigned** disables a key. **Cancel** or **Esc** drops unsaved edits. The numbered buttons and keyboard shortcuts only open views. They never select a tune, read a provider, apply a setting, acknowledge a repair or clear a code. Use **Refresh** for a fresh simulated settings read. Shortcuts pause during tile arrangement, dialogs and scenario selection. **Reset** restores all eight keys, the map layout, tile order and driver view. These preferences stay in memory and leave physical iDrive keys alone.
+
 ## Waze HUD
 
-1. Step through **450 m**, **250 m**, **50 m**, **180 m** and **Clear**. The map shows an invented route. The windshield keeps just the turn card. Switch on **Factory navigation** to see it yield the display.
+1. Step through **450 m**, **250 m**, **50 m**, **180 m** and **Clear**. The map shows an invented route. The windshield keeps just the turn card. Switch on **Factory navigation** to end Waze guidance and discard any imported image. Turn it off again. The old turn stays cleared until you choose a fresh step or image.
 2. Select **Compare** to separate the simulated windshield from the CarPlay input. Select **Driver view** to put the turn above the gauges again. On a narrow screen, the source moves below the route buttons. Switching views preserves the current frame and navigation priority.
 3. Select **Open PNG** to load the [included sample](assets/approach-input.png) or your own decoded **288 × 150** secondary frame. Input must be a single PNG of the right size. An iPhone screenshot or a full-width iDrive screen normally has different geometry. Resizing a screenshot would change the banner layout.
 4. The compiled [frame processor](../src/f15_cockpit_frame.hpp) crops the two outer columns, applies the Waze mask and checks the compressed size. A missing, ambiguous or oversized card produces no overlay. The app cannot determine which phone app produced a file or confirm a route from those pixels alone.

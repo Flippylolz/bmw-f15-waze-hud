@@ -480,6 +480,99 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
   .choices button{padding-inline:1px}
 }
 
+/* Keep the right pane at roughly a third of a wide centre display. */
+#split-panel{display:none}
+@media(min-width:981px){
+  #deck:not([data-split=compact]) #turn-shortcut{display:none}
+  #deck:not([data-split=compact]) #split-area{
+    display:grid;grid-template-columns:minmax(0,2fr) minmax(298px,1fr);gap:24px;align-items:start}
+  #deck:not([data-split=compact]) .management{grid-template-columns:minmax(0,1fr);gap:10px}
+  #deck:not([data-split=compact]) .row{min-height:77px;padding-block:12px}
+  #deck:not([data-split=compact]) .side{padding:17px 24px;display:grid;align-items:center;
+    grid-template-columns:minmax(0,1fr) minmax(184px,.76fr);gap:24px}
+  #deck:not([data-split=compact]) .side h2{margin:8px 0 4px;font-size:21px}
+  #deck:not([data-split=compact]) .side p{font-size:14px}
+  #deck:not([data-split=compact]) .side :is(dl,#review){padding:0;margin:0}
+  #deck:not([data-split=compact]) .readout{padding-block:4px}
+  #deck:not([data-split=compact]) #faults .title{flex-wrap:wrap}
+  #deck:not([data-split=compact]) #faults .actions{margin-left:auto}
+  #deck:not([data-split=compact]) #report{min-height:296px}
+  #deck:not([data-split=compact]) .empty{min-height:188px}
+  #split-panel{display:block;position:sticky;top:98px;margin-top:27px;border-left:1px solid #47494c;
+    padding-left:22px;min-width:0}
+  .split-title,.split-go,#split-next{display:flex;align-items:center;gap:12px}
+  .split-title{padding:0 0 18px}
+  .split-title>.icon{width:28px;height:28px}
+  .split-title h2{font-size:26px}
+  #split-edit{margin-left:auto}
+  #split-turn{width:100%;display:block;padding:0;text-align:left;background:linear-gradient(123deg,#202124,#0c0d0e);
+    border-color:#4c4e51;border-radius:2px;box-shadow:0 -1px #999b9d;overflow:hidden;font-weight:450}
+  #split-turn:hover,#split-turn:focus-visible{border-color:var(--accent)}
+  #split-image,#split-empty,#split-arrow{width:100%;height:auto;aspect-ratio:288/150;background:#090a0c;display:block}
+  #split-arrow{display:grid;place-items:center;position:relative;
+    background:radial-gradient(ellipse at 50% 70%,#2b2d32,#090a0c 72%)}
+  #split-arrow .icon{width:46%;height:auto;stroke-width:2.6;filter:drop-shadow(0 2px 6px #000b)}
+  #split-empty{display:grid;place-content:center;justify-items:center;gap:12px;font-size:19px;color:var(--soft)}
+  #split-empty .icon{width:57px;height:57px;stroke-width:1}
+  .split-copy{display:grid;gap:7px;padding:20px}
+  #split-hint{color:var(--gold)}
+  #split-direction{font-size:clamp(20px,2vw,26px);font-weight:460}
+  #split-street{color:#d7d9de;font-size:18px}
+  #split-next,.split-go{border-top:1px solid #383a3c;margin:0 20px;min-height:54px}
+  #split-next{font-size:17px}
+  .split-go{color:var(--soft);justify-content:space-between}
+  .split-go .icon{color:var(--accent);transform:rotate(180deg);width:16px}
+}
+@media(min-width:981px) and (max-width:1130px){
+  #deck:not([data-split=compact]) .controls{padding-inline:16px}
+  #deck:not([data-split=compact]) .choices{width:55%}
+  #deck:not([data-split=compact]) .row{gap:10px}
+  #deck:not([data-split=compact]) .row small{font-size:12px}
+  #split-panel{padding-left:15px}
+  #split-edit{padding-inline:9px}
+}
+@media(max-height:679px){#split-panel{position:static}}
+/* Eight separate keys, echoing the F15 centre stack. */
+#presets{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;margin:20px 0 0}
+#favorites{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));
+  background:linear-gradient(#2c2d2f,#17181a 30%,#0b0c0e 84%,#151619);
+  border-block:1px solid #6f7174;border-radius:3px}
+#favorites button{border:0;border-left:1px solid #393b3e;font-weight:550;min-height:46px;
+  border-radius:0;padding:5px 2px;font-size:17px;gap:8px}
+#favorites button:last-child{border-right:1px solid #393b3e}
+#favorites button:is(:hover:enabled,:focus-visible){background:var(--selected);color:white;position:relative}
+#favorites button span{font-size:13px;font-weight:400;color:#d4d7db}
+#favorites button:focus-visible{outline-offset:0}
+#edit-options{letter-spacing:.065em;text-transform:uppercase;font-size:13px;padding:8px 14px}
+#deck>.bar{margin-top:17px;padding-top:16px}
+#options{background:linear-gradient(141deg,#25262a,#0c0d0f 74%);border-top-color:#bdc0c6}
+#options label{display:block;font-size:17px;margin:16px 0 7px}
+#options select{width:100%;background:#101113;border-color:#616367;font-size:16px;color:#fff}
+#options .assign{display:grid;grid-template-columns:78px minmax(0,1fr);gap:14px;border-top:1px solid #505258;margin-top:18px}
+#options p{margin-top:10px;color:#c9cdd2}
+@media(max-width:1130px){
+  #favorites button{flex-direction:column;gap:3px}
+  #favorites button span{font-size:12px}
+}
+@media(max-width:895px){
+  #presets{gap:8px;margin-top:14px}
+  #favorites button span{display:none}
+  #favorites button{font-size:15px;min-height:50px}
+  #favorites button::after{content:attr(data-caption);font-size:11px;font-weight:410;color:#d4d7db}
+  #edit-options{font-size:11px;padding-inline:9px}
+}
+@media(max-width:690px){
+  #favorites{grid-template-columns:repeat(4,minmax(0,1fr))}
+  #favorites button:nth-child(-n+4){border-bottom:1px solid #47494c}
+  #presets{grid-template-columns:minmax(0,1fr) minmax(68px,19%)}
+  #edit-options{padding:4px}
+}
+@media(max-width:470px){
+  #presets{grid-template-columns:1fr;gap:6px}
+  #edit-options{min-height:36px}
+  #options{padding:18px}
+  #options select{padding-inline:6px}
+}
 </style>
 </head>
 <body>
@@ -657,8 +750,8 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
   <div class="sr-only" id="menu-live" role="status"></div>
   <details id="highlights">
     <summary>What’s new</summary>
-    <p>Arrange the tiles for this session. The highlighted tile opens with Enter. Press Esc to return from a screen.</p>
-    <p>While a demo turn is active, use the turn above bootmod3 or Engine codes to go straight back to the HUD. Local imports stay off the menu.</p>
+    <p>Arrange the tiles, choose a split screen or assign a favorite in Options. Number keys 1–8 open views without applying a setting. Esc returns to the menu.</p>
+    <p>Tap the demo turn beside bootmod3 or Engine codes to return to Waze. Starting factory navigation ends the demo trip. Local images stay off the menu.</p>
   </details>
 </section>
 <button id="turn-shortcut" hidden aria-controls="navigation">
@@ -887,6 +980,7 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
     <button id="frame4" aria-label="Step 5, turn clears"><span>05</span><svg class="icon" aria-hidden="true"><use href="#finish"/></svg>Clear</button>
   </div>
 </section>
+<div id="split-area">
 <section id="controls" aria-labelledby="controls-title" hidden>
   <div class="title">
     <div class="page-title"><button id="back-1" class="back" aria-label="Back to main menu"><svg class="icon" aria-hidden="true"><use href="#back"/></svg></button><div><h1 id="controls-title">bootmod3 controls</h1><p>Choose a supported setting, then review the request.</p></div></div>
@@ -894,22 +988,22 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
   </div>
   <div class="grid management">
     <div class="pane controls">
-      <div class="row"><div><h3>Map slot</h3><small>Switch a configured map</small></div>
+      <div class="row" id="row-map" tabindex="-1"><div><h3>Map slot</h3><small>Switch a configured map</small></div>
         <div class="choices" role="group" aria-label="Map slot">
           <button id="choice4">1</button><button id="choice5">2</button><button id="choice6">3</button><button id="choice7">4</button>
         </div>
       </div>
-      <div class="row"><div><h3>Exhaust flap</h3><small>Auto returns control to BMW</small></div>
+      <div class="row" id="row-flap" tabindex="-1"><div><h3>Exhaust flap</h3><small>Auto returns control to BMW</small></div>
         <div class="choices" role="group" aria-label="Exhaust flap mode">
           <button id="choice1">Auto</button><button id="choice2">Open</button><button id="choice3">Closed</button>
         </div>
       </div>
-      <div class="row"><div><h3>Active Sound</h3><small>Cabin audio</small></div>
+      <div class="row" id="row-sound" tabindex="-1"><div><h3>Active Sound</h3><small>Cabin audio</small></div>
         <div class="choices" role="group" aria-label="Active Sound">
           <button id="choice8">Off</button><button id="choice9">On</button>
         </div>
       </div>
-      <div class="row"><div><h3>Burble</h3><small>Calibration setting</small></div>
+      <div class="row" id="row-burble" tabindex="-1"><div><h3>Burble</h3><small>Calibration setting</small></div>
         <div class="choices" role="group" aria-label="Burble">
           <button id="choice10">Off</button><button id="choice11">4</button><button id="choice12">8</button><button id="choice13">12</button>
         </div>
@@ -963,6 +1057,38 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
     <pre id="archive"></pre>
   </section>
 </section>
+<aside id="split-panel" hidden aria-label="Split screen">
+  <div class="split-title"><svg class="icon" aria-hidden="true"><use href="#hud"/></svg><h2>Waze</h2>
+    <button id="split-edit" aria-haspopup="dialog" aria-controls="options"><svg class="icon" aria-hidden="true"><use href="#compare"/></svg><span id="split-label">Map</span></button>
+  </div>
+  <button id="split-turn" aria-controls="navigation">
+    <img id="split-image" width="288" height="150" alt="">
+    <span id="split-arrow" hidden><svg class="icon" aria-hidden="true"><use id="split-icon" href="#right"/></svg></span>
+    <span id="split-empty" hidden><svg class="icon" aria-hidden="true"><use href="#hud"/></svg><span id="split-state"></span></span>
+    <span class="split-copy">
+      <span class="eyebrow" id="split-hint"></span>
+      <strong id="split-direction"></strong>
+      <span id="split-street"></span>
+    </span>
+    <span id="split-next"><svg class="icon" aria-hidden="true"><use href="#left"/></svg>Then left onto Żurawia</span>
+    <span class="split-go">Open Waze HUD<svg class="icon" aria-hidden="true"><use href="#back"/></svg></span>
+  </button>
+</aside>
+</div>
+<div id="presets">
+  <div id="favorites" role="group" aria-label="Favorites. Use number keys 1 to 8.">
+    <button id="fav1">1<span id="favtext1"></span></button>
+    <button id="fav2">2<span id="favtext2"></span></button>
+    <button id="fav3">3<span id="favtext3"></span></button>
+    <button id="fav4">4<span id="favtext4"></span></button>
+    <button id="fav5">5<span id="favtext5"></span></button>
+    <button id="fav6">6<span id="favtext6"></span></button>
+    <button id="fav7">7<span id="favtext7"></span></button>
+    <button id="fav8">8<span id="favtext8"></span></button>
+  </div>
+  <button id="edit-options" aria-haspopup="dialog" aria-controls="options">Options</button>
+</div>
+<div id="favorite-live" role="status" class="sr-only"></div>
 <div class="bar">
   <div class="scenario">
     <label class="eyebrow" for="scenario">Test scenario</label>
@@ -986,6 +1112,32 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
 </div>
 <details><summary>Component notices and licenses</summary><pre>@@NOTICES@@</pre></details>
 </main>
+<dialog id="options" aria-labelledby="options-title" aria-describedby="options-info">
+  <div class="eyebrow">Display · This session</div>
+  <h2 id="options-title">Options</h2>
+  <label for="split-mode">Split screen</label>
+  <select id="split-mode" autofocus>
+    <option value="map">Map</option><option value="arrow">Turn arrow</option><option value="compact">Compact</option>
+  </select>
+  <p id="options-info">Keep the demo turn beside settings and engine codes. Narrow screens use a compact shortcut.</p>
+  <div class="assign">
+    <div><label for="fav-slot">Key</label><select id="fav-slot">
+      <option>1</option><option>2</option><option>3</option><option>4</option>
+      <option>5</option><option>6</option><option>7</option><option>8</option>
+    </select></div>
+    <div><label for="fav-destination">Favorite</label>
+      <select id="fav-destination">
+        <option value="0">Main menu</option><option value="1">Waze HUD</option>
+        <option value="2">Compare</option><option value="3">Map slot</option>
+        <option value="4">Exhaust flap</option><option value="5">Active Sound</option>
+        <option value="6">Burble</option><option value="7">Engine codes</option>
+        <option value="8">Unassigned</option>
+      </select>
+    </div>
+  </div>
+  <p>Keys 1–8 only open views. Reset restores the defaults.</p>
+  <div class="actions"><button id="options-cancel">Cancel</button><button id="options-save" class="primary">Save</button></div>
+</dialog>
 <dialog id="photo" aria-labelledby="photo-title" aria-describedby="photo-info">
   <div class="eyebrow">Local only · Single frame</div>
   <h2 id="photo-title">Try a CarPlay image</h2>
@@ -1030,7 +1182,7 @@ const sources = ['startup','event','window','promise'];
 const kinds = ['wasm-unavailable','wasm-load','wasm-trap','type','range','syntax','unexpected'];
 const commands = ['start','refresh','propose','apply','cancel','read','archive','clear','keep',
                   'reset','import','step','factory'];
-const tags = commands.concat('screen','image','mask','editor','review','view','arrange');
+const tags = commands.concat('screen','image','mask','editor','review','view','arrange','favorite','options');
 const recent = ['start'];
 let screenName = 'startup', stopped = false, report = '', disposeCockpit;
 function record(tag) {
@@ -1123,7 +1275,7 @@ function recover(error,source,line=0) {
   byId('deck').hidden = byId('deck').inert = true;
   byId('cockpit-nav').hidden = byId('cockpit-nav').inert = true;
   if (disposeCockpit) attempt(disposeCockpit);
-  for (const id of ['photo','ask','reader']) attempt(() => {
+  for (const id of ['photo','ask','reader','options']) attempt(() => {
     const dialog = byId(id);
     if (dialog.open) dialog.close();
   });
@@ -1233,11 +1385,23 @@ function cockpit() {
   const titles = ['Waze HUD','bootmod3','Engine codes'];
   const modes = ['Parked','Moving','Limited support','No response','Failed readback'];
   let order = [0,1,2], cursor = 0, editing = false;
-  const choices = [4,5,6,7,1,2,3,8,9,10,11,12,13];
+  const rowChoices = [[4,5,6,7],[1,2,3],[8,9],[10,11,12,13]];
+  const choices = rowChoices.flat();
   const steps = frames.map((_,i) => byId('frame'+i));
   const ask = byId('ask');
   const reader = byId('reader');
   const repair = byId('repair');
+  const options = byId('options');
+  const slot = byId('fav-slot');
+  const destination = byId('fav-destination');
+  // This closed list contains display destinations only. Never store a
+  // provider request, a pending confirmation or a local file in a favorite.
+  const destinations = ['Main menu','Waze HUD','Compare','Map slot','Exhaust flap',
+                        'Active Sound','Burble','Engine codes','Unassigned'];
+  const captions = ['Menu','HUD','Compare','Map slot','Flap','Sound','Burble','Codes','–'];
+  const rows = ['row-map','row-flap','row-sound','row-burble'];
+  const defaults = [1,2,3,4,5,6,7,0];
+  let favorites = defaults.slice(), draft, split = 'map';
   let page = 0, state, activePrompt;
   const photo = byId('photo');
   const picker = byId('picker');
@@ -1258,6 +1422,8 @@ function cockpit() {
   }
   function arrange(on) {
     editing = on;
+    byId('edit-options').disabled = on;
+    drawFavorites();
     byId('sort-tiles').setAttribute('aria-pressed',String(on));
     byId('sort-label').textContent = on ? 'Done' : 'Arrange tiles';
     byId('tile-prev').hidden = byId('tile-next').hidden = !on;
@@ -1316,6 +1482,73 @@ function cockpit() {
     byId('shortcut-icon').setAttribute('href',state.frame===3 ? '#left' : '#right');
     byId('shortcut-direction').textContent = direction;
     byId('shortcut-street').textContent = street;
+    drawSplit();
+  }
+  function drawSplit() {
+    const [image,,direction,street] = frames[state.frame];
+    const active = !state.factory && state.frame!==4;
+    const arrow = split==='arrow';
+    byId('deck').setAttribute('data-split',split);
+    byId('split-panel').hidden = split==='compact' || page===home || page===0;
+    byId('split-label').textContent = arrow ? 'Turn arrow' : 'Map';
+    byId('split-image').hidden = !active || arrow;
+    byId('split-image').src = image;
+    byId('split-arrow').hidden = !active || !arrow;
+    byId('split-icon').setAttribute('href',state.frame===3 ? '#left' : '#right');
+    byId('split-empty').hidden = active;
+    byId('split-state').textContent = state.factory ? 'Factory navigation' : 'HUD clear';
+    byId('split-hint').textContent = active ? 'Current turn' : 'No active Waze route';
+    byId('split-direction').textContent = active ? direction :
+      (state.factory ? 'BMW guidance active' : 'Choose a new turn');
+    byId('split-street').textContent = active ? street : '';
+    // The first three demo frames are distances to ONE junction.
+    byId('split-next').hidden = !active || state.frame>=3;
+  }
+  function drawFavorites() {
+    favorites.forEach((value,i) => {
+      const key = byId('fav'+(i+1));
+      const label = destinations[value];
+      byId('favtext'+(i+1)).textContent = label;
+      key.setAttribute('aria-label','Favorite '+(i+1)+' · '+label);
+      key.setAttribute('data-caption',captions[value]);
+      key.title = label;
+      key.disabled = editing || value===8;
+    });
+  }
+  function recall(index) {
+    const view = favorites[index];
+    if (view===8) return;
+    record('favorite');
+    if (view===0) goHome();
+    else {
+      const targetPage = view<=2 ? 0 : (view===7 ? 2 : 1);
+      navigate(targetPage,false);
+      if (targetPage===0 && driver!==(view===1)) changeView();
+      byId(targetPage===1 ? rows[view-3] : pages[targetPage][0]).focus();
+    }
+    byId('favorite-live').textContent = 'Key '+(index+1)+' · '+destinations[view];
+  }
+  function showSlot() {
+    destination.value = String(draft[Number(slot.value)-1]);
+  }
+  function showOptions() {
+    record('options');
+    draft = favorites.slice();
+    byId('split-mode').value = split;
+    slot.value = '1';
+    showSlot();
+    options.showModal();
+  }
+  function saveOptions() {
+    favorites = draft;
+    split = byId('split-mode').value;
+    options.close();
+    drawFavorites();
+    drawSplit();
+    // A compact layout removes the button that opened the dialog.
+    if (byId('split-panel').hidden && document.activeElement===byId('split-edit'))
+      byId('edit-options').focus();
+    byId('favorite-live').textContent = 'Display options saved for this session';
   }
 
   function changeView() {
@@ -1333,7 +1566,7 @@ function cockpit() {
     new Uint8Array(core.memory.buffer).fill(0);
     window.clearInterval(clockTimer);
   };
-  function navigate(index) {
+  function navigate(index,refresh=true) {
     record('screen');
     screenName = screens[index];
     if (page!==index && local) {
@@ -1349,7 +1582,8 @@ function cockpit() {
       byId(section).hidden = i!==page;
     });
     disarm();
-    if (page===1) send(1);
+    // A favorite can check the age of the previous result, never refresh it.
+    if (page===1) send(refresh ? 1 : 0);
     else drawTiles();
   }
   function drawRoute() {
@@ -1369,7 +1603,8 @@ function cockpit() {
     byId('projection').alt = direction+' · '+street;
     byId('overlay').hidden = !state.factory && !ended;
     byId('handback').textContent = state.factory ? 'Factory navigation' : 'HUD clear';
-    byId('reason').textContent = state.factory ? 'Waze has yielded the display' : 'No active turn card';
+    byId('reason').textContent = state.factory ? 'Waze guidance ended' :
+      (local ? 'No active turn card' : 'Select a new turn to start');
     byId('direction').textContent = local ? (presented ? 'Turn card detected' : 'No usable turn card') : direction;
     byId('street').textContent = local ? 'Single frame · Private preview' : street;
     byId('time').textContent = time;
@@ -1378,7 +1613,11 @@ function cockpit() {
     byId('route-grid').setAttribute('data-moving',String(state.scenario===1));
     byId('light').setAttribute('href',time==='Day' ? '#day' : '#night');
     byId('takeover').setAttribute('aria-checked',String(state.factory));
-    steps.forEach((button,i) => button.setAttribute('aria-pressed',String(!local && i===state.frame)));
+    byId('open-png').disabled = state.factory;
+    steps.forEach((button,i) => {
+      button.disabled = state.factory;
+      button.setAttribute('aria-pressed',String(!state.factory && !local && i===state.frame));
+    });
   }
   function discardFrame() {
     loading = null;
@@ -1531,7 +1770,7 @@ function cockpit() {
   }
   function send(op,value=0) {
     if (op!==0) record(commands[op]);
-    if (op===9 || op===11) discardFrame();
+    if (op===9 || op===11 || (op===12 && value)) discardFrame();
     // All choices, interlocks and confirmations run in the native controller.
     const ptr = core.send(op,value,Math.floor(performance.now()));
     const memory = new Uint8Array(core.memory.buffer);
@@ -1596,7 +1835,12 @@ function cockpit() {
       if (!event.repeat) repair.click();
       return;
     }
-    if (reader.open || photo.open || document.activeElement===byId('scenario')) return;
+    if (reader.open || photo.open || options.open || document.activeElement===byId('scenario')) return;
+    if (/^[1-8]$/.test(key) && !ask.open && !editing) {
+      event.preventDefault();
+      if (!event.repeat) recall(Number(key)-1);
+      return;
+    }
     if (key==='Escape' && !ask.open) {
       event.preventDefault();
       goHome();
@@ -1618,10 +1862,18 @@ function cockpit() {
       navigate((page+move+pages.length)%pages.length);
       byId(pages[page][0]).focus();
     } else if (page===0) {
+      if (state.factory) return;
       const index = Math.max(0,Math.min(steps.length-1,state.frame+move));
       send(11,index);
       steps[index].focus();
     } else {
+      const row = rows.indexOf(document.activeElement.id);
+      if (page===1 && row>=0) {
+        const enabled = rowChoices[row].map(i => byId('choice'+i)).filter(b => !b.disabled);
+        const first = move<0 ? enabled[enabled.length-1] : enabled[0];
+        (first || byId('refresh')).focus();
+        return;
+      }
       const all = page===1 ? ['refresh',...choices.map(i => 'choice'+i)] :
         ['paste','read','repair','arm','download'];
       const options = all.map(byId).filter(el => !el.disabled && !el.closest('[hidden]'));
@@ -1634,11 +1886,19 @@ function cockpit() {
   // A link may open in this tab while a file picker, report or confirmation
   // is active. Navigation must never dismiss a dialog or change its target.
   function linkedMenu() {
-    if (window.location.hash==='#menu' && !ask.open && !reader.open && !photo.open) goHome();
+    if (window.location.hash==='#menu' && !ask.open && !reader.open && !photo.open && !options.open) goHome();
   }
   window.addEventListener('hashchange',guard(linkedMenu));
   byId('nav-home').onclick = guard(goHome);
   byId('turn-shortcut').onclick = guard(() => openTile(0));
+  byId('split-turn').onclick = guard(() => openTile(0));
+  byId('edit-options').onclick = byId('split-edit').onclick = guard(showOptions);
+  slot.onchange = guard(showSlot);
+  destination.onchange = guard(() => { draft[Number(slot.value)-1] = Number(destination.value); });
+  byId('options-save').onclick = guard(saveOptions);
+  byId('options-cancel').onclick = guard(() => options.close());
+  options.oncancel = guard(event => { event.preventDefault(); options.close(); });
+  favorites.forEach((_,i) => { byId('fav'+(i+1)).onclick = guard(() => recall(i)); });
   pages.forEach(([button],i) => {
     byId(button).onclick = guard(() => navigate(i));
     byId('back-'+i).onclick = guard(goHome);
@@ -1667,6 +1927,7 @@ function cockpit() {
   photo.oncancel = guard(event => { event.preventDefault(); closePhoto(); });
   window.addEventListener('pagehide',guard(() => {
     if (photo.open) closePhoto();
+    if (options.open) options.close();
     discardFrame();
     drawRoute();
   }));
@@ -1674,6 +1935,9 @@ function cockpit() {
   byId('takeover').onclick = guard(() => send(12,Number(!state.factory)));
   byId('scenario').onchange = guard(() => send(9,Number(byId('scenario').value)));
   byId('reset').onclick = guard(() => {
+    if (!driver) changeView();
+    favorites = defaults.slice();
+    split = 'map';
     order = [0,1,2];
     applyOrder();
     highlight(0);
@@ -1698,7 +1962,9 @@ function cockpit() {
   document.addEventListener('keydown',guard(arrows));
   document.addEventListener('visibilitychange',guard(() => {
     if (document.hidden && ask.open) activePrompt(false);
+    if (document.hidden && options.open) options.close();
   }));
+  drawFavorites();
   send(0);
   screenName = screens[0];
   byId('deck').hidden = false;

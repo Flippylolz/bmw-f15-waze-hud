@@ -60,7 +60,7 @@ class Element {
     assert.equal(this.open,false);
     this.origin = global.document.activeElement;
     this.open = true;
-    el({ask:'cancel',reader:'input',photo:'close-png'}[this.id]).focus();
+    el({ask:'cancel',reader:'input',photo:'close-png',options:'split-mode'}[this.id]).focus();
   }
   close() {
     assert.equal(this.open,true);
@@ -296,14 +296,199 @@ test('ID6 tiles follow the current results without reading anything or exposing 
   assert.equal(el('tile-map').src,frames[4].input);
   el('nav-waze').click();
   el('takeover').click();
-  assert.equal(el('tile-map').src,frames[3].input);
-  el('frame4').click();
+  assert.equal(el('tile-map').src,frames[4].input);
   el('nav-faults').click();
   assert.equal(el('turn-shortcut').hidden,true);
   scenario(3);
   assert.equal(el('tile-slot').textContent,'Map unknown');
   assert.equal(el('slot-hand').attrs.visibility,'hidden');
   assert.equal(el('menu-mode').textContent,'No response');
+  assert.equal(writes,0);
+});
+
+function select(id, value) {
+  const field = el(id);
+  field.value = String(value);
+  field.onchange();
+}
+
+test('Split screen follows the current turn, hides the next turn on handoff and never uses private images', async () => {
+  const pane = el('split-panel');
+  assert.equal(pane.hidden,true);
+  assert.equal(el('deck').attrs['data-split'],'map');
+  for (let i=0;i<5;i++) {
+    el('frame'+i).click();
+    el(i%2 ? 'nav-faults' : 'nav-bm3').click();
+    assert.equal(pane.hidden,false);
+    assert.equal(el('split-image').src,frames[i].input);
+    assert.equal(el('split-image').hidden,i===4);
+    assert.equal(el('split-next').hidden,i>=3);
+    if (i===4) assert.equal(el('split-state').textContent,'HUD clear');
+    else assert.equal(el('split-street').textContent,i===3?'Żurawia':'Łazienkowska');
+    el('split-turn').click();
+    assert.equal(pane.hidden,true);
+    assert.equal(el('navigation').hidden,false);
+  }
+  el('frame1').click();
+  await upload();
+  el('nav-bm3').click();
+  assert.equal(el('local-source').pixels,undefined);
+  assert.equal(el('split-image').src,frames[1].input);
+  el('split-edit').click();
+  el('split-mode').value='arrow';
+  el('options-save').click();
+  assert.equal(el('split-label').textContent,'Turn arrow');
+  assert.equal(el('split-image').hidden,true);
+  assert.equal(el('split-arrow').hidden,false);
+  assert.equal(el('split-icon').attrs.href,'#right');
+  el('split-turn').click();
+  el('frame3').click();
+  assert.equal(el('split-icon').attrs.href,'#left');
+  el('takeover').click();
+  el('nav-faults').click();
+  assert.equal(el('split-state').textContent,'Factory navigation');
+  assert.equal(el('split-image').hidden,true);
+  assert.equal(el('split-next').hidden,true);
+  assert.equal(el('split-street').textContent,'');
+  assert.equal(el('split-image').src,frames[4].input);
+  assert.equal(el('split-arrow').hidden,true);
+  el('split-turn').click();
+  el('takeover').click();
+  el('nav-faults').click();
+  assert.equal(el('split-image').hidden,true);
+  el('split-edit').click();
+  el('split-mode').value='compact';
+  el('options-save').click();
+  assert.equal(pane.hidden,true);
+  assert.equal(document.activeElement,el('edit-options'));
+  el('reset').click();
+  assert.equal(el('deck').attrs['data-split'],'map');
+  assert.equal(writes,0);
+});
+
+test('A numbered key can only focus a view. No refresh, reading, request or clear is issued', () => {
+  el('nav-bm3').click();
+  el('choice7').click();
+  assert.equal(key('5'),false);
+  assert.equal(el('ask').open,true);
+  el('cancel').click();
+  const status=el('control-status').textContent;
+  for (const [i,row] of ['map','flap','sound','burble'].entries()) {
+    assert.equal(key(String(i+3)),true);
+    assert.equal(document.activeElement,el('row-'+row));
+    assert.equal(el('ask').open,false);
+    assert.equal(el('control-status').textContent,status);
+    assert.equal(el('map').textContent,'Map 1');
+  }
+  assert.equal(key('7'),true);
+  assert.equal(el('faults').hidden,false);
+  assert.equal(el('entries').children.length,0);
+  assert.equal(el('tile-count').textContent,'Not read');
+  assert.equal(key('1',{repeat:true}),true);
+  assert.equal(key('1',{ctrlKey:true}),false);
+  el('read').click();
+  el('repair').click();
+  el('arm').click();
+  assert.equal(key('2'),false);
+  assert.equal(el('ask').open,true);
+  el('cancel').click();
+  assert.equal(el('entries').children.length,3);
+  assert.equal(key('8'),true);
+  assert.equal(el('home').hidden,false);
+  el('sort-tiles').click();
+  assert.equal(key('7'),false);
+  assert.equal(el('fav7').disabled,true);
+  assert.equal(el('edit-options').disabled,true);
+  el('sort-tiles').click();
+  el('fav1').click();
+  assert.equal(el('view-label').textContent,'');
+  el('fav2').click();
+  assert.equal(el('route-grid').attrs['data-view'],'compare');
+  key('2');
+  assert.equal(el('route-grid').attrs['data-view'],'compare');
+  key('1');
+  assert.equal(el('route-grid').attrs['data-view'],'driver');
+  key('2');
+  el('reset').click();
+  assert.equal(el('route-grid').attrs['data-view'],'driver');
+  el('scenario').focus();
+  assert.equal(key('3'),false);
+  el('nav-faults').click();
+  paste('Engine: 1 code\n123456  status 08\n');
+  key('3');key('7');
+  assert.equal(el('tile-count').textContent,'Local report');
+  assert.equal(el('review').hidden,true);
+  assert.equal(el('ask').open,false);
+  assert.equal(writes,0);
+});
+
+test('From a recalled row, the first arrow enters that setting or points to Refresh', () => {
+  for (const [digit,left,right] of [['4',3,1],['3',7,4],['5',9,8],['6',13,10]]) {
+    key(digit);
+    key('ArrowLeft');
+    assert.equal(document.activeElement,el('choice'+left));
+    key(digit);
+    key('ArrowRight');
+    assert.equal(document.activeElement,el('choice'+right));
+    assert.equal(el('ask').open,false);
+  }
+  key('4'); key('ArrowLeft'); key('Enter');
+  assert.match(el('question').textContent,/Exhaust flap · Closed/);
+  el('cancel').click();
+  scenario(2);
+  key('5');key('ArrowRight');
+  assert.equal(document.activeElement,el('refresh'));
+  key('4');key('ArrowLeft');
+  assert.equal(document.activeElement,el('choice3'));
+  scenario(0);
+  el('choice7').click(); el('confirm').click();
+  assert.equal(el('map').textContent,'Map 4');
+  key('8');
+  now+=20000;
+  key('4');
+  assert.equal(el('map').textContent,'Unknown');
+  assert.equal(el('control-status').textContent,'Request expired');
+  key('ArrowLeft');
+  assert.equal(document.activeElement,el('refresh'));
+  key('Enter');
+  assert.equal(el('map').textContent,'Map 4');
+});
+
+test('Options stage multiple assignments and discard on cancel, focus loss or reset', () => {
+  const change = () => {
+    el('edit-options').click();
+    assert.equal(el('fav-destination').value,'1');
+    assert.equal(key('Escape'),false);
+    assert.equal(key('7'),false);
+    window.location.hash='#menu';
+    events.hashchange();
+    assert.equal(el('home').hidden,true);
+    el('split-mode').value='compact';
+    select('fav-destination',7);
+    select('fav-slot',2);
+    select('fav-destination',8);
+    select('fav-slot',1);
+    assert.equal(el('fav-destination').value,'7');
+  };
+  change(); escape('options');
+  change(); el('options-cancel').click();
+  change(); events.pagehide();
+  change(); document.hidden=true; events.visibilitychange(); document.hidden=false;
+  change(); el('options-save').click();
+  assert.equal(el('fav1').title,'Engine codes');
+  assert.equal(el('favtext1').textContent,'Engine codes');
+  assert.equal(el('fav2').disabled,true);
+  assert.equal(key('2'),true);
+  assert.equal(el('navigation').hidden,false);
+  key('1');
+  assert.equal(el('faults').hidden,false);
+  assert.equal(el('split-panel').hidden,true);
+  el('edit-options').click();
+  assert.equal(el('split-mode').value,'compact');
+  el('options-save').click();
+  el('reset').click();
+  assert.equal(el('fav2').disabled,false);
+  assert.equal(el('fav1').title,'Waze HUD');
   assert.equal(writes,0);
 });
 
@@ -402,10 +587,9 @@ test('The driver illustration and comparison share the current route, priority a
   assert.equal(el('view-icon').attrs.href,'#compare');
   assert.equal(el('view-label').textContent,'Compare');
   assert.equal(el('projection').hidden,true);
-  assert.equal(el('source').src,frames[3].input);
+  assert.equal(el('source').src,frames[4].input);
   el('takeover').click();
-  assert.equal(el('projection').src,frames[3].output);
-  el('frame4').click();
+  assert.equal(el('projection').src,frames[4].output);
   el('view-toggle').click();
   assert.equal(el('projection').hidden,true);
   for (const [i,label] of ['P','D','P','–','P'].entries()) {
@@ -442,9 +626,18 @@ test('All five steps use the tested source and masked pixels. Factory priority h
   assert.equal(el('projection').hidden,true);
   assert.match(el('handback').textContent,/Factory/);
   el('frame3').click();
-  assert.equal(el('source').src,frames[3].input);
+  key('ArrowLeft');
+  for (let i=0;i<5;i++) {
+    assert.equal(el('frame'+i).disabled,true);
+    assert.equal(el('frame'+i).attrs['aria-pressed'],'false');
+  }
+  assert.equal(el('open-png').disabled,true);
+  assert.equal(el('source').src,frames[4].input);
   assert.equal(el('projection').hidden,true);
   el('takeover').click();
+  view(4);
+  assert.match(el('reason').textContent,/new turn/);
+  el('frame3').click();
   view(3);
   assert.match(el('street').textContent,/Żurawia/);
   el('reset').click();
@@ -720,12 +913,13 @@ test('The actual WASM mask produces each expected HUD from the local sample PNGs
     } else assert.equal(el('local-hud').pixels,undefined);
     el('takeover').click();
     assert.equal(el('local-hud').hidden,true);
-    assert.equal(el('local-source').hidden,false);
+    assert.equal(el('local-source').hidden,true);
     el('takeover').click();
-    assert.equal(el('local-hud').hidden,i===4);
-    el('open-png').click();
+    assert.equal(el('local-hud').hidden,true);
+    assert.equal(el('projection').hidden,true);
     assert.equal(el('local-source').pixels,undefined);
     assert.equal(el('local-hud').pixels,undefined);
+    el('frame0').click();
     assert.equal(el('projection').hidden,false);
   }
   assert.equal(decodes,5);

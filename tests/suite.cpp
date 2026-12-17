@@ -86,10 +86,13 @@ static void control_scenarios() {
   d.step(2,2,now++);
   d.step(3,c.ticket(),1); // monotonic clock restarted
   CHECK(c.status()==Status::Unavailable && !v.submissions);
-  CHECK(has(d.step(12,1,now++),"\"factory\":true"));
+  CHECK(has(d.step(12,1,now++),"\"frame\":4,\"factory\":true"));
+  CHECK(has(d.step(11,3,now++),"\"frame\":4"));
+  CHECK(has(d.step(12,1,now++),"\"frame\":4,\"factory\":true"));
+  CHECK(has(d.step(12,0,now++),"\"frame\":4,\"factory\":false"));
   CHECK(has(d.step(11,3,now++),"\"frame\":3"));
   CHECK(has(d.step(11,5,now++),"\"frame\":3"));
-  CHECK(has(d.step(12,0,now++),"\"factory\":false"));
+  CHECK(has(d.step(12,0,now++),"\"frame\":3,\"factory\":false"));
   CHECK(has(d.step(9,5,now++),"\"scenario\":0"));
 }
 

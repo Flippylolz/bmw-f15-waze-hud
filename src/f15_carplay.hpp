@@ -136,6 +136,8 @@ class CarPlay {
       watermark=au.captured_ms;
       in.status=codec->decode(decoder,au.data,unsigned(au.bytes),&picture);
       if (in.status==1) in.capacity=codec->readable(decoder,picture);
+      // A decoder may return no picture, skipping the display callbacks.
+      if (!display_ready()) return finish_display();
     }
     return receive(&in);
   }
@@ -155,7 +157,8 @@ class CarPlay {
   chs_t* client=nullptr;
   void* decoder=nullptr;
   bool running=true, started=false, claimed=false, owner=false;
-  bool acquiring=true, confirmed=false, paused=false, failed=false, key_asked=false;
+  bool acquiring=true, confirmed=false, paused=false, key_asked=false;
+  Delivery display_result=Delivery::Waiting;
   uint32_t generation=0;
   unsigned key_tries=0;
   uint64_t clock=0, opened=0, observed=0, watermark=0, last_picture=0, last_key=0, tried=0;
@@ -244,6 +247,19 @@ class CarPlay {
     return Delivery::Rejected;
   }
 
+  // A takeover can arrive while a provider or decoder is running. Check
+  // again before each claim, submission and release. A terminal result
+  // blocks further display operations until the frame callback unwinds.
+  bool display_ready() {
+    stage=F15_STAGE_DISPLAY;
+    display_result=events();
+    return display_result==Delivery::Waiting;
+  }
+
+  Delivery finish_display() {
+    return finish(display_result,display_result==Delivery::Rejected ? F15_REASON_FAILURE : 0);
+  }
+
   Delivery prepare(uint64_t now,bool guiding) {
     if (!running) return Delivery::Ignored;
     stage=F15_STAGE_CLOCK;
@@ -263,10 +279,7 @@ class CarPlay {
       opened=clock;
     }
     if (acquiring && clock-opened>=OpenMs) return finish(Delivery::Rejected,F15_REASON_TIMEOUT);
-    stage=F15_STAGE_DISPLAY;
-    auto state=events();
-    if (state==Delivery::Rejected) return finish(state,F15_REASON_FAILURE);
-    if (state!=Delivery::Waiting) return finish(state);
+    if (!display_ready()) return finish_display();
     struct chs_caps caps{};
     struct chs_bitmap_info info{};
     int r=hud.caps(client,&caps);
@@ -313,6 +326,9 @@ class CarPlay {
   Delivery verify_plan() {
     stage=F15_STAGE_SOURCE;
     const auto r=source.readback(source.context,clock);
+    // Initial confirmation and idle ticks can both end without drawing.
+    if (!display_ready()) return finish_display();
+    stage=F15_STAGE_SOURCE;
     if (!confirmed && r.status==SecondaryStatus::Pending) return Delivery::Negotiating;
     const auto& actual=r.layout;
     const auto& expected=cfg.plan;
@@ -337,7 +353,7 @@ class CarPlay {
   Delivery receive(const Decoded* in) {
     stage=F15_STAGE_RENDER;
     const auto result=frames.step(cfg,in,clock);
-    if (failed) return finish(Delivery::Rejected,F15_REASON_FAILURE);
+    if (display_result!=Delivery::Waiting) return finish_display();
     if (frames.encoding_failed()) {
       stage=F15_STAGE_ENCODE;
       return finish(Delivery::Rejected,F15_REASON_FAILURE);
@@ -353,8 +369,10 @@ class CarPlay {
     }
     // A late sample captured before a withdrawal must never revive it.
     if (result==Delivery::Rejected || result==Delivery::Cleared) watermark=clock;
-    if (source.keyframe && ((in && in->status<0) || clock-last_picture>=KeyMs) &&
+    if (source.keyframe && client && ((in && in->status<0) || clock-last_picture>=KeyMs) &&
         (!key_asked || clock-last_key>=KeyMs)) {
+      // A late event from withdrawal or error reporting cancels recovery.
+      if (!display_ready()) return finish_display();
       stage=F15_STAGE_SOURCE;
       if (key_tries==3) return finish(Delivery::Rejected,F15_REASON_TIMEOUT);
       ++key_tries;
@@ -367,30 +385,33 @@ class CarPlay {
 
   static int send(void* context,const struct chs_bitmap& b) {
     auto& s=*static_cast<CarPlay*>(context);
+    if (!s.display_ready()) return -1;
     if (s.paused && s.clock-s.tried<RetryMs) return 0;
-    s.stage=F15_STAGE_DISPLAY;
     int r=CHS_OK;
     if (!s.claimed) {
       // The service arbitrates fresh content. Waiting for OWNED before
       // sending the first card would deadlock an otherwise free area.
       r=s.hud.claim(s.client,CHS_DISPLAY_HUD,CHS_AREA_MAP,CHS_KIND_BITMAP,0);
       s.claimed=r==CHS_OK;
+      if (s.claimed && !s.display_ready()) return -1;
     }
     if (r==CHS_OK) r=s.hud.bitmap(s.client,CHS_DISPLAY_HUD,CHS_AREA_MAP,&b);
     s.paused=r==CHS_E_BUSY || r==CHS_E_PENDING;
     s.tried=s.clock;
     if (s.paused) return 0;
     if (r==CHS_OK) return 1;
-    s.failed=true;
+    s.display_result=Delivery::Rejected;
     return -1;
   }
   static void withdraw(void* context) {
     auto& s=*static_cast<CarPlay*>(context);
-    if (s.failed || s.frames.encoding_failed()) return;
-    s.stage=F15_STAGE_DISPLAY;
-    if (s.claimed && s.hud.release(s.client,CHS_DISPLAY_HUD,CHS_AREA_MAP)!=CHS_OK) {
-      s.failed=true;
-      return;
+    if (s.display_result!=Delivery::Waiting || s.frames.encoding_failed()) return;
+    if (s.claimed) {
+      if (!s.display_ready()) return;
+      if (s.hud.release(s.client,CHS_DISPLAY_HUD,CHS_AREA_MAP)!=CHS_OK) {
+        s.display_result=Delivery::Rejected;
+        return;
+      }
     }
     // The client may cache its own map ownership for five seconds.
     // Reacquire fresh capabilities after a known owner releases its card.
