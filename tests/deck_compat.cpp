@@ -1,6 +1,6 @@
 // Standalone check against the pinned public iDriveDeck fake HMI only.
 // Never link this file to BMW libraries. See docs/DECK_VIEW.md.
-#include "f15_deck_view.hpp"
+#include "f15_deck_session.hpp"
 #include "fake_bmw.h"
 #include <cstdio>
 #include <cstdlib>
@@ -140,6 +140,97 @@ void bootmod(bmw::PluginApp& app) {
   CHECK(reads==1 && fake_posts.empty());
   fake_reset();
 }
+// Original host-only application owner. The fake framework does not deliver
+// lifecycle callbacks automatically. Invoke them through the public base.
+class F15Display : public bmw::PluginApp {
+ public:
+  F15Display(bmw::IDispatcher& dispatcher,bmw::RHMIInterfaceVersion version,
+             const bmw::Bundle& config,const bmw::Bundle& resources,uint32_t id)
+    : bmw::PluginApp(dispatcher,bmw::BasicString<char>("F15 Display"),1u,0u,
+                     version,config,resources),clock(10),reads(0),menu(id),session(*this,clock) {}
+  virtual bool onInit() {
+    f15_config config=f15_config_init();
+    config.context=&reads;
+    config.access=menu==F15_ENGINE_CODES ? F15_READ_ENGINE : F15_READ_SETTINGS;
+    config.read_engine=report;
+    config.read_settings=settings;
+    return session.onInit(menu,config);
+  }
+  virtual bool deactivate() { return session.deactivate(); }
+  virtual bool onFinalize() { return session.onFinalize(); }
+  bool refresh() { return session.refreshSettings(); }
+  bool repaint() { return session.repaint(); }
+
+  uint64_t clock;
+  unsigned reads;
+ private:
+  const uint32_t menu;
+  f15::DeckSession<bmw::PluginApp,bmw::BasicString<char>,bmw::Parcel,Handler> session;
+};
+
+bool visibility(unsigned state,bool visible) {
+  bmw::Parcel event(visible);
+  return fake_fire(state,11,event);
+}
+
+void engineLifecycle(F15Display& display) {
+  fake_reset();
+  bmw::PluginApp& app=display;
+  bmw::Parcel empty;
+  CHECK(app.onInit() && !app.onInit());
+  CHECK(!fake_fire(0,23,empty) && !display.reads && fake_updates.empty());
+  CHECK(!fake_fire(101,11,empty));
+  CHECK(visibility(101,true) && !display.reads);
+  expect(80,"Read engine codes");
+  ++display.clock;
+  CHECK(fake_fire(0,23,empty) && display.reads==1);
+  fake_updates.clear();
+  CHECK(fake_fire(0,29,empty));
+  expect(81,"A00500 Pending");
+  fake_updates.clear();
+  CHECK(visibility(101,true) && display.reads==1);
+  expect(81,"A00500 Pending"); // duplicate show preserves the second page
+  fake_updates.clear();
+  CHECK(!visibility(102,true) && !fake_fire(0,23,empty));
+  CHECK(!fake_fire(0,25,empty) && !fake_fire(0,27,empty));
+  CHECK(visibility(101,true) && visibility(102,false));
+  CHECK(fake_fire(0,29,empty) && display.reads==1);
+  CHECK(visibility(101,false) && !fake_fire(0,23,empty));
+  CHECK(visibility(101,true) && app.deactivate());
+  CHECK(!fake_fire(0,23,empty) && !display.repaint());
+  CHECK(visibility(101,true) && app.onFinalize());
+  fake_updates.clear();
+  CHECK(!visibility(101,true) && !fake_fire(0,23,empty) && !fake_fire(0,29,empty));
+  CHECK(!app.onInit() && !app.onFinalize() && display.reads==1);
+  CHECK(fake_updates.empty() && fake_posts.empty());
+  fake_reset();
+}
+
+void settingsLifecycle(F15Display& display) {
+  fake_reset();
+  bmw::PluginApp& app=display;
+  bmw::Parcel empty;
+  CHECK(app.onInit() && !display.refresh());
+  CHECK(visibility(100,true) && visibility(102,true) && visibility(100,false));
+  CHECK(visibility(103,true) && visibility(104,true) && !display.reads);
+  for (unsigned id=21;id<=33;++id) CHECK(!fake_fire(0,id,empty));
+  fake_updates.clear();
+  CHECK(display.refresh() && display.reads==1);
+  expect(50,"Map 3");
+  expect(51,"Open");
+  expect(52,"Off");
+  expect(53,"8");
+  fake_updates.clear();
+  display.clock+=2000;
+  CHECK(display.repaint());
+  for (unsigned model=50;model<=53;++model) expect(model,"Unknown");
+  CHECK(visibility(104,false) && !display.refresh());
+  CHECK(visibility(100,true) && app.onFinalize());
+  fake_updates.clear();
+  CHECK(!visibility(100,true) && !display.refresh() && !display.repaint());
+  CHECK(display.reads==1 && fake_updates.empty() && fake_posts.empty());
+  fake_reset();
+}
 } // namespace
 
 int main() {
@@ -152,5 +243,9 @@ int main() {
                            1u,0u,version,configuration,resources);
   engine(engineApp);
   bootmod(tuningApp);
+  F15Display diagnostics(dispatcher,version,configuration,resources,F15_ENGINE_CODES);
+  F15Display preferences(dispatcher,version,configuration,resources,F15_BOOTMOD3);
+  engineLifecycle(diagnostics);
+  settingsLifecycle(preferences);
   std::printf("Pinned iDriveDeck fake HMI: %u checks passed.\n",checks);
 }

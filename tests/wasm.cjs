@@ -27,6 +27,17 @@ for (const name of ['approach','near','turn','next','empty']) {
   api.dropFrame();
   assert.ok(source.every(byte=>byte===0));
 }
+// Compare the same cut-through failure as the native conversion test. A
+// rejected imported frame must leave no readable bytes in the working area.
+for (const name of ['approach','near','turn','next']) {
+  const image = rgba(fs.readFileSync('fixtures/'+name+'.bgra'));
+  for (const row of [30,33,36]) {
+    source.set(image);
+    source.fill(255,row*288*4,(row+1)*288*4);
+    assert.equal(api.processFrame(source.length),0,'partial card '+name+' row '+row);
+    assert.ok(source.every(byte=>byte===0));
+  }
+}
 for (const length of [-1,0,1,source.length-1,source.length+1]) {
   source.fill(255);
   assert.equal(api.processFrame(length),0);

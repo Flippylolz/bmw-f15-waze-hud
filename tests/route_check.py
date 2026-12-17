@@ -31,8 +31,8 @@ def invoke(args, expected):
     assert PRIVATE not in output + errors
     if expected == 2:
         assert not output and errors in (
-            "Usage: route_check.py FPS CLIP.i420 LABELS.txt\n",
-            "Check the two input files, frame rate and local replay build.\n")
+            "Usage: route_check.py FPS CLIP.i420 LABELS.txt [--reference-bgra|--reference-opaque HUD.bgra]\n",
+            "Check the input files, frame rate and local replay build.\n")
         return None
     assert not errors
     data = json.loads(output)
@@ -68,6 +68,115 @@ def test_patterns():
                                   unexpected=sum(max(0, b-a) for a, b in zip(wanted, seen)),
                                   expected_withdrawals=len(expected), actual_withdrawals=len(actual),
                                   correct_withdrawals=len(expected & actual), terminal_clear=seen[-1])
+
+
+def source_frame(points):
+    """Draw in source coordinates, independently of any renderer or replay result."""
+    y = bytearray([144]) * (288 * 150)
+    if points:
+        y[:288 * 72] = bytes(288 * 72)
+    for x, row in points:
+        y[row * 288 + 1 + x] = 255
+    return bytes(y) + bytes([128]) * 21600
+
+
+def target_frame(points, opaque=False):
+    pixels = bytearray(b"\0\0\0\xff" * (286 * 150) if opaque else BLACK)
+    for x, row in points:
+        offset = 4 * (row * 286 + x)
+        # Deliberately use a different colour, at the exact threshold.
+        pixels[offset:offset+4] = bytes((0, 0, 28, 255))
+    return bytes(pixels)
+
+
+def test_reference():
+    # Check all three colour lanes and both image corners. Low neighbouring
+    # channels do not invalidate a lit pixel. Colour alone is free to change.
+    corners = {(0, 0), (1, 0), (285, 149)}
+    coloured = (bytes((28, 1, 0, 255, 0, 28, 27, 255)) + BLACK[8:-4]
+                + bytes((0, 0, 28, 255)))
+    masks = CHECK["measure"](b"1", BytesIO(coloured + BLACK), BytesIO(target_frame(corners, True)), True)
+    assert masks["different_frames"] == 0 and masks["shared_pixels"] == 3
+    # A mirrored arrow has the same lit count as its counterpart. A check
+    # based only on brightness, card presence or total area would miss it.
+    right = {(x, y) for y in range(18, 27) for x in range(18, 57)}
+    right |= {(x, y) for y in range(9, 36) for x in range(51, 65 - abs(y-22))}
+    left = {(82-x, y) for x, y in right}
+    distance = {(x, y) for y in range(9, 36) for x in range(94, 178) if x % 22 < 9}
+    street = {(x, y) for y in range(51, 61) for x in range(83, 242) if x % 11 < 6}
+    full = right | distance | street
+    reversed_turn = left | distance | street
+    blank = set()
+    with tempfile.TemporaryDirectory() as work:
+        base = Path(work) / PRIVATE
+        raw, truth, reference = (base.with_suffix(ext) for ext in (".i420", ".txt", ".bgra"))
+        args = ["30", str(raw), str(truth)]
+        native = [*args, "--reference-bgra", str(reference)]
+        matte = [*args, "--reference-opaque", str(reference)]
+
+        def verify(actual, expected, opaque=False):
+            raw.write_bytes(b"".join(map(source_frame, actual)))
+            truth.write_bytes(b"".join(b"1\n" if mask else b"0\n" for mask in expected))
+            data = b"".join(target_frame(mask, opaque) for mask in expected)
+            reference.write_bytes(data)
+            before = reference.stat().st_mtime_ns
+            result = invoke(matte if opaque else native, int(actual != expected))
+            assert reference.read_bytes() == data and reference.stat().st_mtime_ns == before
+            assert result["shared_pixels"] == sum(len(a & b) for a, b in zip(actual, expected))
+            assert result["missing_pixels"] == sum(len(b - a) for a, b in zip(actual, expected))
+            assert result["extra_pixels"] == sum(len(a - b) for a, b in zip(actual, expected))
+            assert result["different_frames"] == sum(a != b for a, b in zip(actual, expected))
+            assert result["different_visible"] == sum(bool(a and b and a != b) for a, b in zip(actual, expected))
+            return result
+
+        route = [full, blank, reversed_turn]
+        assert verify(route, route) == verify(route, route, True)
+        # A dropped street, a mirrored turn, a one-pixel error and an extra
+        # highlight all remain visible and pass the legacy label-only check.
+        visible = [full - street, reversed_turn, full - {(25, 20)}, full | {(127, 43)}]
+        result = verify(visible, [full] * 4)
+        assert result["different_visible"] == 4 and not result["missed"] and not result["unexpected"]
+        assert "different_frames" not in invoke(args, 0)
+        assert verify([full - street], [full])["missing_pixels"] == len(street)
+        assert verify([blank, full], [full, blank], True)["different_visible"] == 0
+        # A visible card can lose the entire arrow while keeping both text
+        # regions. Check the comparator independently of any player heuristic.
+        original = target_frame(full)
+        without_arrow = target_frame(full - right)
+        lost = CHECK["measure"](b"1", BytesIO(without_arrow + BLACK), BytesIO(original))
+        assert lost["different_visible"] == 1 and lost["missing_pixels"] == len(right)
+        assert lost["extra_pixels"] == 0 and lost["shared_pixels"] == len(distance | street)
+        verify([full], [full])
+        invoke(matte, 2)
+        for bad in (b"", BLACK, BLACK[:-1], BLACK + b"x", target_frame(full, True),
+                    bytes((0, 0, 0, 128)) + original[4:], bytes((0, 0, 255, 0)) + original[4:],
+                    bytes((27, 0, 0, 255)) + original[4:]):
+            reference.write_bytes(bad)
+            invoke(native, 2)
+        reference.write_bytes(target_frame(full))
+        truth.write_bytes(b"0\n")
+        invoke(native, 2)
+        truth.write_bytes(b"1\n")
+        invoke([*args, "--reference-bgra"], 2)
+        invoke([*args, "--unknown", PRIVATE], 2)
+        link = Path(work) / "link"
+        link.symlink_to(reference)
+        invoke([*native[:-1], str(link)], 2)
+        child = MagicMock()
+        child.__enter__.return_value = child
+        child.stdout = BytesIO(original + BLACK)
+        child.stderr = BytesIO(b"frames=1 cards=1 blank=0 rejected=0 clears=1 output=2\n")
+        # Ensure an edit to just the reference invalidates a pixel-perfect match.
+        child.wait.side_effect = lambda: reference.write_bytes(b"")
+        with patch.object(subprocess, "Popen", return_value=child):
+            invoke(native, 2)
+        # Arrival of a truncated frame after the initial file length check.
+        try:
+            CHECK["measure"](b"0", BytesIO(BLACK), BytesIO(BLACK[:-1]))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Truncated reference passed")
 
 
 def test():
@@ -171,9 +280,10 @@ def test():
             timer.assert_called_once_with(30, child.kill)
             child.kill.assert_called_once_with()
             timer.return_value.join.assert_called_once_with()
-    print("Route check passed for 1,296 patterns, real pixels, damaged inputs, deadlines and privacy.")
+    print("Route check passed for 1,296 patterns, both reference formats, pixel errors, deadlines and privacy.")
 
 
 if __name__ == "__main__":
     test_patterns()
+    test_reference()
     test()

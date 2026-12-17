@@ -105,8 +105,12 @@ class Session {
     unsigned end=start;
     while (end<H*3/5 && bar.barRowBlack(end)*5>=W*2) ++end;
     if (end==H*3/5 || (end-start)*8<H) return discard(Reason::Ambiguous);
+    // A bright tear may be mistaken for the bottom of the bar. If a
+    // second bar starts below it, do not show a clipped first fragment.
+    for (unsigned y=end+1;y<H*3/5;y++)
+      if (bar.barRowBlack(y)*5>=W*3) return discard(Reason::Ambiguous);
     bar.barCrop(); // actual CarPlay Advanced beta.16 method, unmodified
-    if (!normalize()) return discard(Reason::Missing);
+    if (!normalize(start,end)) return discard(Reason::Missing);
     last_ms = in.captured_ms;
     visible = true;
     return {Outcome::Present, Reason::Ready};
@@ -117,18 +121,36 @@ class Session {
  private:
   // All channels are copied explicitly, so a padded input or an unaligned span
   // can never become an unaligned uint32_t load. Transparent pixels are zero.
-  bool normalize() {
-    unsigned lit=0;
-    for(unsigned y=0;y<H;y++) for(unsigned x=0;x<W;x++) {
-      const uint8_t *p=scratch+(y*W+x)*4;
-      uint32_t v=0;
-      if(p[3]>=128) {
-        v=0xff000000u | (uint32_t(p[2])<<16) | (uint32_t(p[1])<<8) | p[0];
-        ++lit;
+  bool normalize(unsigned start,unsigned end) {
+    // The test layout has a left symbol beside the distance, above the
+    // street. Require sustained detail on both sides, without interpreting
+    // any text or drawing a replacement for a missing instruction.
+    const unsigned limit=start+(end-start)*2/3;
+    unsigned run=0, edge=0;
+    bool paired=false;
+    for(unsigned y=0;y<H;y++) {
+      unsigned symbol=0, text=0;
+      for(unsigned x=0;x<W;x++) {
+        const uint8_t *p=scratch+(y*W+x)*4;
+        uint32_t v=0;
+        if(p[3]>=128) {
+          v=0xff000000u | (uint32_t(p[2])<<16) | (uint32_t(p[1])<<8) | p[0];
+          if (p[0]>=64 || p[1]>=64 || p[2]>=64) {
+            // Separate the regions so one small patch cannot count twice.
+            if (x<W/4) ++symbol;
+            if (x>=W/3) ++text;
+            // A stroke in the icon's core hitting the bottom edge is
+            // consistent with a severed arrow, even without a second bar.
+            if (y+1==end && x<W/5) ++edge;
+          }
+        }
+        output[y*W+x]=v;
       }
-      output[y*W+x]=v;
+      if (y<limit && symbol>=4 && text>=4) {
+        if (++run>=8) paired=true;
+      } else run=0;
     }
-    return lit>=16;  // discard isolated specks, never synthesise a manoeuvre
+    return paired && edge<4;
   }
   Decision relinquish(uint64_t now) {
     reset(now, Reason::Factory);

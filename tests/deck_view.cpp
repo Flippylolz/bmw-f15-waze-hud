@@ -1,6 +1,6 @@
 // Independent C++98 HMI stand-in. The separate pinned compatibility test
 // exercises the same bridge with the upstream framework test double.
-#include "f15_deck_view.hpp"
+#include "f15_deck_session.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -17,14 +17,23 @@ void check(bool passed,int line) {
 }
 #define CHECK(x) check(!!(x),__LINE__)
 
-struct Input {};
+struct Error {};
+struct Input {
+  int value;
+  explicit Input(int flag=-1) : value(flag) {}
+  bool readBool(bool& out) const {
+    if (value==-2) throw Error();
+    if (value==-1) return false;
+    out=value!=0;
+    return true;
+  }
+};
 struct Handler {
   void *m_obj;
   bool (*m_exec)(void *,const Input&);
 };
 class Screen;
 typedef f15::DeckView<Screen,std::string,Input,Handler> View;
-struct Error {};
 
 class Screen {
  public:
@@ -257,6 +266,203 @@ void failedDisplay() {
   CHECK(third.incident(event,saved) && event.stage==F15_STAGE_RENDER);
   CHECK(!entry.send(23) && entry.logs==1);
 }
+// Exercise the owner through the same two addHandler overloads as the
+// upstream fake. This independent dispatcher can also inject failures.
+class Display {
+ public:
+  Handler states[5],actions[30];
+  uint64_t now;
+  f15::DeckSession<Display,std::string,Input,Handler> session;
+  unsigned handlers,writes,reads,logs;
+  unsigned failBinding,failModel;
+  bool throwRead,throwLog;
+  std::string labels[100];
+
+  Display() : states(),actions(),now(100),session(*this,now),
+              handlers(0),writes(0),reads(0),logs(0),failBinding(0),failModel(0),
+              throwRead(false),throwLog(false) {}
+  bool visible(unsigned state,int flag) {
+    const Handler& h=states[state-100];
+    return h.m_exec && h.m_exec(h.m_obj,Input(flag));
+  }
+  bool fire(unsigned action) {
+    const Handler& h=actions[action];
+    return h.m_exec && h.m_exec(h.m_obj,Input());
+  }
+  void checkLocked() {
+    CHECK(!session.onInit(F15_ENGINE_CODES,f15_config_init()));
+    CHECK(!session.onFinalize() && !session.deactivate());
+    CHECK(!session.repaint() && !session.refreshSettings());
+    CHECK(!fire(23) && !visible(101,1) && !visible(100,1));
+    f15_incident event;
+    uint32_t saved;
+    CHECK(!session.incident(event,saved));
+  }
+  void bind(Handler& slot,const Handler& callback) {
+    CHECK(!slot.m_exec && callback.m_obj && callback.m_exec);
+    slot=callback;
+    checkLocked();
+    if (++handlers==failBinding) throw Error();
+  }
+  void addHandler(unsigned state,unsigned action,const Handler& callback) {
+    CHECK(state>=100 && state<=104 && action==11);
+    bind(states[state-100],callback);
+  }
+  void addHandler(unsigned action,const Handler& callback) {
+    CHECK(action==23 || action==29);
+    bind(actions[action],callback);
+  }
+  void updateModel(unsigned id,const std::string& value) {
+    CHECK(id<100);
+    checkLocked();
+    if (id==failModel) throw Error();
+    ++writes;
+    labels[id]=value;
+  }
+};
+
+extern "C" int sessionSave(void *ctx,const f15_incident *event) {
+  Display& display=*static_cast<Display*>(ctx);
+  display.checkLocked();
+  CHECK(event->version==F15_INCIDENT_ABI && event->area==F15_AREA_IDRIVE);
+  ++display.logs;
+  if (display.throwLog) throw Error();
+  return 1;
+}
+extern "C" uint32_t sessionRead(void *ctx,f15_report *out) {
+  Display& display=*static_cast<Display*>(ctx);
+  display.checkLocked();
+  ++display.reads;
+  if (display.throwRead) throw Error();
+  const char sample[]="Engine: 5 codes\nA00100  status 08\nA00200  status 04\n"
+                      "A00300  status 08\nA00400  status 04\nA00500  status 08\n";
+  const uint32_t result=f15_decode_deck(sample,sizeof sample-1,out);
+  out->session=1;
+  out->revision=display.reads;
+  return result;
+}
+extern "C" int sessionSettings(void *ctx,uint64_t now,f15_settings *out) {
+  Display& display=*static_cast<Display*>(ctx);
+  display.checkLocked();
+  out->session=out->profile=1;
+  out->sequence=++display.reads;
+  out->captured_ms=now;
+  out->map=F15_MAP4;
+  return 1;
+}
+f15_config readers(Display& display,uint32_t access) {
+  f15_config c=f15_config_init();
+  c.context=&display;
+  c.access=access;
+  c.read_engine=sessionRead;
+  c.read_settings=sessionSettings;
+  c.rescue.context=&display;
+  c.rescue.save=sessionSave;
+  return c;
+}
+
+void deniedSessions() {
+  Display invalid;
+  CHECK(!invalid.session.onInit(F15_ENGINE_CODES,readers(invalid,F15_READ_ENGINE|F15_CLEAR_ENGINE)));
+  CHECK(!invalid.handlers && !invalid.session.onInit(F15_ENGINE_CODES,readers(invalid,F15_READ_ENGINE)));
+  Display write;
+  CHECK(!write.session.onInit(F15_BOOTMOD3,readers(write,F15_CHANGE_SETTINGS)));
+  CHECK(!write.handlers && !write.session.onFinalize());
+  for (unsigned i=0;i<2;++i) {
+    Display denied;
+    f15_config c=readers(denied,i ? F15_READ_ENGINE : 0);
+    if (i) c.read_engine=0;
+    CHECK(denied.session.onInit(F15_ENGINE_CODES,c));
+    CHECK(denied.handlers==2 && !denied.fire(23) && !denied.fire(29));
+    CHECK(denied.visible(101,1) && !denied.fire(23) && !denied.reads);
+    CHECK(denied.session.onFinalize());
+  }
+}
+
+void engineSession() {
+  Display d;
+  f15_incident event;
+  uint32_t saved;
+  CHECK(!d.session.incident(event,saved));
+  CHECK(d.session.onInit(F15_ENGINE_CODES,readers(d,F15_READ_ENGINE)));
+  CHECK(!d.session.incident(event,saved));
+  CHECK(d.handlers==4 && !d.fire(23) && !d.reads && !d.writes);
+  CHECK(!d.session.repaint() && !d.session.refreshSettings());
+  CHECK(d.visible(101,1) && !d.fire(29) && !d.session.refreshSettings());
+  CHECK(!d.fire(25) && !d.fire(27) && !d.reads);
+  CHECK(d.fire(23) && d.fire(29) && d.labels[81]=="A00500 Stored");
+  CHECK(d.visible(101,1) && d.labels[81]=="A00500 Stored" && d.reads==1);
+  CHECK(!d.visible(101,-1) && !d.fire(23)); // malformed visibility fails closed
+  CHECK(d.visible(101,1) && !d.visible(102,1) && !d.fire(29));
+  CHECK(d.visible(101,1) && d.visible(102,0) && d.fire(29)); // delayed hide
+  CHECK(d.visible(101,0) && !d.fire(23) && !d.session.repaint());
+  CHECK(d.visible(101,1) && d.session.deactivate() && !d.fire(29));
+  CHECK(d.visible(101,1) && d.session.onFinalize());
+  CHECK(!d.visible(101,1) && !d.fire(23) && !d.fire(29));
+  CHECK(!d.session.onFinalize() && !d.session.onInit(F15_ENGINE_CODES,readers(d,F15_READ_ENGINE)));
+  CHECK(!d.session.incident(event,saved) && d.reads==1 && !d.logs);
+}
+
+void settingsSession() {
+  Display d;
+  CHECK(d.session.onInit(F15_BOOTMOD3,readers(d,F15_READ_SETTINGS)));
+  CHECK(d.handlers==4 && !d.session.refreshSettings());
+  CHECK(d.visible(100,1) && d.visible(102,1) && d.visible(103,1) && d.visible(104,1));
+  CHECK(d.visible(100,0) && !d.reads && d.labels[50]=="Unknown");
+  CHECK(d.session.refreshSettings() && d.labels[50]=="Map 4" && d.reads==1);
+  d.now+=2000;
+  CHECK(d.session.repaint() && d.labels[50]=="Unknown" && d.reads==1);
+  CHECK(d.visible(104,0) && !d.session.refreshSettings());
+  CHECK(d.session.onFinalize() && !d.visible(100,1) && !d.session.repaint());
+}
+
+void clockRollback() {
+  Display d;
+  CHECK(d.session.onInit(F15_ENGINE_CODES,readers(d,F15_READ_ENGINE)));
+  CHECK(d.visible(101,1));
+  --d.now;
+  CHECK(!d.session.repaint() && !d.fire(23) && !d.reads);
+  d.now=101;
+  CHECK(d.visible(101,1) && d.fire(23));
+  d.now=100;
+  CHECK(!d.fire(23) && !d.session.repaint() && d.reads==1);
+  d.now=102;
+  CHECK(d.visible(101,1) && d.labels[81].empty() && d.reads==1);
+  CHECK(d.session.onFinalize());
+  f15_incident event;
+  uint32_t saved;
+  CHECK(d.session.incident(event,saved) && saved && d.logs==2);
+  CHECK(event.stage==F15_STAGE_CLOCK && event.reason==F15_REASON_INVALID);
+}
+
+void sessionFailures() {
+  const unsigned stages[]={F15_STAGE_SETUP,F15_STAGE_DISPATCH,F15_STAGE_READ_ENGINE,
+                           F15_STAGE_RENDER,F15_STAGE_RENDER};
+  for (unsigned i=0;i<5;++i) {
+    Display d;
+    if (i==0) d.failBinding=4; // both visibility routes and first read were bound
+    d.throwLog=i==1;
+    CHECK(d.session.onInit(F15_ENGINE_CODES,readers(d,F15_READ_ENGINE))==(i!=0));
+    if (i) CHECK(d.visible(101,1));
+    if (i==1) CHECK(!d.visible(101,-2));
+    if (i==2) {
+      d.throwRead=true;
+      CHECK(!d.fire(23));
+    }
+    if (i==3 || i==4) {
+      d.failModel=81;
+      if (i==3) CHECK(!d.session.repaint());
+      else CHECK(!d.fire(23));
+    }
+    f15_incident event;
+    uint32_t saved;
+    CHECK(d.session.incident(event,saved) && event.stage==stages[i]);
+    CHECK(event.reason==F15_REASON_EXCEPTION && saved==unsigned(!d.throwLog));
+    CHECK(!d.visible(101,1) && !d.fire(23) && !d.fire(29));
+    CHECK(!d.session.onFinalize() && !d.session.repaint() && !d.session.deactivate());
+    CHECK(d.logs==1 && d.reads==unsigned(i==2 || i==4));
+  }
+}
 } // namespace
 
 int main() {
@@ -266,5 +472,10 @@ int main() {
   failedSetup(false);
   failedSetup(true);
   failedDisplay();
+  deniedSessions();
+  engineSession();
+  settingsSession();
+  clockRollback();
+  sessionFailures();
   std::printf("Deck read-only view: %u checks passed.\n",checks);
 }

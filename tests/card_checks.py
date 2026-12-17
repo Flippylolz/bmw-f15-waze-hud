@@ -96,6 +96,14 @@ def run(work):
     yuv = first[1::4] + bytes([128]) * (288 * 150 // 2)
     result = convert(yuv, "i420")
     assert result == convert(grey) and any(result[0])
+    # A bright scan line through the banner used to keep a partial arrow
+    # and remove the street. Neither input format should show that fragment.
+    for row in (30, 33, 36):
+        broken = bytearray(first)
+        broken[row*288*4:(row+1)*288*4] = bytes([255]) * (288*4)
+        assert not any(convert(broken)[0])
+        broken_yuv = broken[1::4] + bytes([128]) * (288 * 150 // 2)
+        assert not any(convert(broken_yuv, "i420")[0])
     verify_png(convert(yuv, "i420", "png")[0], result[0], 286)
     convert(yuv[:-1], "i420", status=2)
     convert(yuv + b"0", "i420", status=2)

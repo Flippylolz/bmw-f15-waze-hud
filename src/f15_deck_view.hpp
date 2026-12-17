@@ -6,6 +6,8 @@
 
 namespace f15 {
 
+template<class App,class Text,class Parcel,class Handler> class DeckSession;
+
 // The owner supplies the actual HMI, class types and a monotonic millisecond
 // clock sample updated on its serial event loop. They must outlive the view.
 template<class App,class Text,class Parcel,class Handler>
@@ -13,24 +15,13 @@ class DeckView {
  public:
   DeckView(App& hmi,uint64_t& clock)
     : owner(hmi),now(clock),host(),app(0),setup(),saved(0),binding(false) {}
-  ~DeckView() { f15_host_close(&host); }
+  ~DeckView() { retire(); }
 
   // Bind once to a dedicated HMI instance. Its dispatcher must release all
   // handlers before this object is destroyed, even on a failed registration.
   bool open(uint32_t id,const f15_config& config) {
-    if (binding || setup.version) return false;
-    if (id!=F15_ENGINE_CODES && id!=F15_BOOTMOD3) return false;
-    const unsigned allowed=id==F15_ENGINE_CODES ? F15_READ_ENGINE : F15_READ_SETTINGS;
-    if (config.abi!=F15_HOST_ABI || config.size!=sizeof config || (config.access&~allowed))
-      return false;
-    // Do not retain providers for another app or any operation that can write.
-    f15_config input=f15_config_init();
-    input.rescue=config.rescue;
-    input.context=config.context;
-    input.access=config.access;
-    if (input.access==F15_READ_ENGINE) input.read_engine=config.read_engine;
-    if (input.access==F15_READ_SETTINGS) input.read_settings=config.read_settings;
-    if (!f15_host_open(&host,&input)) return false;
+    f15_config input;
+    if (!prepare(id,config,input)) return false;
     if (input.read_engine) {
       binding=true;
 #if defined(__EXCEPTIONS) || defined(__cpp_exceptions)
@@ -56,6 +47,35 @@ class DeckView {
     return true;
   }
 
+ private:
+  // A session registers its own guarded delegates. Both paths use the same
+  // permission checks, provider allowlist and C host.
+  friend class DeckSession<App,Text,Parcel,Handler>;
+  void retire() {
+    app=0;
+    f15_host_close(&host);
+  }
+  bool hasPage() {
+    f15_status status;
+    return f15_host_view(&host,&status) && status.app;
+  }
+  bool prepare(uint32_t id,const f15_config& config,f15_config& input) {
+    if (binding || setup.version) return false;
+    if (id!=F15_ENGINE_CODES && id!=F15_BOOTMOD3) return false;
+    const unsigned allowed=id==F15_ENGINE_CODES ? F15_READ_ENGINE : F15_READ_SETTINGS;
+    if (config.abi!=F15_HOST_ABI || config.size!=sizeof config || (config.access&~allowed))
+      return false;
+    // Do not retain providers for another app or any operation that can write.
+    input=f15_config_init();
+    input.rescue=config.rescue;
+    input.context=config.context;
+    input.access=config.access;
+    if (input.access==F15_READ_ENGINE) input.read_engine=config.read_engine;
+    if (input.access==F15_READ_SETTINGS) input.read_settings=config.read_settings;
+    return f15_host_open(&host,&input)!=0;
+  }
+
+ public:
   // Native HMI navigation is separate from application actions. Synchronise
   // a known visible screen and populate its models without initiating a read.
   bool show(uint32_t state) {
