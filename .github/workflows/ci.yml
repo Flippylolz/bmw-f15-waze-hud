@@ -6,6 +6,11 @@ on:
   pull_request:
   merge_group:
   workflow_dispatch:
+    inputs:
+      refresh_pr:
+        description: PR number for an independent upstream refresh check
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -71,9 +76,29 @@ jobs:
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      REFRESH_PR: ${{ inputs.refresh_pr || github.event.pull_request.number }}
+      TESTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - name: Require all four security scans
         env:
           MATRIX_RESULT: ${{ needs.codeql.result }}
         run: test "$MATRIX_RESULT" = success
+      - name: Load the verifier from protected main
+        if: >-
+          (github.event_name == 'workflow_dispatch' && (inputs.refresh_pr != '' || startsWith(github.ref, 'refs/heads/ci/refresh-'))) ||
+          (github.event_name == 'pull_request' && startsWith(github.head_ref, 'ci/refresh-'))
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Rebuild the proposed refresh and check the complete PR tree
+        if: >-
+          (github.event_name == 'workflow_dispatch' && (inputs.refresh_pr != '' || startsWith(github.ref, 'refs/heads/ci/refresh-'))) ||
+          (github.event_name == 'pull_request' && startsWith(github.head_ref, 'ci/refresh-'))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I -B tools/refresh_pr.py --verify "$REFRESH_PR" "$TESTED_SHA"

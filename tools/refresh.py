@@ -17,6 +17,7 @@ CHANNELS = {
     "hudplus": ("LeongKY/HUD-Plus", r"v(\d+)\.(\d+)\.(\d+)"),
     "carplay": ("st1ng/nbtevo-carplay-advanced", r"v2\.0\.0-beta\.(\d+)"),
 }
+REPOSITORY_IDS = {"clusterhud": 1488635844, "hudplus": 1491658260, "carplay": 1456894151}
 MAX_FILE = 1024 * 1024
 
 
@@ -26,7 +27,8 @@ def require(ok, message):
 
 
 def api(repo, path):
-    return json.loads(subprocess.check_output(["gh", "api", "repos/" + repo + "/" + path]))
+    route = "repos/" + repo + ("/" + path if path else "")
+    return json.loads(subprocess.check_output(["gh", "api", route]))
 
 
 def select(name, current, releases):
@@ -133,6 +135,9 @@ def proposal(name, root=ROOT):
     pin = pins[name]
     repo = CHANNELS[name][0]
     require(pin["repository"] == repo, "unexpected upstream")
+    upstream = api(repo, "")
+    require(upstream["id"] == REPOSITORY_IDS[name] and upstream["full_name"] == repo,
+            "upstream repository identity changed")
     old, tag = pin["commit"], pin["ref"]
     releases = api(repo, "releases?per_page=100")
     new_tag = select(name, tag, releases)

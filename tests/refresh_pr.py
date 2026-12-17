@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "refresh_pr.py"
 PUBLISH = runpy.run_path(str(SCRIPT))
 REPO = PUBLISH["REPO"]
+RID, BOT, CID = PUBLISH["REPO_ID"], PUBLISH["BOT_ID"], PUBLISH["CI_ID"]
 BASE, HEAD, TREE, RELEASE = (char * 40 for char in "1234")
 BRANCH = "ci/refresh-carplay-" + RELEASE[:12]
 PINS = json.loads((ROOT / "vendor/origins.json").read_text())
@@ -26,11 +27,20 @@ class FakeGitHub:
         self.case = case
         self.events = []
         self.pr = {
-            "user": {"login": "github-actions[bot]"}, "state": "open", "draft": False, "number": 7,
-            "base": {"ref": "main", "sha": BASE}, "html_url": "local-pr",
-            "head": {"repo": {"full_name": REPO}, "ref": BRANCH, "sha": HEAD},
+            "user": {"login": "github-actions[bot]", "id": BOT, "type": "Bot"},
+            "state": "open", "draft": False, "number": 7, "labels": [],
+            "base": {"ref": "main", "sha": BASE, "repo": {"id": RID}}, "html_url": "local-pr",
+            "head": {"repo": {"full_name": REPO, "id": RID}, "ref": BRANCH, "sha": HEAD},
             "mergeable_state": "clean",
         }
+        if case == "forged-label":
+            self.pr["user"]["id"] = 99
+            self.pr["labels"] = [{"name": "automerge"}, {"name": "refresh"}]
+        if case == "lookalike":
+            self.pr["head"]["repo"]["id"] = 4242
+        if case == "draft":
+            self.pr["draft"] = True
+        self.delta = {}
         self.dispatch = False
         self.verified = False
 
@@ -55,7 +65,9 @@ class FakeGitHub:
             check_id = 1 if case == "wrong-app" or (case == "unprotected" and self.verified) else 15368
             return [{"type": "another-rule"}, {"type": "required_status_checks", "parameters": {
                 "strict_required_status_checks_policy": True, "required_status_checks": [
-                    {"context": "different"}, {"context": "F15 coverage gate", "integration_id": check_id}]}}]
+                    {"context": "different", "integration_id": 1},
+                    {"context": "F15 change scan", "integration_id": 15368},
+                    {"context": "F15 coverage gate", "integration_id": check_id}]}}]
         if route.startswith("pulls?"):
             assert route.endswith("Flippylolz:" + BRANCH)
             if case == "closed":
@@ -67,6 +79,19 @@ class FakeGitHub:
             return []
         if route == "git/commits/" + BASE:
             return {"tree": {"sha": "base-tree"}}
+        if route.startswith("git/trees/"):
+            entries = [{"mode": "100644", "type": "blob", "path": "README.md", "sha": "readme"}]
+            on_head = route == "git/trees/" + HEAD + "?recursive=1"
+            for path, data in self.delta.items():
+                entries.append({"mode": "100644", "type": "blob", "path": path,
+                                "sha": PUBLISH["UPSTREAM"]["AUDIT"]["blob"](data) if on_head else "old"})
+            if on_head and case == "tree-extra":
+                entries.append(dict(entries[0], path=".github/workflows/extra.yml"))
+            if on_head and case == "tree-edited":
+                entries[-1]["sha"] = "unreviewed"
+            if on_head and case == "tree-mode":
+                entries[0]["mode"] = "120000"
+            return {"tree": entries, "truncated": case == "incomplete"}
         if route == "git/trees":
             assert method == "POST" and payload["base_tree"] == "base-tree"
             assert {row["path"] for row in payload["tree"]} == {
@@ -78,7 +103,8 @@ class FakeGitHub:
                 return [{"ref": "refs/heads/" + BRANCH, "object": {"sha": HEAD}}]
             return []
         if route == "git/commits/" + HEAD:
-            return {"tree": {"sha": "other" if case == "branch-moved" else TREE}, "parents": [{"sha": BASE}]}
+            return {"tree": {"sha": "other" if case == "branch-moved" else TREE},
+                    "parents": [{"sha": BASE}] * (2 if case == "extra-parent" else 1)}
         if route == "git/commits":
             assert method == "POST" and payload["parents"] == [BASE] and payload["tree"] == TREE
             return {"sha": HEAD}
@@ -89,16 +115,26 @@ class FakeGitHub:
             assert method == "POST" and payload["base"] == "main" and payload["head"] == BRANCH
             return self.pr
         if route == "actions/workflows/ci.yml/dispatches":
-            assert method == "POST" and payload == {"ref": BRANCH}
+            assert method == "POST" and payload == {"ref": BRANCH, "inputs": {"refresh_pr": "7"}}
             self.dispatch = True
             return {"workflow_run_id": 88, "html_url": "local-run"}
         if route == "actions/runs/88":
             assert self.verified
-            return {"head_sha": "other" if case == "wrong-sha" else HEAD,
+            return {"head_sha": "other" if case == "wrong-sha" else HEAD, "head_branch": BRANCH,
+                    "repository": {"id": RID}, "workflow_id": 9 if case == "lookalike-workflow" else CID,
+                    "event": "workflow_dispatch", "run_attempt": 2 if case == "rerun" else 1,
+                    "actor": {"id": BOT},
                     "conclusion": "cancelled" if case == "cancelled" else "success"}
         if route == "actions/runs/88/jobs":
-            return {"jobs": [{"name": "F15 coverage gate",
-                              "conclusion": "skipped" if case == "skipped" else "success"}]}
+            jobs = [{"name": key, "conclusion": "success", "head_sha": HEAD}
+                    for key in sorted(PUBLISH["CHECKS"] | PUBLISH["SCANS"])]
+            if case == "skipped":
+                jobs[0]["conclusion"] = "skipped"
+            if case == "missing-scan":
+                jobs = [j for j in jobs if j["name"] != "F15 change scan"]
+            if case == "different-head":
+                jobs[1]["head_sha"] = "other"
+            return {"jobs": jobs}
         if route == "pulls/7":
             if case == "changed":
                 self.pr["head"]["sha"] = "new"
@@ -122,7 +158,9 @@ class FakeGitHub:
 def test_publish():
     cases = {"new", "resume", "closed", "stale-ref", "behind", "wrong-app", "branch-moved",
              "unexpected-author", "extra-file", "unprotected", "failed", "cancelled", "wrong-sha",
-             "skipped", "changed", "blocked", "refused"}
+             "skipped", "changed", "blocked", "refused", "forged-label", "lookalike", "draft",
+             "tree-extra", "tree-edited", "tree-mode", "incomplete", "extra-parent", "lookalike-workflow",
+             "rerun", "missing-scan", "different-head"}
     for case in sorted(cases):
         fake = FakeGitHub(case)
         pins = deepcopy(PINS)
@@ -130,6 +168,7 @@ def test_publish():
         pins["carplay"].update(ref=line + "." + str(int(number) + 1), commit=RELEASE)
         delta = {"vendor/origins.json": json.dumps(pins).encode(), "SOURCES.md": b"source",
                  "vendor/carplay/src/h264sw.h": b"header"}
+        fake.delta = delta
         if case == "extra-file":
             delta[".github/workflows/ci.yml"] = b"unapproved"
         env = dict(ENV)
@@ -155,13 +194,42 @@ def test_publish():
     fake = FakeGitHub("up-to-date")
     def no_updates(cmd, *args, **kwargs):
         if cmd[:2] == ["gh", "api"] and cmd[2].startswith("repos/st1ng/"):
+            if cmd[2] == "repos/" + PINS["carplay"]["repository"]:
+                return json.dumps({"full_name": PINS["carplay"]["repository"],
+                                   "id": PUBLISH["UPSTREAM"]["REPOSITORY_IDS"]["carplay"]}).encode()
             return b"[]" if "releases?" in cmd[2] else json.dumps({"sha": PINS["carplay"]["commit"]}).encode()
         return fake.request(cmd, *args, **kwargs)
     with patch.dict(os.environ, ENV), patch.object(subprocess, "check_output", side_effect=no_updates), \
-            patch.object(sys, "argv", [str(SCRIPT), "carplay"]), redirect_stdout(io.StringIO()):
+            patch.object(sys, "argv", [str(SCRIPT), "--source", "carplay"]), redirect_stdout(io.StringIO()):
         runpy.run_path(str(SCRIPT), run_name="__main__")
     assert all(method == "GET" for method, _ in fake.events)
-    print(f"Refresh PR tests passed for {len(cases) + 1} local GitHub scenarios.")
+    # Independently reconstruct the release under the read-only scanner.
+    verification = ("clean", "forged-label", "lookalike", "tree-extra", "tree-mode",
+                    "tree-edited", "no-update", "wrong-release")
+    for case in verification:
+        fake = FakeGitHub(case)
+        pin = deepcopy(PINS)
+        pin["carplay"]["commit"] = "a" * 40 if case == "wrong-release" else RELEASE
+        fake.delta = {} if case == "no-update" else {"vendor/origins.json": json.dumps(pin).encode()}
+        with patch.object(subprocess, "check_output", side_effect=fake.request), \
+                patch.dict(PUBLISH["UPSTREAM"], {"proposal": lambda _: fake.delta}), redirect_stdout(io.StringIO()):
+            try:
+                PUBLISH["verify_pull"]("7", HEAD)
+            except ValueError:
+                assert case != "clean"
+            else:
+                assert case == "clean"
+        assert all(method == "GET" for method, _ in fake.events)
+    fake = FakeGitHub("lookalike")
+    with patch.object(subprocess, "check_output", side_effect=fake.request), \
+            patch.object(sys, "argv", [str(SCRIPT), "--verify", "7", HEAD]):
+        try:
+            runpy.run_path(str(SCRIPT), run_name="__main__")
+        except ValueError as exc:
+            assert "untrusted refresh PR" in str(exc)
+        else:
+            raise AssertionError("Lookalike PR passed CLI verification")
+    print(f"Refresh PR tests passed for {len(cases) + 2 + len(verification)} local GitHub scenarios.")
 
 
 if __name__ == "__main__":

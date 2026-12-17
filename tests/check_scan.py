@@ -19,7 +19,10 @@ def check(directory):
             for result in run["results"]:
                 alerts += 1
                 rule = re.sub(r"[^a-zA-Z0-9._/-]", "_", result.get("ruleId", "unknown"))
-                print("Security review required for", rule[:120])
+                location = result["locations"][0]["physicalLocation"]
+                file = re.sub(r"[^a-zA-Z0-9._/-]", "_", location["artifactLocation"]["uri"])
+                line = int(location.get("region", {}).get("startLine", 1))
+                print("Security review required for", rule[:120], "in", file[:190], "line", line)
     print(f"CodeQL reports checked: {runs}. Findings: {alerts}.")
     if not runs or alerts:
         raise SystemExit("A clean, complete analysis is required.")

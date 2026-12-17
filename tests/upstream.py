@@ -73,6 +73,8 @@ def responder(name, records):
     def answer(cmd):
         assert cmd[:2] == ["gh", "api"] and len(cmd) == 3
         prefix = "repos/" + PINS[name]["repository"] + "/"
+        if cmd[2] == prefix[:-1]:
+            return json.dumps({"full_name": PINS[name]["repository"], "id": R["REPOSITORY_IDS"][name]}).encode()
         assert cmd[2].startswith(prefix)
         return json.dumps(records[cmd[2][len(prefix):]]).encode()
     return patch.object(subprocess, "check_output", side_effect=answer)
