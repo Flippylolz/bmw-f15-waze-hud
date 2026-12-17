@@ -77,7 +77,7 @@ The simulator, fixture generator and test backend request owner-only file access
 
 ## GitHub Pages
 
-The [public preview](https://flippylolz.github.io/bmw-f15-waze-hud/) serves [the checked HTML](cockpit.html). The same bytes back the homepage and the **Save offline** download. The [browser test](../tests/browser_preview.cjs) uses a loopback server and a disposable Chrome profile. It checks both layouts at eight widths, clicks the download, compares every byte, stops the server and opens the file with network access disabled. It then verifies a fresh route, a simulated map selection and a demo engine read.
+The [public preview](https://flippylolz.github.io/bmw-f15-waze-hud/) serves [the checked HTML](cockpit.html). The same bytes back the homepage and the **Save offline** download. The [browser test](../tests/browser_preview.cjs) uses a loopback server and a disposable Chrome profile. It checks both HUD views and the three-tile menu at eight widths, clicks the download, compares every byte, stops the server and opens the file at `#menu` with network access disabled. It verifies tile reordering and reset, return focus, simulated map selection, demo code counts and the shortcut back to the turn.
 
 The [CI workflow](../.github/workflows/ci.yml) packages the site after **F15 coverage gate** and **F15 change scan** both pass on a push to this repository's `main`. It reads only the tested HTML and the [share image](assets/cockpit.png) from that Git commit. The resulting [Pages artifact](https://github.com/actions/upload-pages-artifact) contains `index.html`, `cockpit.html` and `cockpit.png`. No working directory, logs or diagnostic data are uploaded.
 
@@ -114,7 +114,7 @@ The separate publish job has no checkout. It checks the current `main` revision 
 | Source and isolation checks | Passed | 48 pinned upstream files, six additions or wrapped extracts, two build guard checks and an import screen across the portable test binaries and tools. |
 | [Upstream release checks](UPSTREAMS.md) | Three clean synthetic updates, 11 rejection cases and 40 PR scenarios | Checks source selection, unchanged local files, patch and notice preservation, revision matching and merge refusal when required checks fail or the browser job is absent. |
 | [Standalone comparison](preview.html) | 10 embedded images verified | The two comparison thumbnails in the README match the first pair. Every step has the test suite’s measured size and surface. |
-| [Cockpit](COCKPIT.md) | Driver view and comparison | Both layouts use the same rendered frames and preserve the display handoff. Chrome verifies the download and all three screens offline. |
+| [Cockpit](COCKPIT.md) | Main menu, driver view and comparison | Both layouts use the same rendered frames and preserve the display handoff. Chrome verifies the download, menu and all three screens offline. |
 
 The lab uses st1ng’s fake MOST link. The simulated backends accept only `state-lab` and `state-upstream` under the temporary working directory. Unknown and missing directory names fail before any state file is opened. The fallback link constructor aborts. The Makefile has no vehicle or network driver. The runner screens the host executables for selected networking and process-creation imports with `nm`. The import screen only covers the symbols on its list. The QNX guard is a host compiler test and makes no statement about a real SDK.
 

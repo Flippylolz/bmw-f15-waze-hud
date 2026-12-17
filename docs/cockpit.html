@@ -7,7 +7,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <title>BMW X5 F15 · Waze HUD and iDrive simulator</title>
 <meta name="description" content="Preview the Waze turn card above an illustrated X5 F15 cluster. Explore simulated bootmod3 settings and engine codes, or download the cockpit for offline use.">
-<meta name="theme-color" content="#0d1015">
+<meta name="theme-color" content="#08090a">
 <meta name="referrer" content="no-referrer">
 <meta property="og:title" content="BMW X5 F15 · Waze HUD and iDrive simulator">
 <meta property="og:description" content="Try five route steps, bootmod3 controls and engine diagnostics. Everything runs in your browser.">
@@ -17,11 +17,14 @@
 <style>
 *{box-sizing:border-box}
 :root{
-  --base:#0d1015;--pane:#141820;--line:#303640;--ink:#f3f5f8;--soft:#aab3c1;
-  --gold:#ffb561;--warm:#32261e;--shadow:#090b0f;
+  --base:#060709;--pane:#131416;--line:#353739;--ink:#f6f7f8;--soft:#b8bdc4;
+  --gold:#ff8c65;--warm:#461a18;--shadow:#070709;
+  --accent:#ff4d33;--redline:linear-gradient(90deg,transparent 0%,#fc4022 18%,#ff8162 50%,#f82d0f 82%,transparent);
+  --silver:linear-gradient(90deg,#69696924,#e9e9e9 24%,#cecece 52%,#69696924);
+  --selected:linear-gradient(180deg,#be2324 0%,#941316 17%,#721012 77%,#990f14);
   --mono:ui-monospace,"SFMono-Regular",Consolas,monospace;
 }
-body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 30% -10%,#1d222b,transparent 58%),var(--base);
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 32% -10%,#25272a,transparent 58%),var(--base);
   color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
 [hidden]{display:none!important}
 main{width:min(1200px,92%);margin:auto;padding:0 0 25px}
@@ -31,7 +34,7 @@ header,.title,.readout,.bar,.row,.notice,.item,footer{justify-content:space-betw
 button,a,select,textarea,input{font:inherit;color:inherit}
 button,a,select,label[for=repair],input{cursor:pointer}
 button,a,select{background:transparent;text-decoration:none;font-weight:550;font-size:15px;line-height:1.2;
-  justify-content:center;gap:8px;min-height:43px;padding:10px 15px;border:1px solid var(--line);border-radius:8px}
+  justify-content:center;gap:8px;min-height:43px;padding:10px 15px;border:1px solid var(--line);border-radius:3px}
 button:disabled,select:disabled{opacity:.42;cursor:default}
 button:hover:enabled,a:hover,select:hover{border-color:var(--gold);background:#ffffff08}
 :focus-visible{outline:2px solid #fff;outline-offset:3px}
@@ -48,7 +51,7 @@ strong{font-weight:600}
 header{height:84px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:1fr auto 1fr}
 @media(min-height:530px){
   header{position:sticky;top:0;z-index:2}
-  header::before{content:"";position:absolute;inset:0;z-index:-1;background:#11151bea;backdrop-filter:blur(15px)}
+  header::before{content:"";position:absolute;inset:0;z-index:-1;background:#070809ed;backdrop-filter:blur(15px)}
   html{scroll-padding-top:135px}
 }
 .brand{gap:14px;white-space:nowrap;line-height:1}
@@ -58,19 +61,19 @@ header{height:84px;border-bottom:1px solid var(--line);display:grid;grid-templat
 nav{height:100%;gap:12px}
 nav button{height:100%;font-size:16px;font-weight:500;gap:11px;position:relative;padding-inline:20px;
   color:var(--soft);border:0;border-radius:0}
-nav button[aria-current=page]{color:var(--gold);background:linear-gradient(transparent 46%,#ee913508)}
-nav button[aria-current=page]::after{content:"";position:absolute;inset:auto 0 -1px;background:var(--gold);height:2px;
-  box-shadow:0 -1px 14px #fca6525c}
+nav button[aria-current=page]{color:white;background:linear-gradient(transparent 40%,#dc270f33)}
+nav button[aria-current=page]::after{content:"";position:absolute;inset:auto 0 -1px;background:var(--redline);height:3px;
+  box-shadow:0 -3px 22px #dc260f4f}
 nav .icon{width:23px;height:23px}
 .tag{justify-self:end;gap:10px}
 .tag::before,.signal::before{content:"";background:var(--gold);width:7px;height:7px;border-radius:50%;
   box-shadow:0 0 10px #f3a44866;display:inline-block}
 .tag span{font-size:14px;font-weight:520}
 .tag small{font-size:12px}
-#save-offline{justify-self:end;font-size:14px;padding:8px 12px;color:var(--gold);border-color:#776042}
+#save-offline{justify-self:end;font-size:14px;padding:8px 12px;color:var(--ink);border-color:#55585b}
 #save-offline .icon{width:18px;height:18px}
-#demo-badge{color:var(--gold);border:1px solid #6f4f32;font:580 11px/1.1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-  letter-spacing:.04em;border-radius:4px;padding:4px 6px;background:#30241d}
+#demo-badge{color:#d8dce2;border:1px solid #585e62;font:550 11px/1.1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  letter-spacing:.04em;border-radius:3px;padding:4px 6px;background:#171819}
 .resources{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-top:8px}
 .resources a{padding:0;min-height:32px;font-size:13px;border:0;color:var(--soft);font-weight:500;gap:4px}
 .resources a:hover{color:var(--gold);background:none;text-decoration:underline}
@@ -351,6 +354,132 @@ dialog pre{max-height:min(230px,32vh)}
   [data-view=driver] .glass .eyebrow{font-size:9px;letter-spacing:.085em}
   .glass .size{font-size:10px}
 }
+/* ID6 uses a single red focus band. A selected value also retains its own tick. */
+h1,h2,h3{font-weight:440;letter-spacing:-.016em}
+.brand svg{color:#f3f4f6}
+.page-title{display:flex;align-items:center;gap:8px;min-width:0}
+.page-title .back{border:0;width:36px;padding:0;flex:none;color:var(--accent)}
+.back .icon{width:26px;height:29px;filter:drop-shadow(0 1px 5px #ed260c59)}
+:is(.pane,.glass,.source,.route button,.choices button,dialog,#incident){border-radius:3px}
+#navigation .title,.management,.menu-head{position:relative}
+.management,.menu-head{border-top:0}
+.menu-head::after,.management::before,.glass::after{content:"";position:absolute;height:1px;left:0;right:0;
+  top:-1px;background:var(--silver);pointer-events:none}
+.glass::after{top:0}
+.menu-head::after{top:auto;bottom:0}
+.controls,#report{background:linear-gradient(112deg,#222326,#101113 73%);border-color:#343638}
+.side{background:linear-gradient(120deg,#1c1d21,#0c0d0e);border-color:#303234}
+#view-toggle{color:var(--ink)}
+.route button,.choices button{background:linear-gradient(180deg,#252628,#101113);border-color:#3e4043}
+.route button[aria-pressed=true],.choices button[aria-pressed=true],.primary,.primary:hover:enabled{
+  color:#fff;background:var(--selected);border-color:#f54532;box-shadow:inset 0 0 7px #fb150727}
+.choices button[aria-pressed=true]::before{content:"✓";font-size:.85em}
+.choices button[aria-pressed=true]{gap:.32em}
+.route button[aria-pressed=true] span{color:white}
+.route button:focus-visible,.choices button:focus-visible{outline:2px solid #fff;outline-offset:1px}
+.row:focus-within{background:linear-gradient(90deg,#ae1b1c50,#b1121211 46%,transparent 100%);box-shadow:-4px 0 #f43d21}
+#turn-shortcut{width:100%;margin-top:13px;border:0;border-bottom:1px solid #62676b;
+  justify-content:flex-start;background:linear-gradient(90deg,#292a2d,transparent);color:white;gap:13px}
+#turn-shortcut .return-text{margin-left:auto;color:var(--soft)}
+#shortcut-street{color:#dadee5;font-weight:410}
+#turn-shortcut:hover{background:linear-gradient(90deg,#8b1217,transparent)}
+#home{margin-top:22px;background:radial-gradient(ellipse at 38% -25%,#292b2e,transparent 58%),#040506;
+  padding:0 clamp(14px,2.4vw,36px) 15px;border:1px solid #252627}
+.menu-head,.menu-status,.menu-tools,.tile-cap{display:flex;align-items:center}
+.menu-head,.menu-tools{justify-content:space-between}
+.menu-head{min-height:73px;padding:12px 0}
+#menu-title{font-size:clamp(25px,3vw,34px);font-weight:410;letter-spacing:.015em}
+.menu-status{font-size:clamp(17px,2vw,24px);gap:14px;color:#e5e7ea}
+#clock{font-variant-numeric:tabular-nums}
+#menu-mode{font-size:.84em;color:#c1c4c9}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(9px,1.3vw,20px);padding:24px 0 6px}
+button.tile{display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr);
+  text-align:left;padding:0;gap:0;position:relative;border:1px solid #3f4246;overflow:hidden;
+  background:radial-gradient(ellipse at 50% 40%,#2a2e36,transparent 72%),linear-gradient(160deg,#17191c,#050506 65%);
+  border-radius:1px;align-items:stretch}
+.tile::after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 1px #ffffff42}
+.tile-cap{line-height:1.15;padding:12px 15px;gap:12px;min-height:53px;border-bottom:1px solid #565657;
+  font-size:clamp(18px,2.1vw,26px);font-weight:440;letter-spacing:-.015em;color:#f8f8fa;
+  background:linear-gradient(164deg,#343639 6%,#202225 42%,#111214)}
+.tile-cap .icon{width:1.14em;height:1.14em}
+.tile[data-active=true],.tile:focus-visible{border-color:#ff452d;box-shadow:0 0 16px #fa26121a}
+.tile[data-active=true] .tile-cap,.tile:focus-visible .tile-cap{background:var(--selected);border-color:#fc4e34}
+.tile[data-active=true]::after{box-shadow:inset 0 0 0 1px #f51e1577,inset 0 -12px 28px #bb110c23}
+button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
+.art{display:block;width:100%;overflow:hidden;position:relative;align-self:center;aspect-ratio:360/204}
+.art svg,.art img{width:100%;height:100%;display:block}
+.nav-art img{object-fit:cover;object-position:50% 100%}
+.map-edge{position:absolute;inset:0;background:linear-gradient(180deg,transparent 73%,#08090ae6)}
+.slot-art{mask-image:linear-gradient(#000 84%,transparent)}
+.tile-copy{display:grid;align-content:center;min-height:91px;gap:6px;line-height:1.22;
+  padding:12px clamp(13px,1.6vw,22px) 18px;background:linear-gradient(175deg,transparent,#161719)}
+.tile-copy strong{font-weight:460;letter-spacing:-.01em;font-size:clamp(18px,2vw,26px)}
+.tile-copy small{color:#c3c6cd;font-weight:400;font-size:clamp(14px,1.6vw,20px)}
+.menu-tools{gap:12px;margin:12px 0 3px}
+.menu-tools .actions{flex-wrap:nowrap;gap:8px}
+#menu-hint{font-size:15px}
+#sort-tiles{color:#ebecf0}
+#tile-next .icon{transform:rotate(180deg)}
+#tile-next,#tile-prev{padding:9px}
+#sort-tiles[aria-pressed=true]{border-color:#ff6041;background:#521016}
+#highlights{font-size:14px;max-width:76ch;padding:5px 0}
+#highlights p{margin-top:8px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
+  clip-path:inset(50%);white-space:nowrap;border:0}
+@media(min-width:896px) and (max-width:1130px){
+  nav{gap:0}nav button{padding-inline:11px;font-size:15px;gap:7px}
+}
+@media(max-width:980px){
+  .tile-cap{gap:9px;padding:10px 12px;min-height:48px}
+  .tile-copy{min-height:80px;padding:12px 11px 15px}
+}
+@media(max-width:895px){
+  .menu-head{min-height:60px}
+  .tile-cap{font-size:17px}
+  .tile-copy strong{font-size:17px}
+  .tiles{gap:9px;padding-top:18px}
+  .menu-status{gap:10px}
+  .page-title .back{width:28px}
+}
+@media(max-width:690px){
+  nav button{gap:3px;font-size:13px;flex-direction:column;padding:4px 0}
+  .page-title{gap:3px}.page-title .back{width:24px;min-height:37px}
+  .back .icon{width:21px;height:24px}
+  #home{padding:0 12px 12px;margin-top:13px}
+  .menu-head{min-height:49px;gap:8px}
+  #menu-title{font-size:21px}
+  .menu-status{font-size:15px;gap:8px}
+  .menu-status .icon{width:18px}
+  .tiles{grid-template-columns:1fr;padding:14px 0 4px;gap:10px}
+  button.tile{grid-template-columns:minmax(0,1fr) 39%;grid-template-rows:auto 1fr;min-height:120px}
+  .tile-cap{grid-column:1/-1;min-height:38px;gap:9px;padding:8px 11px;font-size:17px}
+  .art{grid-column:2;grid-row:2;align-self:center}
+  .tile-copy{grid-column:1;grid-row:2;min-height:75px;gap:4px;padding:9px 10px 12px}
+  .tile-copy small{font-size:13px}.tile-copy strong{font-size:16px}
+  .menu-tools{flex-wrap:wrap;gap:9px}
+  #menu-hint{font-size:13px}#sort-tiles{font-size:14px}
+  #turn-shortcut{font-size:14px;padding-inline:8px;gap:9px}
+  .menu-tools .actions{gap:6px}#menu-mode{font-size:13px}
+  #turn-shortcut .return-text{display:none}
+}
+@media(max-width:470px){
+  .menu-status .icon{display:none}
+  #menu-mode{font-size:12px;max-width:9ch}
+  nav button{font-size:clamp(11px,3.15vw,13px)}
+  .page-title .back{width:20px}
+  .menu-status{gap:7px}
+  .choices button[aria-pressed=true]{gap:3px}
+}
+@media(max-width:376px){
+  #home{padding-inline:9px}
+  #menu-title{font-size:18px}
+  .menu-status{font-size:14px}
+  .tile-copy strong{font-size:15px}
+  .tile-copy small{font-size:12px}
+  #turn-shortcut{font-size:13px}
+  .choices button{padding-inline:1px}
+}
+
 </style>
 </head>
 <body>
@@ -370,6 +499,10 @@ dialog pre{max-height:min(230px,32vh)}
   <symbol id="compare" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M14 5v14"/></symbol>
   <symbol id="wheel" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="m3 10 7 2m4 0 7-2m-9 4v7"/></symbol>
   <symbol id="out" viewBox="0 0 24 24"><path d="M6 18 18 6M8 6h10v10"/></symbol>
+  <symbol id="home-icon" viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v10h-6v-7H9v7H3z"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24"><path d="m16 2-7 10 7 10" stroke-width="3.5"/></symbol>
+  <symbol id="move" viewBox="0 0 24 24"><path d="M2 12h20m-5-5 5 5-5 5M7 7l-5 5 5 5"/></symbol>
+  <symbol id="panel" viewBox="0 0 24 24"><path d="M3 6h18v13H3zM9 6v13m6-13v13"/></symbol>
 </svg>
 <main>
 <header>
@@ -381,6 +514,7 @@ dialog pre{max-height:min(230px,32vh)}
     <strong>X5</strong><span>F15</span><span id="demo-badge" hidden>Demo</span>
   </div>
   <nav id="cockpit-nav" aria-label="Cockpit screens">
+    <button id="nav-home" aria-controls="home" aria-current="false"><svg class="icon" aria-hidden="true"><use href="#home-icon"/></svg>Menu</button>
     <button id="nav-waze" aria-controls="navigation" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#hud"/></svg>Waze HUD</button>
     <button id="nav-bm3" aria-controls="controls"><svg class="icon" aria-hidden="true"><use href="#tune"/></svg>bootmod3</button>
     <button id="nav-faults" aria-controls="faults"><svg class="icon" aria-hidden="true"><use href="#engine"/></svg>Engine codes</button>
@@ -413,9 +547,127 @@ dialog pre{max-height:min(230px,32vh)}
   <p id="report-message" role="status"></p>
 </section>
 <div id="deck" hidden>
+<section id="home" aria-labelledby="menu-title" hidden>
+  <div class="menu-head">
+    <h1 id="menu-title">Main menu</h1>
+    <div class="menu-status"><span id="menu-mode"></span><svg class="icon" aria-hidden="true"><use href="#panel"/></svg><time id="clock"></time></div>
+  </div>
+  <div class="tiles" id="tiles" role="group" aria-label="Live tiles">
+    <button class="tile" id="tile-0" aria-controls="navigation">
+      <span class="tile-cap"><svg class="icon" aria-hidden="true"><use href="#hud"/></svg>Waze HUD</span>
+      <span class="art nav-art"><img id="tile-map" alt=""><span class="map-edge"></span></span>
+      <span class="tile-copy"><strong id="tile-guide"></strong><small id="tile-street"></small></span>
+    </button>
+    <button class="tile" id="tile-1" aria-controls="controls">
+      <span class="tile-cap"><svg class="icon" aria-hidden="true"><use href="#tune"/></svg>bootmod3</span>
+      <span class="art slot-art">
+        <svg viewBox="0 0 360 204" aria-hidden="true">
+          <defs>
+            <linearGradient id="slot-rim" x1="0" y1="0" x2="0.74" y2="1">
+              <stop stop-color="#292e36"/><stop offset=".22" stop-color="#fcfaf4"/><stop offset=".51" stop-color="#595e67"/>
+              <stop offset=".68" stop-color="#e0e0e4"/><stop offset=".86" stop-color="#3e444d"/><stop offset="1" stop-color="#969ea9"/>
+            </linearGradient>
+            <radialGradient id="slot-face">
+              <stop stop-color="#292c36"/><stop offset=".58" stop-color="#191a1f"/><stop offset=".88" stop-color="#050506"/><stop offset="1" stop-color="#191d23"/>
+            </radialGradient>
+            <linearGradient id="needle-red"><stop stop-color="#fc3b27"/><stop offset=".5" stop-color="#ffd793"/><stop offset="1" stop-color="#ee1d05"/></linearGradient>
+          </defs>
+          <circle cx="180" cy="143" r="127" fill="#060608" stroke="#525762"/>
+          <circle cx="180" cy="143" r="122" fill="url(#slot-face)" stroke="url(#slot-rim)" stroke-width="6"/>
+          <path d="M66 143a114 114 0 0 1 228 0" fill="none" stroke="#99a1aa" stroke-width="2"/>
+          <path d="M71 143a109 109 0 0 1 218 0" fill="none" stroke="#ddd" stroke-width="8" pathLength="48" stroke-dasharray=".22 .78"/>
+          <path d="M77 143a103 103 0 0 1 206 0" fill="none" stroke="white" stroke-width="15" pathLength="48" stroke-dasharray=".38 7.62" stroke-dashoffset="4.19"/>
+          <path d="M273 85a108 108 0 0 1 15 58" stroke="#e32418" stroke-width="5" fill="none"/>
+          <g fill="#e9ebed" text-anchor="middle" font-size="24" font-weight="550">
+            <text x="101" y="130">1</text><text x="139" y="80">2</text><text x="221" y="80">3</text><text x="259" y="130">4</text>
+          </g>
+          <g id="slot-hand">
+            <path d="M178 37h4l4 115-6 10-6-10Z" fill="#9b1300" stroke="#481202" stroke-width="2"/>
+            <path d="M179 37h2l3 115h-8Z" fill="url(#needle-red)"/>
+          </g>
+          <circle cx="180" cy="143" r="15" fill="#0b0e13" stroke="url(#slot-rim)" stroke-width="3"/>
+          <circle cx="180" cy="143" r="10" fill="#25272d"/>
+          <text x="180" y="183" fill="#aab1bb" text-anchor="middle" font-size="12" letter-spacing="3">MAP SLOT</text>
+        </svg>
+      </span>
+      <span class="tile-copy"><strong id="tile-slot"></strong><small id="tile-flap"></small></span>
+    </button>
+    <button class="tile" id="tile-2" aria-controls="faults">
+      <span class="tile-cap"><svg class="icon" aria-hidden="true"><use href="#engine"/></svg>Engine codes</span>
+      <span class="art car-art">
+        <svg viewBox="0 0 360 204" aria-hidden="true">
+          <defs>
+            <linearGradient id="paint" x1="0" y1="0" x2=".12" y2="1">
+              <stop stop-color="#e3e5e9"/><stop offset=".12" stop-color="#808893"/><stop offset=".4" stop-color="#333942"/>
+              <stop offset=".46" stop-color="#e3e7ed"/><stop offset=".53" stop-color="#a1abb9"/><stop offset=".7" stop-color="#606b7a"/>
+              <stop offset=".77" stop-color="#363e49"/><stop offset=".88" stop-color="#8493a6"/><stop offset="1" stop-color="#181c21"/>
+            </linearGradient>
+            <linearGradient id="windshield" x1="0" y1="0" x2=".4" y2="1">
+              <stop stop-color="#4f5c69"/><stop offset=".06" stop-color="#242b33"/><stop offset=".65" stop-color="#10151b"/>
+              <stop offset="1" stop-color="#222b34"/>
+            </linearGradient>
+            <radialGradient id="road-light">
+              <stop stop-color="#9ca6b7" stop-opacity=".45"/><stop offset="1" stop-color="#717781" stop-opacity="0"/>
+            </radialGradient>
+            <radialGradient id="light-beam">
+              <stop stop-color="#edfaff" stop-opacity=".84"/><stop offset=".33" stop-color="#92dbff" stop-opacity=".32"/><stop offset="1" stop-color="#72adf2" stop-opacity="0"/>
+            </radialGradient>
+            <g id="car-side">
+              <rect x="76" y="140" width="32" height="42" rx="8" fill="#07090e" stroke="#353942"/>
+              <path d="M94 82l-6-12-17-2q-8 3-5 11l20 5 5 5" fill="url(#paint)" stroke="#262c32" stroke-width="2"/>
+              <path d="M73 109l-2 13 7 11 3 19 56-3 7-25-7-13Z" fill="#141921"/>
+              <path d="M74 98l8-5 44 6 14 8-7 12-36-2-12-5Z" fill="#02070d" stroke="#8f9dad" stroke-width="1.5"/>
+              <path d="M84 101l20 1 26 4 4 5m-44-9 4 8 8 1 4-7m4 0 4 8 10 1 4-6" fill="none" stroke="#f6fbff" stroke-width="2.1"/>
+              <path d="M75 100l4 9 5 2-3-10Z" fill="#faa643"/>
+              <path d="M129 100q1-3 7-3l36 1q5 1 5 9l-3 15-6 3-28-1-6-4Z" fill="#020508" stroke="url(#slot-rim)" stroke-width="3.3"/>
+              <path d="M136 100l4 20m1-20 4 22m1-22 3 22m2-22 2 22m3-22 1 22m4-22v22m5-22-1 22m6-22-2 22" stroke="#56606a" stroke-width="1.3"/>
+              <path d="M74 115l18 11 35 1 10-4m-57 24h36l9-10-37-4" stroke="#c6d3e2" fill="none" stroke-width="1.5"/>
+              <path d="M81 135l42 3-8 13-27 4-4-10Z" fill="#0a0d11"/>
+              <path d="M88 141h27" stroke="#71787f" stroke-width="2"/>
+              <circle cx="92" cy="140" r="5" fill="#1e262e" stroke="#939ca3"/>
+              <path d="M119 155l16-18 17-2-19 24H95" stroke="#c1cbd4" fill="none" stroke-width="2"/>
+              <path d="M97 84l25-3 22 13-40-7Z" fill="#e3ebf7" opacity=".8"/>
+              <path d="M106 80l41 2 22 12-36-4Z" fill="#4a545f" opacity=".75"/>
+              <ellipse cx="106" cy="108" rx="47" ry="15" fill="url(#light-beam)"/>
+            </g>
+          </defs>
+          <ellipse cx="180" cy="175" rx="182" ry="26" fill="url(#road-light)"/>
+          <ellipse cx="180" cy="174" rx="117" ry="11" fill="#050607"/>
+          <path d="M88 84l22-44 9-5q61-7 122 0l9 5 22 44 14 9 4 13-4 38-4 16-9 7-93 2-93-2-9-7-4-16-4-38 4-13Z" stroke="#717982" fill="url(#paint)"/>
+          <path d="M95 81l20-38 5-4q60-5 120 0l5 4 20 38q-85-7-170 0Z" fill="url(#windshield)" stroke="#151a20" stroke-width="2"/>
+          <path d="M100 78l18-33q60-6 120-3l-75 7Z" fill="#9db0c0" opacity=".17"/>
+          <path d="M125 154l19-20h72l19 20-6 5h-98Z" fill="#05070c" stroke="#a9b5c3"/>
+          <path d="M136 151h88m-84-5h80m-76-5h72" stroke="#333a43" stroke-width="2"/>
+          <use href="#car-side"/><use href="#car-side" transform="translate(360 0) scale(-1 1)"/>
+          <path d="M84 162l96 3 96-3" stroke="#a4abb3" stroke-width="2" fill="none"/>
+          <circle cx="180" cy="94" r="4" fill="#2b3846" stroke="#e4ecf7" stroke-width="1.5"/>
+        </svg>
+      </span>
+      <span class="tile-copy"><strong id="tile-count"></strong><small id="tile-quality"></small></span>
+    </button>
+  </div>
+  <div class="menu-tools">
+    <p id="menu-hint">Choose a tile to open it.</p>
+    <div class="actions">
+      <button id="tile-prev" aria-label="Move selected tile earlier" hidden><svg class="icon" aria-hidden="true"><use href="#back"/></svg></button>
+      <button id="tile-next" aria-label="Move selected tile later" hidden><svg class="icon" aria-hidden="true"><use href="#back"/></svg></button>
+      <button id="sort-tiles" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#move"/></svg><span id="sort-label">Arrange tiles</span></button>
+    </div>
+  </div>
+  <div class="sr-only" id="menu-live" role="status"></div>
+  <details id="highlights">
+    <summary>What’s new</summary>
+    <p>Arrange the tiles for this session. The highlighted tile opens with Enter. Press Esc to return from a screen.</p>
+    <p>While a demo turn is active, use the turn above bootmod3 or Engine codes to go straight back to the HUD. Local imports stay off the menu.</p>
+  </details>
+</section>
+<button id="turn-shortcut" hidden aria-controls="navigation">
+  <svg class="icon" aria-hidden="true"><use id="shortcut-icon" href="#right"/></svg>
+  <span id="shortcut-direction"></span><span id="shortcut-street"></span><span class="return-text">Waze HUD</span>
+</button>
 <section id="navigation" aria-labelledby="waze-title">
   <div class="title">
-    <div><h1 id="waze-title">Waze via CarPlay</h1><p>Choose a turn to preview it on the windshield.</p></div>
+    <div class="page-title"><button id="back-0" class="back" aria-label="Back to main menu"><svg class="icon" aria-hidden="true"><use href="#back"/></svg></button><div><h1 id="waze-title">Waze via CarPlay</h1><p>Choose a turn to preview it on the windshield.</p></div></div>
     <button id="view-toggle" aria-controls="route-grid">
       <svg class="icon" aria-hidden="true"><use id="view-icon" href="#compare"/></svg><span id="view-label">Compare</span>
     </button>
@@ -637,7 +889,7 @@ dialog pre{max-height:min(230px,32vh)}
 </section>
 <section id="controls" aria-labelledby="controls-title" hidden>
   <div class="title">
-    <div><h1 id="controls-title">bootmod3 controls</h1><p>Choose a supported setting, then review the request.</p></div>
+    <div class="page-title"><button id="back-1" class="back" aria-label="Back to main menu"><svg class="icon" aria-hidden="true"><use href="#back"/></svg></button><div><h1 id="controls-title">bootmod3 controls</h1><p>Choose a supported setting, then review the request.</p></div></div>
     <button id="refresh"><svg class="icon" aria-hidden="true"><use href="#restart"/></svg>Refresh</button>
   </div>
   <div class="grid management">
@@ -680,7 +932,7 @@ dialog pre{max-height:min(230px,32vh)}
 </section>
 <section id="faults" aria-labelledby="faults-title" hidden>
   <div class="title">
-    <div><h1 id="faults-title">Engine codes</h1><p>Read the engine control unit (DME) or inspect a local report.</p></div>
+    <div class="page-title"><button id="back-2" class="back" aria-label="Back to main menu"><svg class="icon" aria-hidden="true"><use href="#back"/></svg></button><div><h1 id="faults-title">Engine codes</h1><p>Read the engine control unit (DME) or inspect a local report.</p></div></div>
     <div class="actions">
       <button id="paste">Paste report</button>
       <button class="primary" id="read"><svg class="icon" aria-hidden="true"><use href="#engine"/></svg>Read demo codes</button>
@@ -725,7 +977,7 @@ dialog pre{max-height:min(230px,32vh)}
 </div>
 <footer>
   <span>Simulator only. No settings or faults on a real vehicle can change.</span>
-  <div class="key"><kbd>↑</kbd><kbd>↓</kbd> Screens &nbsp; <kbd>←</kbd><kbd>→</kbd> Options &nbsp; <kbd>Enter</kbd> Select</div>
+  <div class="key"><kbd>↑</kbd><kbd>↓</kbd> Screens &nbsp; <kbd>←</kbd><kbd>→</kbd> Options &nbsp; <kbd>Enter</kbd> Select &nbsp; <kbd>Esc</kbd> Menu</div>
 </footer>
 </div>
 <div class="resources" id="project-links" hidden>
@@ -900,13 +1152,13 @@ const byId = id => document.getElementById(id);
 // The recovery screen never calls the simulator. The first unexpected failure
 // stops the session, even if cleanup or browser storage also fails.
 const reportKey = 'f15.cockpit.recovery.v1';
-const build = 'fee443399433a469';
-const screens = ['hud','controls','diagnostics','startup'];
+const build = '656d9c1c7467fa7e';
+const screens = ['hud','controls','diagnostics','home','startup'];
 const sources = ['startup','event','window','promise'];
 const kinds = ['wasm-unavailable','wasm-load','wasm-trap','type','range','syntax','unexpected'];
 const commands = ['start','refresh','propose','apply','cancel','read','archive','clear','keep',
                   'reset','import','step','factory'];
-const tags = commands.concat('screen','image','mask','editor','review','view');
+const tags = commands.concat('screen','image','mask','editor','review','view','arrange');
 const recent = ['start'];
 let screenName = 'startup', stopped = false, report = '', disposeCockpit;
 function record(tag) {
@@ -1005,7 +1257,7 @@ function recover(error,source,line=0) {
   });
   // Keep the remaining cleanup independent if one browser API fails.
   for (const id of ['input','picker']) attempt(() => { byId(id).value = ''; });
-  for (const id of ['entries','archive','before','count']) attempt(() => { byId(id).replaceChildren(); });
+  for (const id of ['entries','archive','before','count','tile-count','tile-quality']) attempt(() => { byId(id).replaceChildren(); });
   for (const id of ['local-source','local-hud']) attempt(() => { byId(id).width = 0; });
   attempt(() => { byId('download').removeAttribute('href'); });
   byId('unavailable').hidden = false;
@@ -1104,6 +1356,11 @@ function cockpit() {
     Verified: ['No codes on reread','The post-clear demo read returned no codes. Clearing cannot repair a fault.']
   };
   const pages = [['nav-waze','navigation'],['nav-bm3','controls'],['nav-faults','faults']];
+  const home = pages.length;
+  const tiles = pages.map((_,i) => byId('tile-'+i));
+  const titles = ['Waze HUD','bootmod3','Engine codes'];
+  const modes = ['Parked','Moving','Limited support','No response','Failed readback'];
+  let order = [0,1,2], cursor = 0, editing = false;
   const choices = [4,5,6,7,1,2,3,8,9,10,11,12,13];
   const steps = frames.map((_,i) => byId('frame'+i));
   const ask = byId('ask');
@@ -1116,6 +1373,78 @@ function cockpit() {
   const target = byId('local-hud');
   let loading = null, local = false, presented = false;
   let driver = true;
+
+  function showTime() {
+    const now = new Date();
+    byId('clock').textContent = String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
+  }
+  const clockTimer = window.setInterval(guard(showTime),15000);
+
+  function highlight(index) {
+    cursor = index;
+    tiles.forEach((tile,i) => tile.setAttribute('data-active',String(i===index)));
+  }
+  function arrange(on) {
+    editing = on;
+    byId('sort-tiles').setAttribute('aria-pressed',String(on));
+    byId('sort-label').textContent = on ? 'Done' : 'Arrange tiles';
+    byId('tile-prev').hidden = byId('tile-next').hidden = !on;
+    byId('menu-live').textContent = '';
+    byId('menu-hint').textContent = on
+      ? 'Select a tile, then move it with the arrows. Changes last for this session.'
+      : 'Choose a tile to open it.';
+  }
+  function applyOrder() {
+    byId('tiles').replaceChildren(...order.map(i => tiles[i]));
+  }
+  function turnMenu(move) {
+    const from = order.indexOf(cursor);
+    const to = (from+move+order.length)%order.length;
+    if (editing) {
+      record('arrange');
+      order.splice(from,1);
+      order.splice(to,0,cursor);
+      applyOrder();
+      byId('menu-live').textContent = titles[cursor]+', position '+(to+1)+' of '+order.length;
+    } else highlight(order[to]);
+    tiles[cursor].focus();
+  }
+  function openTile(index) {
+    highlight(index);
+    if (editing) {
+      tiles[index].focus();
+      return;
+    }
+    navigate(index);
+    byId(pages[index][0]).focus();
+  }
+  function goHome() {
+    if (page!==home) highlight(page);
+    navigate(home);
+    showTime();
+    tiles[cursor].focus();
+  }
+  function drawTiles() {
+    // The menu always uses the built-in route and aggregate demo state. No
+    // private frame, imported code, description or archive goes into a tile.
+    const [image,,direction,street] = frames[state.frame];
+    byId('tile-map').src = state.factory ? frames[4][0] : image;
+    byId('tile-guide').textContent = state.factory ? 'Factory navigation' : direction;
+    byId('tile-street').textContent = state.factory ? 'Waze on standby' : street;
+    byId('menu-mode').textContent = modes[state.scenario];
+    byId('tile-slot').textContent = state.map ? names[state.map] : 'Map unknown';
+    byId('tile-flap').textContent = 'Exhaust flap · '+names[state.flap];
+    byId('slot-hand').setAttribute('visibility',state.map ? 'visible' : 'hidden');
+    byId('slot-hand').setAttribute('transform','rotate('+(-75+(state.map-4)*50)+' 180 143)');
+    byId('tile-count').textContent = state.imported ? 'Local report' :
+      (state.fault==='Idle' ? 'Not read' : faults[state.fault][0]);
+    byId('tile-quality').textContent = state.imported ? 'Read-only' :
+      (state.fault==='Idle' ? 'Engine diagnostics' : byId('count').textContent+' · '+state.quality);
+    byId('turn-shortcut').hidden = page===home || page===0 || state.factory || state.frame===4;
+    byId('shortcut-icon').setAttribute('href',state.frame===3 ? '#left' : '#right');
+    byId('shortcut-direction').textContent = direction;
+    byId('shortcut-street').textContent = street;
+  }
 
   function changeView() {
     record('view');
@@ -1130,6 +1459,7 @@ function cockpit() {
     loading = activePrompt = state = null;
     repair.checked = false;
     new Uint8Array(core.memory.buffer).fill(0);
+    window.clearInterval(clockTimer);
   };
   function navigate(index) {
     record('screen');
@@ -1139,12 +1469,16 @@ function cockpit() {
       drawRoute();
     }
     page = index;
+    arrange(false);
+    byId('home').hidden = page!==home;
+    byId('nav-home').setAttribute('aria-current',page===home ? 'page' : 'false');
     pages.forEach(([button,section],i) => {
       byId(button).setAttribute('aria-current',i===page ? 'page' : 'false');
       byId(section).hidden = i!==page;
     });
     disarm();
     if (page===1) send(1);
+    else drawTiles();
   }
   function drawRoute() {
     const [map,hud,direction,street,time] = frames[state.frame];
@@ -1335,6 +1669,7 @@ function cockpit() {
     drawRoute();
     drawSettings();
     drawReport();
+    drawTiles();
   }
   function reviewRequest(clear) {
     const ticket = clear ? state.faultTicket : state.ticket;
@@ -1389,12 +1724,24 @@ function cockpit() {
       if (!event.repeat) repair.click();
       return;
     }
-    if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(key)) return;
     if (reader.open || photo.open || document.activeElement===byId('scenario')) return;
+    if (key==='Escape' && !ask.open) {
+      event.preventDefault();
+      goHome();
+      return;
+    }
+    if (page===home && editing && key==='Enter' && document.activeElement===tiles[cursor]) {
+      event.preventDefault();
+      arrange(false);
+      return;
+    }
+    if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(key)) return;
     event.preventDefault();
     const move = key==='ArrowLeft' || key==='ArrowUp' ? -1 : 1;
     if (ask.open) {
       byId(move<0 ? 'cancel' : 'confirm').focus();
+    } else if (page===home) {
+      turnMenu(move);
     } else if (key==='ArrowUp' || key==='ArrowDown') {
       navigate((page+move+pages.length)%pages.length);
       byId(pages[page][0]).focus();
@@ -1412,7 +1759,27 @@ function cockpit() {
     }
   }
 
-  pages.forEach(([button],i) => byId(button).onclick = guard(() => navigate(i)));
+  // A link may open in this tab while a file picker, report or confirmation
+  // is active. Navigation must never dismiss a dialog or change its target.
+  function linkedMenu() {
+    if (window.location.hash==='#menu' && !ask.open && !reader.open && !photo.open) goHome();
+  }
+  window.addEventListener('hashchange',guard(linkedMenu));
+  byId('nav-home').onclick = guard(goHome);
+  byId('turn-shortcut').onclick = guard(() => openTile(0));
+  pages.forEach(([button],i) => {
+    byId(button).onclick = guard(() => navigate(i));
+    byId('back-'+i).onclick = guard(goHome);
+    tiles[i].onclick = guard(() => openTile(i));
+    tiles[i].onfocus = guard(() => highlight(i));
+  });
+  byId('sort-tiles').onclick = guard(() => {
+    record('arrange');
+    arrange(!editing);
+    tiles[cursor].focus();
+  });
+  byId('tile-prev').onclick = guard(() => turnMenu(-1));
+  byId('tile-next').onclick = guard(() => turnMenu(1));
   steps.forEach((button,i) => button.onclick = guard(() => send(11,i)));
   byId('sample').href = frames[0][0];
   byId('open-png').onclick = guard(() => {
@@ -1434,7 +1801,13 @@ function cockpit() {
   byId('view-toggle').onclick = guard(changeView);
   byId('takeover').onclick = guard(() => send(12,Number(!state.factory)));
   byId('scenario').onchange = guard(() => send(9,Number(byId('scenario').value)));
-  byId('reset').onclick = guard(() => send(9,state.scenario));
+  byId('reset').onclick = guard(() => {
+    order = [0,1,2];
+    applyOrder();
+    highlight(0);
+    arrange(false);
+    send(9,state.scenario);
+  });
   byId('refresh').onclick = guard(() => send(1));
   for (const n of choices) {
     byId('choice'+n).onclick = guard(() => { send(2,n); reviewRequest(false); });
@@ -1457,6 +1830,8 @@ function cockpit() {
   send(0);
   screenName = screens[0];
   byId('deck').hidden = false;
+  highlight(0);
+  linkedMenu();
 }
 try {
   prepareRecovery();

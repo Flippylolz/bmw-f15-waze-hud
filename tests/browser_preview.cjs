@@ -109,6 +109,8 @@ async function verify(c, server, folder) {
   const root = 'http://127.0.0.1:' + server.address().port + prefix;
   console.log('Chrome preview · load the hosted simulator');
   await c.open(root);
+  assert(await c.inspect(() => document.getElementById('tile-map').naturalWidth===288),
+    'Tile image did not load');
   console.log('Chrome preview · compare layouts across eight widths');
   for (const width of [320, 390, 690, 691, 895, 896, 1024, 1280]) {
     await c.send('Emulation.setDeviceMetricsOverride', {
@@ -123,6 +125,12 @@ async function verify(c, server, folder) {
       const glass = document.querySelector('.glass').getBoundingClientRect();
       const source = get('source').getBoundingClientRect();
       if (innerWidth <= 690 ? source.top < glass.bottom : source.right > glass.right) return false;
+      get('nav-home').click();
+      const tiles = [...get('tiles').children];
+      if (!fits() || tiles.length!==3 || get('home').hidden || get('tile-map').src!==get('source').src) return false;
+      const bounds = tiles.map(tile=>tile.getBoundingClientRect());
+      if (innerWidth <= 690 ? bounds[2].top < bounds[1].bottom : bounds[2].left < bounds[1].right) return false;
+      get('tile-0').click();
       get('frame3').click();
       const src = get('projection').src;
       get('view-toggle').click();
@@ -152,16 +160,27 @@ async function verify(c, server, folder) {
   await c.send('Network.emulateNetworkConditions', {
     offline:true, latency:0, downloadThroughput:0, uploadThroughput:0
   });
-  await c.open(pathToFileURL(file).href);
+  await c.open(pathToFileURL(file).href+'#menu');
   assert(await c.inspect(() => {
     const get = id => document.getElementById(id);
     if (!get('save-offline').hidden || get('offline-tag').hidden || !get('project-links').hidden) return false;
     if (get('frame0').getAttribute('aria-pressed') !== 'true') return false;
+    if (get('home').hidden || document.activeElement!==get('tile-0')) return false;
+    get('sort-tiles').click();
+    get('tile-prev').click();
+    if (get('tiles').lastElementChild.id !== 'tile-0') return false;
+    get('sort-tiles').click();
+    get('reset').click();
+    if (get('tiles').firstElementChild.id !== 'tile-0') return false;
     for (const id of ['nav-bm3', 'choice7', 'confirm']) get(id).click();
-    if (get('map').textContent !== 'Map 4') return false;
-    get('nav-faults').click();
+    if (get('map').textContent !== 'Map 4' || get('tile-slot').textContent!=='Map 4') return false;
+    get('back-1').click();
+    if (document.activeElement!==get('tile-1')) return false;
+    get('tile-2').click();
     get('read').click();
-    return get('entries').childElementCount === 3 && get('recovery').hidden;
+    if (get('entries').childElementCount !== 3 || !get('tile-quality').textContent.includes('3 codes')) return false;
+    get('turn-shortcut').click();
+    return !get('navigation').hidden && get('recovery').hidden;
   }), 'Offline controls failed');
   assert.equal(c.errors(), 0);
   assert(c.requests.every(url => url === root || url === root + 'cockpit.html'), 'Unexpected web request');

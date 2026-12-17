@@ -55,7 +55,7 @@ class Element {
     if (this.id==='download') return el('archive-panel').hidden;
     return this.hidden;
   }
-  focus() { global.document.activeElement = this; }
+  focus() { global.document.activeElement = this; if(this.onfocus) this.onfocus(); }
   showModal() {
     assert.equal(this.open,false);
     this.origin = global.document.activeElement;
@@ -180,6 +180,8 @@ function mount() {
   global.performance = { now: () => now };
   global.window = {
     addEventListener(name,fn) { events[name]=fn; },
+    setInterval(fn,ms) { assert.equal(ms,15000); events.tick=fn; return 42; },
+    clearInterval(id) { assert.equal(id,42); delete events.tick; },
     location:{href:localURL,protocol:'file:',reload(){ ++reloads; }},
     navigator:{clipboard:{ async writeText(text) { clipboardText=text; } }},
     localStorage:{
@@ -232,6 +234,152 @@ test('Hosted visitors can save a clean copy. Local files need no web navigation.
     visibility(protocol!=='file:');
   }
   assert.equal(writes,0);
+});
+
+test('ID6 tiles follow the current results without reading anything or exposing a private report', () => {
+  const active = n => {
+    assert.equal(document.activeElement,el('tile-'+n));
+    for(let i=0;i<3;i++) assert.equal(el('tile-'+i).attrs['data-active'],String(i===n));
+  };
+  assert.equal(el('home').hidden,true);
+  assert.equal(el('turn-shortcut').hidden,true);
+  el('nav-home').click();
+  assert.equal(el('home').hidden,false);
+  assert.equal(el('nav-home').attrs['aria-current'],'page');
+  active(0);
+  events.tick();
+  assert.match(el('clock').textContent,/^\d\d:\d\d$/);
+  assert.equal(el('tile-map').src,frames[0].input);
+  assert.equal(el('tile-guide').textContent,'Turn right in 450 m');
+  assert.equal(el('tile-count').textContent,'Not read');
+  assert.equal(el('tile-quality').textContent,'Engine diagnostics');
+  key('ArrowLeft');
+  active(2);
+  key('ArrowUp');
+  active(1);
+  key('Enter');
+  assert.equal(el('controls').hidden,false);
+  assert.equal(el('turn-shortcut').hidden,false);
+  assert.equal(el('tile-slot').textContent,el('map').textContent);
+  el('choice7').click();
+  assert.equal(key('Escape'),false);
+  assert.equal(el('ask').open,true);
+  el('confirm').click();
+  assert.equal(el('tile-slot').textContent,'Map 4');
+  assert.equal(el('slot-hand').attrs.transform,'rotate(75 180 143)');
+  el('back-1').click();
+  active(1);
+  key('ArrowRight');
+  active(2);
+  key('Enter');
+  assert.equal(el('tile-count').textContent,'Not read');
+  el('read').click();
+  assert.equal(el('tile-quality').textContent,'3 codes · Complete');
+  paste('Engine: 1 code\n123456  status 08\n');
+  assert.equal(key('Escape'),true);
+  active(2);
+  assert.equal(el('tile-count').textContent,'Local report');
+  assert.equal(el('tile-quality').textContent,'Read-only');
+  el('tile-0').click();
+  el('frame3').click();
+  el('nav-faults').click();
+  assert.equal(el('shortcut-icon').attrs.href,'#left');
+  assert.equal(el('shortcut-direction').textContent,'Turn left in 180 m');
+  assert.equal(el('shortcut-street').textContent,'Żurawia');
+  el('turn-shortcut').click();
+  assert.equal(el('navigation').hidden,false);
+  assert.equal(el('projection').src,frames[3].output);
+  el('takeover').click();
+  el('nav-bm3').click();
+  assert.equal(el('turn-shortcut').hidden,true);
+  assert.equal(el('tile-guide').textContent,'Factory navigation');
+  assert.equal(el('tile-map').src,frames[4].input);
+  el('nav-waze').click();
+  el('takeover').click();
+  assert.equal(el('tile-map').src,frames[3].input);
+  el('frame4').click();
+  el('nav-faults').click();
+  assert.equal(el('turn-shortcut').hidden,true);
+  scenario(3);
+  assert.equal(el('tile-slot').textContent,'Map unknown');
+  assert.equal(el('slot-hand').attrs.visibility,'hidden');
+  assert.equal(el('menu-mode').textContent,'No response');
+  assert.equal(writes,0);
+});
+
+test('Tile ordering follows focus and resets without persisting or performing an action', () => {
+  const order = () => el('tiles').children.map(tile=>tile.id);
+  window.location.hash='#menu';
+  load();
+  assert.equal(el('home').hidden,false);
+  el('sort-tiles').click();
+  assert.equal(el('tile-prev').hidden,false);
+  assert.equal(el('sort-tiles').attrs['aria-pressed'],'true');
+  el('tile-2').click();
+  assert.equal(el('home').hidden,false);
+  el('tile-next').click();
+  assert.deepEqual(order(),['tile-2','tile-0','tile-1']);
+  assert.match(el('menu-live').textContent,/position 1 of 3/);
+  el('tile-prev').click();
+  key('ArrowLeft');
+  assert.deepEqual(order(),['tile-0','tile-2','tile-1']);
+  assert.equal(key('Enter'),true);
+  assert.equal(el('tile-next').hidden,true);
+  assert.equal(el('sort-tiles').attrs['aria-pressed'],'false');
+  key('ArrowDown');
+  assert.equal(document.activeElement,el('tile-1'));
+  el('sort-tiles').click();
+  el('sort-tiles').click();
+  assert.equal(el('home').hidden,false);
+  el('sort-tiles').click();
+  assert.equal(key('Escape'),true);
+  assert.equal(el('tile-prev').hidden,true);
+  el('reset').click();
+  assert.deepEqual(order(),['tile-0','tile-1','tile-2']);
+  assert.equal(el('tile-count').textContent,'Not read');
+  assert.equal(el('ask').open,false);
+  assert.equal(writes,0);
+});
+
+test('A menu link in the current tab cannot interrupt a dialog or trigger a request', () => {
+  window.location.hash='#menu';
+  for (const [open,dialog,close] of [
+    ['open-png','photo','close-png'],['paste','reader','discard'],['choice7','ask','cancel']
+  ]) {
+    el(open).click();
+    events.hashchange();
+    assert.equal(el('home').hidden,true);
+    assert.equal(el(dialog).open,true);
+    el(close).click();
+    if (dialog==='photo') el('nav-faults').click();
+    if (dialog==='reader') el('nav-bm3').click();
+  }
+  assert.equal(el('map').textContent,'Map 1');
+  window.location.hash='#other';
+  events.hashchange();
+  assert.equal(el('home').hidden,true);
+  window.location.hash='#menu';
+  events.hashchange();
+  assert.equal(document.activeElement,el('tile-1'));
+  assert.equal(el('home').hidden,false);
+  assert.equal(writes,0);
+});
+
+test('A direct return to the menu disposes of a local frame and remains recoverable', async () => {
+  await upload();
+  el('back-0').click();
+  assert.equal(el('local-source').hidden,true);
+  assert.equal(el('local-source').pixels,undefined);
+  assert.equal(el('tile-map').src,frames[0].input);
+  el('tiles').replaceChildren=()=>{throw new Error(privateMarker);};
+  el('sort-tiles').click();
+  key('ArrowRight');
+  const data=JSON.parse(storage.get(reportKey));
+  assert.equal(data.screen,'home');
+  assert.equal(data.operation,'arrange');
+  assert.equal(events.tick,undefined);
+  assert.equal(el('deck').hidden,true);
+  assert(!storage.get(reportKey).includes(privateMarker));
 });
 
 test('The driver illustration and comparison share the current route, priority and scenario', () => {
