@@ -7,12 +7,30 @@
 | Component | Contract |
 | --- | --- |
 | Route owner | One new, nonzero session identifier per connection or route. Call the session on one thread with a monotonic millisecond clock. Give affirmative evidence of Waze guidance on every call. End the session if this becomes unknown. |
-| `SecondaryProvider` | `begin` receives the ID, stream 111, a 288 × 150 dark instrument-cluster view, the top-aligned navigation URL and a 286 × 150 output at (0, 0). Return true only if the request was accepted. `end` closes that request. An optional `keyframe` callback asks the source for a fresh decoder reference. Keep the centre screen independent. |
+| `SecondaryProvider` | `begin` receives the requested session, view and HUD layout. Return true only if the request was accepted. The required `readback` callback reports what the provider actually negotiated. `end` closes that request. An optional `keyframe` callback asks the source for a fresh decoder reference. Keep the centre screen independent. |
 | `HudClient` | A dedicated set of [clusterhud C functions](../vendor/clusterhud/include/clusterhud.h) for open, close, poll, caps, bitmap probe, claim, release and bitmap submission. All arguments have the public header’s types. Only the windshield MAP area is requested, at normal priority with no extended claim. |
 | Decoded input | `Decoded` from the [shared frame consumer](../src/f15_carplay_frames.hpp) carries the session, secondary feed, capture time, decoder status, an [H264Pic](../vendor/carplay/src/h264sw.h) and Y/U/V capacities. Capacity is the readable byte count from each pointer. Use full-range I420 with positive, possibly padded strides. |
 | Compressed input | Alternatively, supply an `AnnexBDecoder` with the open, close and decode signatures of the upstream software decoder, plus a function reporting readable plane capacities. Each `AccessUnit` supplies one complete Annex B unit, its session and stream number, the capture time and the accessible bytes. The external receiver removes its framing prefix first, as in [the upstream reader](https://github.com/st1ng/nbtevo-carplay-advanced/blob/be41194b9c37528fece43731f709b28ddc2d90f8/src/hudvideo.h#L564-L591). |
 
 The provider must ensure the callbacks and their context, including any decoder table, remain valid until destruction. A callback runs synchronously and cannot call back into the session. Deliver new pictures only after `Ready`, on a later clock tick. The player copies the active input rows before returning. The client must consume the submitted bitmap within the call. A busy client can try again with the newest stored picture.
+
+## Confirming the active screen
+
+`begin` accepts a request. Before using any input, the session calls `readback(context, now)` for a `SecondaryReceipt`. This callback is the fifth member of `SecondaryProvider`, after `keyframe`. Older bindings that omit it fail before opening a client. The callback must use the current provider state. Copying the requested plan into a receipt would hide a negotiation failure.
+
+| Receipt field | Accepted observation |
+| --- | --- |
+| `status` | `SecondaryStatus::Confirmed`. Only initial setup can wait on `Pending`. A default-constructed `SecondaryReceipt{}` reports `Missing`. |
+| `session`, `stream`, `feed` | Current session ID, stream 111 and `Feed::Secondary`. |
+| `mode`, `view`, `dark` | Exactly the requested `WazeNormal` or `WazeFull`, with `SecondaryView::TopAlignedGuidance` in dark appearance. A standalone map or an instruction card uses a different view. |
+| `layout`, `destination` | 288 × 150 input, 286 × 150 output at (0, 0), `CHS_DISPLAY_HUD`. Both Waze modes use these dimensions. |
+| `observed_ms` | Time of the actual observation on the caller’s monotonic clock. It must fall between the start of this request and now, never move backwards and be less than 1,200 ms old. Keep the original timestamp when returning a cached observation. |
+
+Every active timer tick, input and pending bitmap retry checks the receipt again. No input is decoded or submitted on the call that first confirms the screen. A missing, mismatched or stale receipt ends the session with `Rejected` and an `F15_STAGE_SOURCE` / `F15_REASON_UNVERIFIED` incident. Queued work is discarded. A new route needs its own session ID and fresh observation.
+
+The upstream beta’s [normal default](https://github.com/st1ng/nbtevo-carplay-advanced/blob/be41194b9c37528fece43731f709b28ddc2d90f8/src/cpm.cpp#L2412-L2416) is 248 × 116. Its [full-screen width calculation](https://github.com/st1ng/nbtevo-carplay-advanced/blob/be41194b9c37528fece43731f709b28ddc2d90f8/src/cpm.cpp#L2472-L2487) can round 286 down to 284. The [Wraith experiment](https://github.com/st1ng/clusterhud-service/issues/4#issuecomment-7803169005) showed why input and output sizes need separate checks. The host rejects those alternatives and shifted images.
+
+The bundled receipts are synthetic. The macOS test reads the encoded width and height from each local video sample and the output rectangle from the simulated HUD. The test harness supplies the screen and routing metadata. A host receipt cannot establish what an iPhone negotiated, whether Waze is guiding or what the windshield showed. Record those observations separately in a private copy of the [draft worksheet](https://github.com/Flippylolz/bmw-f15-waze-hud/blob/dfe300710eeb1aa6ce66be5ac25f76637e65272f/docs/OBSERVATIONS.md).
 
 ## Example for a host application
 
@@ -34,8 +52,8 @@ Use heap or static storage for the large frame buffers. The host event loop can 
 
 | Result | Meaning and next action |
 | --- | --- |
-| `Negotiating` | Wait for caps or the bitmap probe. Continue ticking. Initial setup and reacquisition each have a three-second deadline. |
-| `Ready` | The secondary request has been accepted. Start supplying pictures. |
+| `Negotiating` | Wait for capabilities, the bitmap probe or the initial screen confirmation. Continue ticking. Initial setup and reacquisition each have a three-second deadline. |
+| `Ready` | The provider confirmed the active plan. Start supplying fresh pictures on a later tick. |
 | `Waiting` | No new image to send. Unrelated or duplicate inputs do not refresh a turn. |
 | `Busy` | A claim or submission is pending. The newest image replaces the pending one. A retry waits 20 ms or for the HUD bitmap-free event. |
 | `Sent` | The client accepted the bitmap. The service can still refuse it asynchronously. No physical visibility is implied. |
@@ -64,6 +82,6 @@ The optional final argument is a [diagnostic sink](../src/f15_rescue.h). Its `sa
 
 ## Verification
 
-Run [the test targets](VERIFICATION.md) from the project root. `make verify` exercises pending setup, stream isolation, stale messages, ownership, factory handback, malformed access units, bounded recovery, busy-client replacement, timeouts and reconnects. It also checks exceptions at each provider callback, simultaneous shutdown and logger failures, one-time cleanup, re-entry and suppression of duplicate submissions. `make video` on macOS encodes 50 synthetic frames and sends the Annex B units through the session. The test reconstructs each original video payload byte for byte before passing it to [VideoToolbox](https://developer.apple.com/documentation/videotoolbox). It checks the simulated HUD submission, pixel equality with the original player callbacks, 40 accepted cards, ten blank frames and one withdrawal.
+Run [the test targets](VERIFICATION.md) from the project root. `make verify` exercises pending setup, stream isolation, stale messages, ownership, factory handback, malformed access units, bounded recovery, busy-client replacement, timeouts and reconnects. It rejects stale or missing receipts, changes in screen identity, 248 × 116 and 284 × 150 inputs and negative offsets. It also checks exceptions at each provider callback, simultaneous shutdown and logger failures, one-time cleanup, re-entry and suppression of duplicate submissions. `make video` on macOS encodes 50 synthetic frames and sends the Annex B units through the session. The test reconstructs each original video payload byte for byte before passing it to [VideoToolbox](https://developer.apple.com/documentation/videotoolbox). It checks the simulated HUD submission, pixel equality with the original player callbacks, 40 accepted cards, ten blank frames and one withdrawal.
 
 [Waze documents cluster navigation for supported vehicles](https://support.google.com/waze/answer/9123774?hl=en). These tests cannot establish support on an F15. The remaining [vehicle verification criteria](VEHICLE_FEATURES.md) include real route changes, cancellation, ownership, display contrast and normal warning behaviour.

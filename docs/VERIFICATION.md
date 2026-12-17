@@ -20,6 +20,7 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | --- | --- |
 | `make` | Build the display, controller, iDrive adapter and simulator tests, card converter and stream tool. |
 | `make host-lib` | Build the [ID6 host library](NATIVE_HOST.md) at `build/libf15_host.a`. |
+| `make build/menu_replay` | Link the [read-only report verifier](MENU_REPLAY.md) against the same ID6 host library used by the adapter. |
 | `make check-arm` | Use Clang to compile the host interface for freestanding ARMv7 EABI. This produces a relocatable object only. |
 | `make card` | Build the [single-frame converter](FEATURES.md#2-convert-one-decoded-frame). |
 | `make test` or `make check` | Check linked imports and input hashes. Run suites in a temporary directory, compare all five output hashes and verify converter output. |
@@ -90,7 +91,10 @@ The separate publish job has no checkout. It checks the current `main` revision 
 | [Simulated MOST backend](../vendor/clusterhud/tests/most/test_most.c) | 1,087 checks, 0 failures | The upstream regression suite runs with the actual rendering functions and fake link. |
 | [F15-specific lab](../tests/lab.cpp) | 1,434 assertions, 0 failures | Crop, card policy, negotiation, unsupported targets, bitmap rendering, queue behaviour and clearing. Counts include per-row and per-column checks. |
 | [Decoded player](../tests/stream.cpp) | 103 checks, 0 failures | Padded YUV planes, session IDs, busy callbacks, stale frames, display handoff and two accepted pictures through the fake backend. |
-| [CarPlay provider](../tests/carplay.cpp) | 1,548 checks | Explicit selection, capability changes, factory ownership, backpressure, duplicate access units and bounded recovery. |
+| [CarPlay provider](../tests/carplay.cpp) | 2,412 checks | Explicit selection, confirmed feed, screen, offsets, actual geometry, time, factory ownership, duplicate access units and bounded recovery. |
+| [Private route comparison](../tests/route_check.py) | 1,296 four-frame patterns plus real replay | Independently labelled cards, stale output, changes to input files, limits and final withdrawal. |
+| [Engine menu replay](../tests/menu_replay.py) | 0–32 retained rows | Read-only access, actual labels, paging, wrap, partial or malformed input, privacy and output errors. |
+| [Local backup comparison](../tests/backup_check.py) | Synthetic directories | Correct copies, equal-size changes, missing entries, links, incomplete reads and concurrent changes. |
 | [Stream replay](../tests/replay_checks.py) | Four playback rates | Continuous I420 input, exact output, split writes, early EOF and broken pipes. |
 | [Control choices](../tests/controls.cpp) | All 13 choices | Confirmation, session and sensor mismatches, interlocks, unsupported modes and independent readback. |
 | [Engine faults](../tests/faults.cpp) | Passed | Import, stale reports, unavailable or partial data, permanent faults, archive failures, duplicate confirmation and failed rereads. |

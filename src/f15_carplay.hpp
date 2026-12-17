@@ -24,12 +24,32 @@ struct SecondaryPlan {
   Layout layout;
   const char* url;
   bool dark;
+  Request mode;
+  uint8_t destination; // clusterhud display ID
 };
+
+// An observation of the active stream, separate from the requested plan.
+// A successful begin alone cannot establish what the provider negotiated.
+enum class SecondaryStatus { Missing, Pending, Confirmed };
+enum class SecondaryView { Unknown, TopAlignedGuidance, MapOnly, InstructionCard };
+struct SecondaryReceipt {
+  SecondaryStatus status;
+  uint64_t session, observed_ms;
+  unsigned stream;
+  Feed feed;
+  Request mode;
+  SecondaryView view;
+  Layout layout;
+  bool dark;
+  uint8_t destination;
+};
+
 struct SecondaryProvider {
   void* context;
   bool (&begin)(void*,const SecondaryPlan&);
   void (&end)(void*,uint64_t);
   void (*keyframe)(void*,uint64_t); // optional
+  SecondaryReceipt (*readback)(void*,uint64_t now)=nullptr;
 };
 
 // Optional. A borrowed H264Pic has no allocation sizes. The decoder owner
@@ -135,10 +155,10 @@ class CarPlay {
   chs_t* client=nullptr;
   void* decoder=nullptr;
   bool running=true, started=false, claimed=false, owner=false;
-  bool acquiring=true, paused=false, failed=false, key_asked=false;
+  bool acquiring=true, confirmed=false, paused=false, failed=false, key_asked=false;
   uint32_t generation=0;
   unsigned key_tries=0;
-  uint64_t clock=0, opened=0, watermark=0, last_picture=0, last_key=0, tried=0;
+  uint64_t clock=0, opened=0, observed=0, watermark=0, last_picture=0, last_key=0, tried=0;
 
   static bool annex(const AccessUnit& au) {
     const auto* p=au.data;
@@ -234,6 +254,10 @@ class CarPlay {
     if (!client) {
       if (!id || !enabled || (request!=Request::WazeNormal && request!=Request::WazeFull))
         return finish(Delivery::Rejected);
+      if (!source.readback) {
+        stage=F15_STAGE_SOURCE;
+        return finish(Delivery::Rejected,F15_REASON_UNVERIFIED);
+      }
       client=hud.open("carplay-video",CHS_ABI);
       if (!client) return finish(Delivery::Rejected,F15_REASON_FAILURE);
       opened=clock;
@@ -263,18 +287,18 @@ class CarPlay {
       return Delivery::Negotiating;
     }
     if (r!=CHS_OK) return finish(Delivery::Rejected,F15_REASON_FAILURE);
-    acquiring=false;
     cfg=negotiate(caps,info,request,enabled);
     if (cfg.state!=State::Ready || (started && generation!=caps.generation))
       return finish(Delivery::Yielded);
-    if (started) return Delivery::Waiting;
+    if (started) return verify_plan();
     if (codec) {
       stage=F15_STAGE_DECODE;
       decoder=codec->open();
       if (!decoder) return finish(Delivery::Rejected,F15_REASON_FAILURE);
     }
     const SecondaryPlan plan{id,Secondary,cfg.plan,
-      "maps:/car/instrumentcluster?showETA=yes&maneuverLayout=topAligned&showSpeedLimit=no",true};
+      "maps:/car/instrumentcluster?showETA=yes&maneuverLayout=topAligned&showSpeedLimit=no",
+      true,request,CHS_DISPLAY_HUD};
     // A throwing begin may already have registered the request. Its
     // session ID is available for a single best-effort cancellation.
     stage=F15_STAGE_SOURCE;
@@ -282,6 +306,30 @@ class CarPlay {
     started=source.begin(source.context,plan);
     if (!started) return finish(Delivery::Rejected,F15_REASON_FAILURE);
     generation=caps.generation;
+    observed=clock; // reject observations made before this request
+    return verify_plan();
+  }
+
+  Delivery verify_plan() {
+    stage=F15_STAGE_SOURCE;
+    const auto r=source.readback(source.context,clock);
+    if (!confirmed && r.status==SecondaryStatus::Pending) return Delivery::Negotiating;
+    const auto& actual=r.layout;
+    const auto& expected=cfg.plan;
+    // Recheck even on timer ticks. A changed provider cannot flush a
+    // pending picture from a previous layout or an unrelated screen.
+    if (r.status!=SecondaryStatus::Confirmed || r.session!=id ||
+        r.observed_ms<observed || r.observed_ms>clock || clock-r.observed_ms>=MaxAgeMs ||
+        r.stream!=Secondary || r.feed!=Feed::Secondary || r.mode!=request ||
+        r.view!=SecondaryView::TopAlignedGuidance || !r.dark || r.destination!=CHS_DISPLAY_HUD ||
+        actual.phone_w!=expected.phone_w || actual.phone_h!=expected.phone_h ||
+        actual.output_w!=expected.output_w || actual.output_h!=expected.output_h ||
+        actual.x!=expected.x || actual.y!=expected.y)
+      return finish(Delivery::Rejected,F15_REASON_UNVERIFIED);
+    observed=r.observed_ms;
+    acquiring=false;
+    if (confirmed) return Delivery::Waiting;
+    confirmed=true;
     last_picture=watermark=clock;
     return Delivery::Ready;
   }

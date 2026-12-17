@@ -12,7 +12,7 @@
 ## Check the backup before relying on it
 
 1. Store each export in its own dated folder outside this public checkout and any shared drive. Protect it with encryption and make a second, offline copy. [CISA recommends testing backups and restoration](https://www.cisa.gov/sites/default/files/publications/AA22-040A_2021_Trends_Show_Increased_Globalized_Threat_of_Ransomware_508.pdf#page=6).
-2. Make a manifest with each file’s path, size and SHA-256 digest. Compare against source hashes or a second independent read. A hash of a single local copy cannot show whether the transfer was complete.
+2. Make a private manifest with each file’s path, size and SHA-256 digest. Compare against source hashes or a second independent read. The [local backup checker](BACKUP_CHECK.md) can compare two existing exports without printing names or digests. A hash of a single local copy cannot show whether the transfer was complete.
 3. Extract the archive into a fresh local folder. Recheck the manifest, readability and metadata. Record missing files, access failures or any mismatch. Stop if anything needed for recovery is missing.
 4. Write down who can recover the exact pre-existing installation. If the head unit still starts, identify the supported rollback for that release and prior modifications. If it cannot start or be reached, identify a qualified BMW head-unit recovery specialist before proceeding. A verified file copy alone cannot guarantee boot recovery.
 5. Review the backup location, verification results, omissions and recovery plan with the owner. Stop here for separate approval. An installer’s automatic backup can be partial, and a command labelled “status” or “dry run” can still stage files. Verify its behaviour first.

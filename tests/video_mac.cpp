@@ -319,7 +319,19 @@ int present(chs_t*,uint8_t display,uint8_t area,const struct chs_bitmap* b) {
 }
 bool begin(void*,const SecondaryPlan& plan) {
   CHECK(plan.session==3 && plan.stream==111 && plan.layout.phone_w==SourceW && plan.layout.phone_h==H);
+  CHECK(plan.mode==Request::WazeNormal && plan.destination==CHS_DISPLAY_HUD);
   return true;
+}
+SecondaryReceipt readback(void*,uint64_t now) {
+  // Read the dimensions of the actual encoded sample and simulated HUD.
+  // The host fixture supplies the synthetic session and screen metadata.
+  const auto format=CMSampleBufferGetFormatDescription(vt.samples->compressed.at(vt.index));
+  const auto size=CMVideoFormatDescriptionGetDimensions(format);
+  CHECK(size.width>0 && size.height>0);
+  const auto& output=geometry.nominal;
+  return {SecondaryStatus::Confirmed,3,now,111,Feed::Secondary,Request::WazeNormal,
+          SecondaryView::TopAlignedGuidance,
+          {unsigned(size.width),unsigned(size.height),output.w,output.h,output.x,output.y},true,CHS_DISPLAY_HUD};
 }
 void stop(void*,uint64_t id) { CHECK(id==3 && !ended); ended=true; }
 void heartbeat() { ++score.heartbeat; }
@@ -370,7 +382,7 @@ int main(int argc,char** argv) {
   std::unique_ptr<PlayerStream> stream(new PlayerStream(3,io));
   const HudClient hud{start,close_client,poll,read_caps,probe,claim,release,present};
   const AnnexBDecoder codec{decoder_open,decoder_close,decoder_read,readable};
-  std::unique_ptr<CarPlay> session(new CarPlay(3,Request::WazeNormal,true,hud,{nullptr,begin,stop,nullptr},&codec));
+  std::unique_ptr<CarPlay> session(new CarPlay(3,Request::WazeNormal,true,hud,{nullptr,begin,stop,nullptr,readback},&codec));
   CHECK(session->step(900,true)==Delivery::Ready);
   for(int i=0;i<count;i++) {
     score.expected=gold[i/repeats];

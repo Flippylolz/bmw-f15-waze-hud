@@ -19,13 +19,15 @@ ifeq ($(SAN),1)
 endif
 .PHONY: all test check card
 SUITES = controls faults idrive suite host host98 host_rescue deck_view carplay recovery recovery_io
-all: $(D)/lab $(D)/profiles $(D)/most $(D)/card $(D)/replay $(addprefix $(D)/,$(SUITES))
+all: $(D)/lab $(D)/profiles $(D)/most $(D)/card $(D)/replay $(D)/menu_replay $(addprefix $(D)/,$(SUITES))
 .PHONY: host-lib check-arm
 host-lib: $(D)/libf15_host.a
 $(D)/libf15_host.a: $(D)/src/f15_host.o $(D)/src/f15_recovery_file.o
 	@$(AR) rcs $@ $^
 $(D)/src/f15_host.o: COMMON += -fno-rtti
 $(D)/host_rescue: $(D)/tests/host_rescue.o $(D)/libf15_host.a
+	@$(CXX) $(COMMON) $^ -o $@
+$(D)/menu_replay: $(D)/tools/menu_replay.o $(D)/libf15_host.a
 	@$(CXX) $(COMMON) $^ -o $@
 $(D)/recovery: $(D)/tests/recovery.o $(D)/libf15_host.a
 	@$(CXX) $(COMMON) $^ -o $@
