@@ -2,10 +2,7 @@
 // Preserve the production size query except in the encoder failure case.
 #include "render.h"
 namespace {
-bool fail_encoder=false;
-int measure(const struct chs_picture* p,uint8_t* output,uint32_t cap) {
-  return fail_encoder ? 0 : chs_f15_rle32(p,output,cap);
-}
+int measure(const struct chs_picture*,uint8_t*,uint32_t);
 }
 #define chs_f15_rle32 measure
 #include "f15_carplay.hpp"
@@ -48,11 +45,13 @@ const Image first(208),next(244),blank(0);
 enum Fault : unsigned {
   OpenHud=1, Poll=2, Caps=4, Probe=8, Claim=16, Draw=32, Release=64, CloseHud=128,
   Start=256, Stop=512, Key=1024, OpenDecoder=2048, Decode=4096, Capacity=8192,
-  CloseDecoder=16384, Logger=32768, Readback=65536
+  CloseDecoder=16384, Logger=32768, Readback=65536, Encode=131072
 };
 
 struct Script {
   unsigned faults=0, readbacks=0;
+  unsigned enqueue_at=0, queued_count=1;
+  int queued_event=CHS_EV_FACTORY;
   bool current_time=true;
   Request requested=Request::Disabled;
   // Independent provider fixture. Never construct the receipt from begin().
@@ -107,11 +106,20 @@ struct Script {
 } s;
 
 void fault(Fault point) {
+  // A display event can arrive during an unrelated provider call on this tick.
+  if (s.enqueue_at==point) {
+    s.enqueue_at=0;
+    for (unsigned i=0;i<s.queued_count;i++) s.event(s.queued_event);
+  }
 #if defined(__EXCEPTIONS) || defined(__cpp_exceptions)
   if (s.faults & point) throw point;
-#else
-  (void)point;
 #endif
+}
+
+bool fail_encoder=false;
+int measure(const struct chs_picture* p,uint8_t* output,uint32_t cap) {
+  fault(Encode);
+  return fail_encoder ? 0 : chs_f15_rle32(p,output,cap);
 }
 
 int record(void* context,const f15_incident* event) {
@@ -529,6 +537,144 @@ void incident(const CarPlay& p,unsigned stage,unsigned reason,uint64_t time,bool
   }
 }
 
+void idle_handoff() {
+  // Before any picture, neither a confirmed plan nor a pending reply can
+  // hide a takeover that arrived while reading back the screen.
+  for (auto status:{SecondaryStatus::Confirmed,SecondaryStatus::Pending}) {
+    auto p=open(false,true,recorder);
+    s.actual.status=status;
+    s.enqueue_at=Readback;
+    EXPECT(p->step(1,true)==Delivery::Yielded && s.readbacks==1);
+    EXPECT(p->step(2,true)==Delivery::Ignored && s.ends==1 && s.closes==1);
+    EXPECT(!s.claims && !s.sends && !s.releases && !s.keys && s.log.empty());
+  }
+  for (auto at:{2u,1u+CarPlay::KeyMs}) {
+    auto p=open(false,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    s.enqueue_at=Readback;
+    EXPECT(p->step(at,true)==Delivery::Yielded && !s.keys && s.log.empty());
+    EXPECT(s.ends==1 && s.closes==1 && p->step(at+1,true)==Delivery::Ignored);
+  }
+  {
+    // One empty poll at setup and at most 32 polls during the next drain.
+    auto p=open(false,true,recorder);
+    s.enqueue_at=Readback;
+    s.queued_event=CHS_EV_NONE;
+    s.queued_count=40;
+    EXPECT(p->step(1,true)==Delivery::Rejected && s.polls==33 && s.index==32);
+    EXPECT(s.ends==1 && s.closes==1 && !s.keys && s.log.size()==1);
+    incident(*p,F15_STAGE_DISPLAY,F15_REASON_FAILURE,1);
+  }
+  // With no picture there may be no display callback to detect the event.
+  for (auto at:{2u,1u+CarPlay::KeyMs}) {
+    auto p=open(true,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    s.enqueue_at=Decode;
+    s.decode_answer=0;
+    const uint8_t bytes[]={0,0,1,0x65};
+    EXPECT(p->unit(at,true,{17,111,at,bytes,sizeof bytes})==Delivery::Yielded);
+    EXPECT(s.decodes==1 && !s.keys && !s.sends && !s.releases && s.log.empty());
+    EXPECT(s.ends==1 && s.decoder_close==1 && s.closes==1);
+  }
+  {
+    auto p=open(false,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    // The error reporter runs after decode and before keyframe recovery.
+    s.enqueue_at=Logger;
+    auto bad=first.sample(2);
+    bad.status=-1;
+    EXPECT(p->step(2,true,&bad)==Delivery::Yielded && !s.keys);
+    EXPECT(s.log.size()==1 && s.ends==1 && s.closes==1);
+    incident(*p,F15_STAGE_DECODE,F15_REASON_FAILURE,2);
+  }
+  {
+    // Releasing a visible card can close the known owner's client. Wait
+    // for a fresh connection before requesting decoder recovery.
+    auto p=open(false,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready && push(*p,first,10)==Delivery::Sent);
+    s.event(CHS_EV_OWNED);
+    s.owner();
+    auto bad=next.sample(11);
+    bad.status=-1;
+    EXPECT(p->step(11,true,&bad)==Delivery::Rejected && !s.keys);
+    EXPECT(s.releases==1 && s.closes==1 && !s.ends);
+    s.caps.display[CHS_DISPLAY_HUD].area[CHS_AREA_MAP].owner_level=255;
+    EXPECT(p->step(10+CarPlay::KeyMs,true)==Delivery::Waiting && s.keys==1);
+    EXPECT(s.opens==2 && !s.ends && s.log.size()==1);
+  }
+}
+
+void handoff() {
+  // The initial event poll has already returned an empty queue. A takeover
+  // before the first claim or between claim and draw wins on the same tick.
+  for (auto point:{Readback,Decode,Capacity,Encode,Claim}) {
+    auto p=open(true,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    s.enqueue_at=point;
+    const uint8_t bytes[]={0,0,1,0x65};
+    EXPECT(p->unit(2,true,{17,111,2,bytes,sizeof bytes})==Delivery::Yielded);
+    EXPECT(!s.enqueue_at && s.claims==unsigned(point==Claim) && !s.sends && !s.releases);
+    EXPECT(p->step(3,true)==Delivery::Ignored && s.log.empty() && !s.keys);
+    p.reset();
+    EXPECT(s.ends==1 && s.decoder_close==1 && s.closes==1);
+  }
+  for (auto delay:{1u,unsigned(CarPlay::RetryMs)}) {
+    auto p=open(false,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    s.answer=CHS_E_BUSY;
+    EXPECT(push(*p,first,10)==Delivery::Busy);
+    s.answer=CHS_OK;
+    s.enqueue_at=Readback;
+    s.queued_event=CHS_EV_PREEMPTED;
+    EXPECT(p->step(10+delay,true)==Delivery::Yielded);
+    EXPECT(p->step(100,true)==Delivery::Ignored && s.sends==1 && s.claims==1);
+    EXPECT(!s.releases && s.closes==1 && s.ends==1 && s.log.empty());
+  }
+  {
+    auto p=open();
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    s.answer=CHS_E_BUSY;
+    EXPECT(push(*p,first,10)==Delivery::Busy);
+    s.answer=CHS_OK;
+    s.enqueue_at=Readback;
+    s.queued_event=CHS_EV_BITMAP_FREE;
+    EXPECT(p->step(11,true)==Delivery::Sent && s.sends==2 && s.claims==1);
+  }
+  // Withdrawing a visible turn also needs a fresh check. A blocked
+  // replacement can fall back to an expiry withdrawal on the same tick.
+  for (unsigned i=0;i<3;i++) {
+    auto p=open(false,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready && push(*p,first,10)==Delivery::Sent);
+    s.enqueue_at=i==2?Draw:Readback;
+    s.answer=CHS_E_BUSY;
+    const auto at=10+CarPlay::KeyMs;
+    auto d=i==0?push(*p,blank,11):i==1?p->step(at,true):push(*p,next,at);
+    EXPECT(d==Delivery::Yielded && !s.enqueue_at && !s.releases && !s.keys);
+    EXPECT(s.sends==(i==2?2u:1u) && s.closes==1 && s.ends==1 && s.log.empty());
+    EXPECT(p->step(at+1,true)==Delivery::Ignored);
+  }
+  {
+    auto p=open(false,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    s.enqueue_at=Claim;
+    s.queued_event=CHS_EV_REFUSED;
+    EXPECT(push(*p,first,10)==Delivery::Rejected && s.log.size()==1);
+    incident(*p,F15_STAGE_DISPLAY,F15_REASON_FAILURE,10);
+    EXPECT(s.claims==1 && !s.sends && !s.releases && s.closes==1 && s.ends==1);
+  }
+  {
+    // A real acknowledgment of our just-accepted claim is allowed.
+    auto p=open(false,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    s.enqueue_at=Claim;
+    s.queued_event=CHS_EV_OWNED;
+    EXPECT(push(*p,first,10)==Delivery::Sent && s.index==1);
+    s.owner();
+    EXPECT(push(*p,blank,11)==Delivery::Cleared && s.releases==1 && s.closes==1);
+    EXPECT(!s.ends && s.log.empty());
+  }
+}
+
 void receipts() {
   const uint8_t bytes[]={0,0,1,0x65};
   const AccessUnit au{17,111,12,bytes,sizeof bytes};
@@ -820,6 +966,8 @@ int main() {
   lifecycle();
   deadline();
   priority();
+  handoff();
+  idle_handoff();
   compressed();
   receipts();
   explicit_failures();

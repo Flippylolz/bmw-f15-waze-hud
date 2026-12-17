@@ -4,7 +4,7 @@
 
 **[Open the interactive cockpit](https://flippylolz.github.io/bmw-f15-waze-hud/)** · **[Three-tile menu](https://flippylolz.github.io/bmw-f15-waze-hud/#menu)** · [Standalone HTML](https://flippylolz.github.io/bmw-f15-waze-hud/cockpit.html) · [Simulator guide](docs/COCKPIT.md)
 
-Pick a turn to see Waze guidance above an illustrated F15 cluster. Choose **Compare** to inspect the CarPlay input and projected pixels. Open **Menu** to arrange the three tiles. Try a simulated map change or read demo engine codes, then select the turn above either screen to return to the HUD. **Save offline** downloads the [same self-contained HTML](docs/cockpit.html) as this repo.
+Pick a turn to see Waze guidance above an illustrated F15 cluster. Press **4** to open the exhaust flap row with the demo route alongside, then **1** to return to the windshield. **Options** changes the split screen and eight favorites. Open **Menu** to arrange the three tiles. **Save offline** downloads the [same self-contained HTML](docs/cockpit.html) as this repo.
 
 [![Preview of a Waze turn on the windshield above an illustrated X5 dashboard](docs/assets/cockpit.png)](https://flippylolz.github.io/bmw-f15-waze-hud/)
 
@@ -30,6 +30,7 @@ These desktop tools work on files you already have. Keep private files outside t
 | --- | --- | --- |
 | [Driver view and comparison](docs/COCKPIT.md) | **100% passing · simulator** | Both views share the same turn pixels and factory navigation priority. The Pages preview offers a standalone HTML download with the same controls. |
 | [Three live tiles and guidance shortcut](docs/COCKPIT.md#main-menu) | **100% passing · simulator** | Keyboard navigation, changing tile order, status updates, direct return to the active demo turn, display handoff and private import handling. |
+| [Split screen and eight favorites](docs/COCKPIT.md#split-screen-and-favorites) | **100% passing · simulator** | Map, turn arrow, next demo junction, compact layout and editable view shortcuts. No physical preset keys are connected. Starting factory navigation discards the previous turn. |
 | [Waze turn extraction and encoding](docs/FEATURES.md) | **100% passing · offline** | Five scenes, incomplete arrows, torn banners and isolated marks. All 55 encoder comparisons match the reference byte for byte. |
 | [Private PNG import](docs/COCKPIT.md) and [raw video replay](docs/REPLAY.md) | **100% passing · offline** | WebAssembly and native pixels match on every fixture. The stream tool handles multiple frames, partial input and final withdrawal. |
 | [CarPlay session and HUD adapter](docs/CARPLAY.md) | **100% passing · offline** | H.264 encode/decode of 50 synthetic frames. The adapter checks the provider’s observed stream and geometry before delivery and rejects missing, stale or mismatched reports. |

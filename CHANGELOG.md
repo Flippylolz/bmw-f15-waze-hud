@@ -1,5 +1,12 @@
 # Change log
 
+## Split screen and eight favorites · 2026-12-17
+
+- Added [Options](docs/COCKPIT.md#split-screen-and-favorites) for the map, turn arrow, compact guidance and eight view-only shortcuts. The next distinct demo turn appears on the centre display. The shortcuts never submit a request.
+- Starting factory guidance now ends the simulated trip, clears imported pixels and blocks new steps until handback. Releasing the display leaves it empty until fresh guidance arrives.
+- The [CarPlay adapter](docs/CARPLAY.md) also checks for queued ownership changes immediately before claiming, submitting or releasing a simulated HUD area. Physical display arbitration still needs hardware evidence.
+
+
 ## Waze card checks and app visibility · 2026-12-17
 
 - [Turn filtering](docs/FEATURES.md) now rejects damaged banners and incomplete symbol patterns in the synthetic F15 layout. A fresh blank map clears the HUD without treating a healthy decoder as stalled.

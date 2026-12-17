@@ -16,11 +16,21 @@ BMW’s [upgrade guidance](https://www.bmw.co.uk/uk/s/article/old-idrive-to-idri
 | [Personalisation, voice routines and connected features](https://newsroom.bmwgroup.com/americas/the-new-bmw-x5-and-ix5) | The new X5 integrates voice control, linked user profiles and passenger controls. | **Out of scope for this build.** No account link, remote vehicle control, inferred driver profile, automatic tune changes or voice-triggered fault clearing. |
 | [Combined assistance and map view](https://newsroom.bmwgroup.com/emea/bmw-maps-displays-navigation-and-driver-assistance-information-in-a-single-3d-view) | Newer equipped vehicles coordinate actual driver-assistance information with navigation. | **Hardware and service dependent.** A synthetic overlay cannot represent verified lane detection or driver-assistance state. This project leaves those functions alone. |
 
+## What survives the move back to ID6
+
+**Keep the control in its familiar place.** [BMW documents split screen on the tiled ID6 system](https://faq.bmwusa.com/s/article/BMW-iDrive-Displays-and-operation-Split-screen-activate-euW4r?language=en_US). [OS 7 can put a route preview in the split area](https://faq.bmwusa.com/s/article/FAQ-Route-Guidance-Information-OS-7-BMW-USA-9pAf8?language=en_US). The [F15 preview](COCKPIT.md#split-screen-and-favorites) borrows both ideas. Choose **Options** to keep an actual demo map or an original white arrow beside settings and diagnostics. The pane distinguishes approaching one junction from making the next turn. It never generates lane advice.
+
+**Make destinations easy to reach.** [BMW’s OS 7 favorites](https://faq.bmwusa.com/s/article/FAQ-How-to-Set-Favorite-Buttons-in-my-BMW-BMW-USA-ZyJ0V?language=en_US) use physical buttons. [The OS X iX3 supports eight on-screen shortcuts](https://faq.bmwusa.com/s/article/BMW-iX3-from-112025-BMW-Operating-System-X-Operation-Quick-access-Shortcuts-xs5pB?language=en_US). Eight visible keys in the simulator open views, with a matching keyboard shortcut for each. They carry no action or confirmation data. An automatic map change or fault clear would have different consequences from opening a view.
+
+**Keep a low-distraction option.** [Silent Mode on the iX3](https://faq.bmwusa.com/s/article/BMW-iX3-Digital-Services-My-Modes-Silent-Mode-oksBE?language=en_US) can reduce content and cabin effects. The F15 preview borrows the display idea only. Select **Compact** for a single current-turn line above the settings. It leaves sound, warnings and cabin equipment alone.
+
 ## Why a Waze card is still experimental
 
 Apple documents [separate navigation video and guidance metadata paths](https://developer.apple.com/videos/play/wwdc2023/10150/?time=979). Navigation apps can [provide instructions to supported vehicles](https://developer.apple.com/videos/play/wwdc2025/216/?time=680). BMW’s [CarPlay guidance](https://faq.bmwusa.com/s/article/BMW-setting-up-Apple-CarPlay-bDaHU?language=en_US) describes Apple Maps on OS X. [Waze limits cluster navigation to compatible vehicles](https://support.google.com/waze/answer/9123774?hl=en). None of these statements establishes an F15 Waze windshield feed.
 
 For this project the [bitmap experiment](CARPLAY.md) takes a decoded Waze secondary image and keeps the turn region. The [F15 junction evidence](https://github.com/LeongKY/HUD-Plus/blob/cc92d8056082a1caf7ed0d6ff03faed25cff5be3/docs/F15-Wide-HUD-Field-Guide.md#L1-L18) and the [Wraith experiment](https://github.com/st1ng/clusterhud-service/issues/4#issuecomment-7803169005) make the geometry worth testing. Both need independent verification on the actual hardware. A future host with trustworthy manoeuvre metadata could instead render native-style arrows. The two paths must never compete for the same display area.
+
+**Ending a trip and pausing for a reroute are different events.** [Apple’s CarPlay guide](https://developer.apple.com/download/files/CarPlay-Developer-Guide.pdf#page=50) describes cancellation when native vehicle guidance starts. The simulator drops the previous turn on takeover and requires fresh guidance on return. The [provider tests](CARPLAY.md) also simulate a takeover arriving during readback, decoding or a display claim. They can check queued events. Only a real display arbiter could enforce priority after the final check.
 
 ## Release decision
 

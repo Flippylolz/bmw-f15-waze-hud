@@ -185,8 +185,13 @@ class Cockpit {
       for (char& c:data.input) c=0;
     } else if (op==11 || op==12) {
       suite.leave();
-      if (op==11 && value<=4) frame=value;
-      if (op==12) factory=value!=0;
+      // Starting BMW navigation ends the demo trip. A handback alone
+      // is never a new CarPlay manoeuvre.
+      if (op==11 && !factory && value<=4) frame=value;
+      if (op==12) {
+        factory=value!=0;
+        if (factory) frame=4;
+      }
     } else {
       if (op==5) data.importing=false;
       suite.act(op,value,now);
