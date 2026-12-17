@@ -70,12 +70,12 @@ class Element {
   click() {
     if (this.disabled) return;
     this.focus();
-    if (this.id==='picker') this.chosen = true;
+    if (this.id==='picker' || this.id==='clip-picker') this.chosen = true;
     else if (this.id==='repair') {
       this.checked = !this.checked;
       this.onchange();
     } else {
-      this.onclick();
+      return this.onclick();
     }
   }
 }
@@ -194,7 +194,7 @@ function mount() {
   global.createImageBitmap = decode;
   global.ImageData = class {
     constructor(data,w,h) {
-      assert.equal(w,286);
+      assert.ok(w===286 || w===288);
       assert.equal(h,150);
       assert.equal(data.length,w*h*4);
       this.data = data;
@@ -924,6 +924,331 @@ test('The actual WASM mask produces each expected HUD from the local sample PNGs
   }
   assert.equal(decodes,5);
   assert.equal(closed,5);
+});
+
+// A clip can come from the five deterministic frames or a private File.
+const oneFrame = 64800;
+function i420(index) {
+  const rgba=fixture(png(frames[index].input));
+  const raw=Buffer.alloc(oneFrame,128);
+  for (let i=0;i<288*150;i++) raw[i]=rgba[4*i+1];
+  return raw;
+}
+function clipFile(...files) {
+  const field=el('clip-picker');
+  field.files=files;
+  field.value=privateMarker;
+  return field.onchange();
+}
+function seekTo(n) {
+  el('frame-slider').value=String(n);
+  return el('frame-slider').oninput();
+}
+function startClip(blind=false) {
+  el('open-png').click();
+  el('blind').checked=blind;
+  return el('demo-clip').click();
+}
+function erased() {
+  assert.equal(el('clip-bar').hidden,true);
+  assert.equal(el('demo-route').hidden,false);
+  assert.equal(el('local-source').pixels,undefined);
+  assert.equal(el('local-hud').pixels,undefined);
+  assert.equal(el('save-labels').href,undefined);
+  assert.equal(el('clip-count').textContent,'');
+  for (const id of ['expect-turn','expect-clear'])
+    assert.equal(el(id).attrs['aria-pressed'],'false');
+}
+
+test('The offline demo clip uses independent crops and exact frame selection without a file', async () => {
+  await startClip();
+  assert.equal(el('photo').open,false);
+  assert.equal(el('clip-bar').hidden,false);
+  assert.equal(el('demo-route').hidden,true);
+  assert.equal(el('review-tools').hidden,true);
+  assert.equal(el('route-grid').attrs['data-view'],'compare');
+  assert.equal(el('prev-frame').disabled,true);
+  assert.equal(el('frame-action').textContent,'Discard clip');
+  for (const i of [1,3,4,0,2]) {
+    await seekTo(i+1);
+    assert.equal(el('clip-count').textContent,'Frame '+(i+1)+' / 5');
+    assert.equal(el('next-frame').disabled,i===4);
+    assert.equal(el('local-hud').hidden,i===4);
+    assert.equal(el('projection').hidden,true);
+    assert.equal(el('street').textContent,'Demo · Grayscale');
+    const raw=i420(i);
+    const image=el('local-source').pixels;
+    for (let j=0;j<288*150;j++) {
+      if (image[j*4]!==raw[j] || image[j*4+1]!==raw[j] || image[j*4+2]!==raw[j])
+        assert.fail('Changed I420 source pixel');
+    }
+    if (i===4) assert.equal(el('local-hud').pixels,undefined);
+    else {
+      const pixels=el('local-hud').pixels;
+      // This is a grayscale clip. Compare it with the native result for
+      // exactly this I420 source, including all alpha and edge pixels.
+      const expected=require('node:child_process').execFileSync('build/card',['i420','pixels'],{
+        input:raw,stdio:['pipe','pipe','pipe']
+      });
+      assert.equal(expected.length,286*150*4);
+      for (let j=0;j<pixels.length;j+=4)
+        if (pixels[j]!==expected[j+2] || pixels[j+1]!==expected[j+1] ||
+            pixels[j+2]!==expected[j] || pixels[j+3]!==expected[j+3])
+          assert.fail('Changed I420 HUD pixel');
+    }
+  }
+  await el('prev-frame').click();
+  assert.equal(el('frame-slider').value,'2');
+  await el('next-frame').click();
+  assert.equal(el('frame-slider').value,'3');
+  assert.equal(key('ArrowRight'),true);
+  assert.equal(el('frame-slider').value,'4');
+  el('frame-slider').focus();
+  assert.equal(key('ArrowRight'),false);
+  el('open-png').click();
+  erased();
+  assert.equal(writes,0);
+});
+
+test('Private files are sized before reading and only the selected 64800 byte slice enters the converter', async () => {
+  el('open-png').click();
+  el('choose-clip').click();
+  assert.equal(el('clip-picker').chosen,true);
+  for (const files of [[],[{},{}],[{size:NaN}],[{size:0}],[{size:64900}],[{size:601*oneFrame}]]) {
+    await clipFile(...files);
+    assert.equal(el('clip-error').hidden,false);
+    assert.equal(el('photo').open,true);
+    assert.equal(el('clip-picker').value,'');
+  }
+  const ranges=[];
+  let latest;
+  const file={size:600*oneFrame,name:privateMarker,slice(a,b) {
+    ranges.push([a,b]);
+    return {arrayBuffer(){
+      latest=Uint8Array.from(i420(a===0 ? 1 : 4));
+      return latest.buffer;
+    }};
+  }};
+  await clipFile(file);
+  assert.equal(el('street').textContent,'Local file · Private');
+  assert.equal(el('frame-slider').max,'600');
+  assert.equal(el('clip-error').hidden,true);
+  assert(latest.every(v=>v===0));
+  await seekTo(600);
+  assert(latest.every(v=>v===0));
+  assert.equal(el('local-hud').hidden,true);
+  assert.deepEqual(ranges,[[0,oneFrame],[599*oneFrame,600*oneFrame]]);
+  el('takeover').click();
+  erased();
+  el('takeover').click();
+  assert.equal(el('projection').hidden,true);
+  assert.equal(writes,0);
+});
+
+test('Blind labels come from the reviewer, survive seeking and export one LF-terminated bit per frame', async () => {
+  await startClip(true);
+  assert.equal(el('review-tools').hidden,false);
+  assert.equal(el('reveal-clip').disabled,true);
+  assert.equal(el('save-labels').hidden,true);
+  for (let i=0;i<5;i++) {
+    assert.equal(el('local-hud').hidden,true);
+    assert.equal(el('local-hud').pixels,undefined);
+    assert.equal(el('handback').textContent,'HUD hidden');
+    assert.equal(el('direction').textContent,'Source frame');
+    assert.equal(el('expect-turn').attrs['aria-pressed'],'false');
+    assert.equal(el('expect-clear').attrs['aria-pressed'],'false');
+    await el(i===4 ? 'expect-clear' : 'expect-turn').click();
+  }
+  assert.equal(el('reveal-clip').disabled,false);
+  await seekTo(4);
+  assert.equal(el('expect-turn').attrs['aria-pressed'],'true');
+  el('expect-clear').click();
+  el('expect-turn').click();
+  await el('reveal-clip').click();
+  assert.equal(el('save-labels').hidden,false);
+  assert.equal(el('label-actions').hidden,true);
+  assert.equal(el('local-hud').hidden,false);
+  assert.equal(el('clip-count').textContent,'Frame 1 / 5');
+  assert.equal(el('label-count').textContent,'0 of 5 differ');
+  assert.equal(el('next-difference').hidden,true);
+  assert.equal(el('clip-status').textContent,'Matches your label');
+  assert.equal(decodeURIComponent(el('save-labels').href.split(',')[1]),'1\n1\n1\n1\n0\n');
+  el('open-png').click();
+  erased();
+  el('open-png').click();
+  el('blind').checked=true;
+  await clipFile(new Blob([i420(3),i420(4)]));
+  await el('expect-clear').click();
+  await el('expect-turn').click();
+  await el('reveal-clip').click();
+  assert.equal(el('clip-status').textContent,'Unexpected turn');
+  assert.equal(el('label-count').textContent,'2 of 2 differ');
+  assert.equal(el('next-difference').hidden,false);
+  assert.equal(decodeURIComponent(el('save-labels').href.split(',')[1]),'0\n1\n');
+  await el('next-difference').click();
+  assert.equal(el('clip-status').textContent,'Turn missing');
+  assert.equal(el('local-hud').hidden,true);
+  await el('next-difference').click();
+  assert.equal(el('clip-status').textContent,'Unexpected turn');
+  el('fav7').click();
+  assert.equal(el('next-difference').hidden,true);
+  el('next-difference').onclick();
+  erased();
+  assert.equal(writes,0);
+});
+
+test('Jumping across matching frames finds the next discrepancy and wraps', async () => {
+  await startClip(true);
+  for (const id of ['turn','clear','turn','turn','turn']) await el('expect-'+id).click();
+  await el('reveal-clip').click();
+  assert.equal(el('clip-count').textContent,'Frame 2 / 5');
+  await el('next-difference').click();
+  assert.equal(el('clip-count').textContent,'Frame 5 / 5');
+  await el('next-difference').click();
+  assert.equal(el('clip-count').textContent,'Frame 2 / 5');
+});
+
+test('Unavailable, partial and over-budget frames immediately retire the last picture', async () => {
+  const noisy=Buffer.alloc(oneFrame);
+  noisy.fill(128,88*288);
+  for (let y=1;y<88;y++) for (let x=60;x<222;x++) noisy[288*y+x]=x;
+  el('open-png').click();
+  await clipFile(new Blob([i420(0),noisy]));
+  assert.equal(el('local-hud').hidden,false);
+  await seekTo(2);
+  assert.match(el('clip-status').textContent,/too large/);
+  assert.equal(el('local-source').pixels,undefined);
+  assert.equal(el('local-hud').pixels,undefined);
+  el('reset').click();erased();
+  for (const bytes of [()=>Promise.reject(new Error(privateMarker)),()=>new ArrayBuffer(23)]) {
+    el('open-png').click();
+    el('blind').checked=true;
+    await clipFile({size:oneFrame,slice(){return {arrayBuffer:bytes};}});
+    assert.equal(el('clip-status').textContent,'Frame unreadable');
+    assert.equal(el('expect-turn').disabled,true);
+    assert.equal(el('reveal-clip').disabled,true);
+    assert.equal(el('local-source').pixels,undefined);
+    assert.equal(el('local-hud').pixels,undefined);
+    events.pagehide();erased();
+  }
+  assert.equal(writes,0);
+});
+
+test('Delayed seek and read errors cannot replace a later frame or cross a screen change', async () => {
+  let done,fail;
+  const file={size:oneFrame*2,slice(start) {
+    if (start) return new Blob([i420(4)]);
+    return {arrayBuffer:()=>new Promise((resolve,reject)=>{done=resolve;fail=reject;})};
+  }};
+  el('open-png').click();
+  const first=clipFile(file);
+  const raw=Uint8Array.from(i420(0));
+  await seekTo(2);
+  done(raw.buffer);await first;
+  assert(raw.every(n=>n===0));
+  assert.equal(el('local-hud').hidden,true);
+  assert.equal(el('frame-slider').value,'2');
+  const second=seekTo(1);
+  el('nav-bm3').click();
+  fail(new TypeError(privateMarker));await second;
+  erased();
+  assert.equal(writes,0);
+});
+
+test('A failed reread invalidates prior evidence and cannot count as a match', async () => {
+  let playable=true;
+  const file={size:2*oneFrame,slice(position) {
+    return new Blob([playable || !position ? i420(0) : new Uint8Array()]);
+  }};
+  el('open-png').click();
+  el('blind').checked=true;
+  await clipFile(file);
+  el('reveal-clip').onclick();
+  assert.equal(el('save-labels').href,undefined);
+  await el('expect-turn').click();
+  await el('expect-turn').click();
+  assert.equal(el('reveal-clip').disabled,false);
+  playable=false;
+  await seekTo(2);
+  el('expect-turn').onclick();
+  await seekTo(1);
+  assert.equal(el('reveal-clip').disabled,true);
+  assert.equal(el('label-count').textContent,'1 of 2 labeled');
+  playable=true;
+  await seekTo(2);
+  await el('expect-turn').click();
+  await el('reveal-clip').click();
+  assert.equal(el('label-count').textContent,'0 of 2 differ');
+  playable=false;
+  await seekTo(2);
+  await seekTo(1);
+  assert.equal(el('label-count').textContent,'Recheck frame 2');
+  assert.equal(el('save-labels').href,undefined);
+  assert.equal(el('save-labels').hidden,true);
+  playable=true;
+  await seekTo(2);
+  assert.equal(el('label-count').textContent,'0 of 2 differ');
+  assert.equal(el('save-labels').hidden,false);
+  assert.equal(writes,0);
+});
+
+test('Invalid seeks and late file, seek and label handlers cannot revive discarded input', async () => {
+  await startClip();
+  for (const pos of [0,6,'bad',1.5]) await seekTo(pos);
+  assert.equal(el('clip-count').textContent,'Frame 1 / 5');
+  el('open-png').click();
+  el('prev-frame').onclick();
+  el('expect-clear').onclick();
+  el('reveal-clip').onclick();
+  await seekTo(2);
+  await pick(new Blob([sample]));
+  await clipFile(new Blob([i420(0)]));
+  erased();
+  assert.equal(writes,0);
+});
+
+test('A missing pointer in any clip path stops before writing or reading address zero', async () => {
+  for (const name of ['clipInput','clipSource','clipHud']) {
+    const {Instance}=saved.WebAssembly;
+    global.WebAssembly = { ...saved.WebAssembly, Module:saved.WebAssembly.Module,
+      Instance:class {
+        constructor(module) {
+          this.exports={...new Instance(module).exports,[name]:()=>0};
+        }
+      }
+    };
+    try { mount(); } finally { global.WebAssembly=saved.WebAssembly; }
+    await startClip();
+    assert.equal(el('local-source').pixels,undefined);
+    assert.equal(el('local-hud').pixels,undefined);
+    assert.equal(report().kind,'range');
+    assert.equal(el('deck').hidden,true);
+  }
+});
+
+test('An unexpected demo rendering failure takes the recovery path', async () => {
+  document.createElement=()=>{throw new TypeError(privateMarker);};
+  await startClip();
+  assert.equal(report().operation,'clip');
+  assert.equal(el('clip-status').textContent,'');
+  assert.equal(writes,1);
+});
+
+test('A rendering fault in a clip erases both canvases, the file and any label download', async () => {
+  await startClip(true);
+  for (let n=0;n<5;n++) await el('expect-turn').click();
+  await el('reveal-clip').click();
+  assert.ok(el('save-labels').href);
+  el('local-source').getContext=()=>{throw new TypeError(privateMarker);};
+  await seekTo(1);
+  assert.equal(el('local-source').pixels,undefined);
+  assert.equal(el('local-hud').pixels,undefined);
+  assert.equal(el('save-labels').href,undefined);
+  assert.equal(report().operation,'clip');
+  assert.equal(el('label-count').textContent,'');
+  assert.equal(el('clip-count').textContent,'');
+  assert.equal(el('expect-turn').attrs['aria-pressed'],'false');
+  assert.equal(writes,1);
 });
 
 test('Local frames leave no canvas data after screen, scenario, route and page changes', async () => {

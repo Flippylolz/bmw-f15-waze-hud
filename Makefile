@@ -121,7 +121,7 @@ ZIG ?= zig
 WASM_INCLUDES = -DCHS_HOST -DCHS_F15_LAB -I$(CH)/include -I$(CH)/src/backend -I$(CH)/src/render -I$(CH)/src/svc -I$(CH)/src/profile -Ivendor/carplay -Isrc
 WASM_FLAGS = -target wasm32-wasi -Oz -g0 -mbulk-memory
 $(D)/cockpit.wasm: tools/cockpit.cpp src/f15_suite.hpp src/f15_controls.hpp src/f15_faults.hpp \
-    src/f15_cockpit_frame.hpp src/f15_player.hpp vendor/carplay/bar_crop.hpp vendor/carplay/secondary.hpp \
+    src/f15_cockpit_frame.hpp src/f15_cockpit_frame.h src/f15_player.hpp vendor/carplay/bar_crop.hpp vendor/carplay/secondary.hpp \
     $(CH)/src/render/f15_6wa.c $(CH)/src/render/render.h $(CH)/include/clusterhud.h Makefile
 	@mkdir -p $(D)
 	@test "$$($(ZIG) version)" = "0.15.2" || { echo 'The cockpit build requires Zig 0.15.2.'; exit 1; }

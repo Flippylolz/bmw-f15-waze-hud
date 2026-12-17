@@ -1,5 +1,11 @@
 # Change log
 
+## Private Waze sequence review · 2026-12-18
+
+- Added [Open file](docs/COCKPIT.md#review-a-clip) with a five-frame example and local I420 review. Step forward or back, compare both pictures and drop the file without a server.
+- Label expected turns with the HUD hidden, jump between differences and export your labels for the [continuous route check](docs/ROUTE_CHECK.md).
+- The [native and WebAssembly interface](docs/CLIP_ABI.md) accepts one decoded frame at a time. Tests cover seek order, erased working buffers, malformed input, rapid screen changes and failed rereads. This path does not open a phone connection or a physical display.
+
 ## Split screen and eight favorites · 2026-12-17
 
 - Added [Options](docs/COCKPIT.md#split-screen-and-favorites) for the map, turn arrow, compact guidance and eight view-only shortcuts. The next distinct demo turn appears on the centre display. The shortcuts never submit a request.

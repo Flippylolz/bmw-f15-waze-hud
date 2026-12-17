@@ -57,7 +57,7 @@ function browser(folder) {
   }
   async function inspect(fn, userGesture = false) {
     const { result, exceptionDetails } = await send('Runtime.evaluate', {
-      expression:'(' + fn.toString() + ')()', returnByValue:true, userGesture
+      expression:'(' + fn.toString() + ')()', returnByValue:true, awaitPromise:true, userGesture
     });
     if (exceptionDetails) throw new Error('Failed to inspect the cockpit');
     return result.value;
@@ -116,7 +116,7 @@ async function verify(c, server, folder) {
     await c.send('Emulation.setDeviceMetricsOverride', {
       width, height:896, mobile:width < 691, deviceScaleFactor:1
     });
-    const ok = await c.inspect(() => {
+    const ok = await c.inspect(async () => {
       const get = id => document.getElementById(id);
       const fits = () => document.documentElement.scrollWidth <= innerWidth &&
         [...document.querySelectorAll('button, a, nav, figure, h1, h2, header')].every(
@@ -158,6 +158,13 @@ async function verify(c, server, folder) {
       get(wide ? 'split-turn' : 'turn-shortcut').click();
       get('view-toggle').click();
       const current = get('route-grid').dataset.view === 'driver' && get('projection').src === src;
+      get('open-png').click();
+      if (!fits() || !get('photo').open) return false;
+      get('blind').click();
+      await get('demo-clip').onclick();
+      if (!fits() || get('clip-bar').hidden || get('local-source').hidden || !get('local-hud').hidden) return false;
+      if (get('reveal-clip').disabled!==true || get('expect-turn').disabled) return false;
+      get('open-png').click();
       get('reset').click();
       return current && get('deck').dataset.split==='map';
     });
@@ -212,6 +219,38 @@ async function verify(c, server, folder) {
     get(innerWidth>=981 ? 'split-turn' : 'turn-shortcut').click();
     return !get('navigation').hidden && get('recovery').hidden;
   }), 'Offline controls failed');
+  assert(await c.inspect(async () => {
+    const get = id => document.getElementById(id);
+    get('open-png').click();
+    get('blind').click();
+    await get('demo-clip').onclick();
+    for (let n=1;n<=5;n++) {
+      if (!get('local-hud').hidden || get('local-source').hidden ||
+          Number(get('frame-slider').value)!==n) return false;
+      await get(n===5 ? 'expect-clear' : 'expect-turn').onclick();
+    }
+    if (get('reveal-clip').disabled) return false;
+    await get('reveal-clip').onclick();
+    const labels = decodeURIComponent(get('save-labels').href.split(',')[1]);
+    if (labels!=='1\n1\n1\n1\n0\n' || get('label-count').textContent!=='0 of 5 differ') return false;
+    if (get('local-hud').hidden || get('local-source').hidden) return false;
+    get('takeover').click();
+    if (get('save-labels').hasAttribute('href') || !get('clip-bar').hidden) return false;
+    get('takeover').click();
+    if (!get('projection').hidden) return false;
+    get('open-png').click();
+    const data = new DataTransfer();
+    data.items.add(new File([new Uint8Array(64800).fill(128)],'blank.i420'));
+    get('clip-picker').files=data.files;
+    await get('clip-picker').onchange();
+    if (!get('local-hud').hidden || get('local-source').hidden || get('frame-slider').max!=='1') return false;
+    if (get('local-source').getContext('2d').getImageData(0,0,1,1).data[0]!==128) return false;
+    get('open-png').click();
+    return ['local-source','local-hud'].every(id=>{
+      const el=get(id);
+      return el.hidden && el.getContext('2d').getImageData(0,0,el.width,el.height).data.every(n=>n===0);
+    });
+  }), 'Offline clip review failed');
   assert.equal(c.errors(), 0);
   assert(c.requests.every(url => url === root || url === root + 'cockpit.html'), 'Unexpected web request');
 }
