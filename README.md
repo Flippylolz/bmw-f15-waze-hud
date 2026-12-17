@@ -43,7 +43,7 @@ The simulator keeps the arrow, distance and street name as pixels, removes the s
 
 **What remains open** — a real Waze secondary stream, the particular car’s display configuration and physical transport still need independent validation. The F15 report used transmission type 3. The simulated service uses type 2. A pass here cannot establish that the real windshield will show a readable card.
 
-The [upstream refresh job](docs/UPSTREAMS.md) checks all three source projects daily. It preserves the F15 patch and license files. Only a clean bot PR with passing CI on its exact commit can merge automatically.
+The [upstream refresh job](docs/UPSTREAMS.md) checks all three source projects daily. It preserves the F15 patch and license files. A clean bot PR can merge only after the [two mandatory checks](docs/VERIFICATION.md#change-scan) pass on the proposed commit. The scan covers C/C++, Python, JavaScript and GitHub Actions. A label, branch name or release tag alone never authorises a merge.
 
 ## Run locally
 

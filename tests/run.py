@@ -35,6 +35,7 @@ def run():
         raise SystemExit("Use build or build-NAME inside the project.")
     env = {key: os.environ[key] for key in ("PATH", "LC_ALL", "LANG", "TMPDIR")
            if key in os.environ}
+    env["CHS_SHM_DIR"] = "state-lab"
     if os.environ.get("F15_PROFILE") == "1":
         profiles = build / "profraw"
         profiles.mkdir(exist_ok=True)
@@ -84,6 +85,8 @@ def run():
         for name in NAMES:
             frame = wd / "frames" / (name + ".bgra")
             data = frame.read_bytes()
+            if frame.stat().st_mode & 0o077:
+                raise RuntimeError("Rendered frame permissions must be private")
             if len(data) != 286 * 150 * 4 or any(data) != (name != "empty"):
                 raise RuntimeError(f"Invalid frame for {name}")
             digests.append(hashlib.sha256(data).hexdigest() + "  " + frame.name)
@@ -94,7 +97,7 @@ def run():
         results = build / "frames"
         results.mkdir(exist_ok=True)
         for name in NAMES:
-            shutil.copyfile(wd / "frames" / (name + ".bgra"), results / (name + ".bgra"))
+            shutil.copy(wd / "frames" / (name + ".bgra"), results / (name + ".bgra"))
         (results / "sequence.json").write_text(json.dumps(records, indent=2) + "\n")
         print("Five output hashes matched. Synthetic results written under", build.name + "/frames/.", flush=True)
         if "LLVM_PROFILE_FILE" in env:

@@ -1,5 +1,11 @@
 # Change log
 
+## Required change scanning · 2026-12-17
+
+- Added four CodeQL security analyses and [a mandatory change scan](docs/VERIFICATION.md#change-scan) for PRs. Missing reports, findings and skipped scans fail the gate.
+- Bound automatic refreshes to the expected GitHub repository, bot, protected base, workflow ID and exact tested commit. Added independent tree reconstruction on a read-only runner. Labels are ignored.
+- Added tests for forged labels and identities, extra files, changed file modes and changed heads. Replaced regex-based script extraction with an HTML parser and restricted file creation in the simulator.
+
 ## Upstream release checks · 2026-12-17
 
 - Added [daily release checks](docs/UPSTREAMS.md) for all three selected projects, with CarPlay kept on its existing beta channel.

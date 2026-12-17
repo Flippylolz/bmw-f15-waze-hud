@@ -29,6 +29,7 @@
 
 #ifdef CHS_HOST
 
+#include "f15_private_file.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -68,7 +69,7 @@ static void nlog(struct null_ctx *n, const char *fmt, ...) {
   if (len < 0) return;
   if (len > (int)sizeof line - 2) len = (int)sizeof line - 2;
   line[len++] = '\n';
-  f = fopen(path, "a");
+  f = f15_open_private(path, 1);
   if (!f) return;
   fwrite(line, 1, (size_t)len, f);
   fclose(f);

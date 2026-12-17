@@ -8,6 +8,7 @@
 #undef main
 #include "bench.h"
 #include "bitmap.h"
+#include "null/null.h"
 
 static struct observed last;
 enum { W=286, H=150, N=W*H };
@@ -36,6 +37,20 @@ int lab_open(struct lab_caps *o,struct chs_caps *abilities,struct chs_bitmap_inf
   if (!o || !abilities || !bitmap || !home || strcmp(home,"state-lab")!=0) return 1;
   if (mkdir(home,0700)!=0) return 2;
   snprintf(g_home,sizeof g_home,"%s",home);
+  /* The null backend also writes a log. Force it into the same private
+     per-run directory and check that it can append without opening access. */
+  {
+    void *ctx=NULL;
+    const char *dir=getenv("CHS_SHM_DIR");
+    struct stat mode;
+    char marker[12];
+    put_state("private-check", "ok");
+    if (get_state("private-check",marker,sizeof marker)!=2 || strcmp(marker,"ok") ||
+        stat("state-lab/state/private-check",&mode) || (mode.st_mode & 0777)!=0600) return 7;
+    if (!dir || strcmp(dir,home) || chs_backend_null.open(NULL,&ctx)!=0) return 5;
+    chs_backend_null.close(ctx);
+    if (stat("state-lab/clusterhud-null.log",&mode) || (mode.st_mode & 0777)!=0600) return 6;
+  }
   memset(o,0,sizeof *o);
   set_pref("family","bmw-f15-6wa");
   cluster(0x0101,0);
