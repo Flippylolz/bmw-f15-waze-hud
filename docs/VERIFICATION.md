@@ -30,9 +30,11 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | `make verify` | Run the audit, host guards, tests and preview verification. |
 | `make cockpit` / `make check-cockpit` | Rebuild or compare [the interactive HTML](COCKPIT.md), including the exact WebAssembly bytes. Both require the pinned Zig toolchain. |
 | `make video` | On macOS, run the portable tests and [H.264 replay](../tests/video_mac.cpp). |
-| `make browser` | Use a temporary Chrome profile to check interruption, recovery, export and deletion across three launches. |
+| `make browser` | Use isolated Chrome profiles to check recovery across restarts, responsive layouts, the download and offline use. |
 | `make coverage` | In the test environment below, regenerate the native, Python and JavaScript coverage reports in an isolated tree. |
-| `make ci` | Run the ARM compile check, sanitizer build, video replay, reproducible cockpit build, coverage and browser restart test. |
+| `make ci-macos` | Run the ARM compile check, sanitizer build, video replay, reproducible cockpit build, coverage and browser restart test. |
+| `make preview-browser` | Test responsive layouts and the exact offline download in Chrome with Node.js 24. |
+| `make ci` | Run both `ci-macos` and `preview-browser` locally. |
 
 After testing, `build/frames/` contains five 286 × 150 raw BGRA files and `sequence.json` with the measured image sizes and surface sequence. With a custom build directory, use that directory in place of `build`. The test binary uses private temporary preference files. Run it through Make to create and isolate that state.
 
@@ -64,11 +66,21 @@ The runner builds from scratch in a temporary directory. It exercises a corrupte
 
 ## Change scan
 
-The second required check, **F15 change scan**, depends on four [CodeQL](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/configure-code-scanning/configuring-advanced-setup-for-code-scanning) jobs. GitHub runs the extended security queries for C/C++, Python, JavaScript/TypeScript and Actions. Each job reads its own local SARIF reports and rejects findings, missing results or unsuccessful analyses. No scan database or source snippets are published by the scan. The [report reader](../tests/check_scan.py) has [negative tests](../tests/scan_cases.py). A clean report establishes only that these queries raised no findings on the scanned revision.
+The second required check, **F15 change scan**, depends on four [CodeQL](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/configure-code-scanning/configuring-advanced-setup-for-code-scanning) jobs and **F15 offline preview**. GitHub runs the extended security queries for C/C++, Python, JavaScript/TypeScript and Actions. Each job reads its own local SARIF reports and rejects findings, missing results or unsuccessful analyses. No scan database or source snippets are published by the scan. The [report reader](../tests/check_scan.py) has [negative tests](../tests/scan_cases.py). A clean report establishes only that these queries raised no findings on the scanned revision.
 
-For a proposed automatic refresh the job also uses the verifier from protected `main`, independently retrieves the upstream release and compares the entire proposed Git tree. The publisher checks both job results, the four analysis jobs and the exact head again before it requests a merge. [Refresh safeguards](UPSTREAMS.md) cover the bot identity, workflow ID, branch and content checks. A label cannot opt a PR into this flow. The read-only CI jobs receive no repository write permission.
+The offline preview job runs the [download test](../tests/browser_preview.cjs) on Ubuntu with Chrome. The macOS job checks the exact embedded WebAssembly build and tests browser recovery separately. A failure or skipped result from either the security matrix or the download test blocks the change scan.
+
+For a proposed automatic refresh the job also uses the verifier from protected `main`, independently retrieves the upstream release and compares the entire proposed Git tree. The publisher checks both required checks, the four analysis jobs, the offline browser result and the exact head again before it requests a merge. [Refresh safeguards](UPSTREAMS.md) cover the bot identity, workflow ID, branch and content checks. A label cannot opt a PR into this flow. The read-only CI jobs receive no repository write permission.
 
 The simulator, fixture generator and test backend request owner-only file access when creating test output. The [shared file helper](../src/f15_private_file.h) rejects a symlink as the destination file. Tests also check the permissions of newly written frames, backend state and the local simulation log.
+
+## GitHub Pages
+
+The [public preview](https://flippylolz.github.io/bmw-f15-waze-hud/) serves [the checked HTML](cockpit.html). The same bytes back the homepage and the **Save offline** download. The [browser test](../tests/browser_preview.cjs) uses a loopback server and a disposable Chrome profile. It checks both layouts at eight widths, clicks the download, compares every byte, stops the server and opens the file with network access disabled. It then verifies a fresh route, a simulated map selection and a demo engine read.
+
+The [CI workflow](../.github/workflows/ci.yml) packages the site after **F15 coverage gate** and **F15 change scan** both pass on a push to this repository's `main`. It reads only the tested HTML and the [share image](assets/cockpit.png) from that Git commit. The resulting [Pages artifact](https://github.com/actions/upload-pages-artifact) contains `index.html`, `cockpit.html` and `cockpit.png`. No working directory, logs or diagnostic data are uploaded.
+
+The separate publish job has no checkout. It checks the current `main` revision again before calling [deploy-pages](https://github.com/actions/deploy-pages). Only this job receives Pages write and identity token permissions. The [GitHub Pages workflow](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) uses the `github-pages` environment, restricted to the `main` branch. Pull requests, forks, merge groups and manual refresh checks skip both publishing jobs.
 
 ## Test results
 
@@ -96,8 +108,9 @@ The simulator, fixture generator and test backend request owner-only file access
 | Corrupt or unsupported input | Passed | Truncation, invalid dimensions, extreme pitch, stale frames, ambiguous bars, wrong capabilities and excess compressed size are rejected. The encoder checks a one-byte-short output buffer with sentinels. |
 | [Converter checks](../tests/card_checks.py) | 11 PNGs and raw outputs verified | The suite verifies the file structure, checksums and RGB data, plus valid, invalid and over-budget inputs. |
 | Source and isolation checks | Passed | 48 pinned upstream files, six additions or wrapped extracts, two build guard checks and an import screen across the portable test binaries and tools. |
-| [Upstream release checks](UPSTREAMS.md) | Three clean synthetic updates, 11 rejection cases and 39 PR scenarios | Checks source selection, unchanged local files, patch and notice preservation, revision matching and merge refusal when required checks fail. |
-| Standalone page | 10 embedded images verified | Both README images match the first pair. Every step has the test suite’s measured size and surface. |
+| [Upstream release checks](UPSTREAMS.md) | Three clean synthetic updates, 11 rejection cases and 40 PR scenarios | Checks source selection, unchanged local files, patch and notice preservation, revision matching and merge refusal when required checks fail or the browser job is absent. |
+| [Standalone comparison](preview.html) | 10 embedded images verified | The two comparison thumbnails in the README match the first pair. Every step has the test suite’s measured size and surface. |
+| [Cockpit](COCKPIT.md) | Driver view and comparison | Both layouts use the same rendered frames and preserve the display handoff. Chrome verifies the download and all three screens offline. |
 
 The lab uses st1ng’s fake MOST link. The simulated backends accept only `state-lab` and `state-upstream` under the temporary working directory. Unknown and missing directory names fail before any state file is opened. The fallback link constructor aborts. The Makefile has no vehicle or network driver. The runner screens the host executables for selected networking and process-creation imports with `nm`. The import screen only covers the symbols on its list. The QNX guard is a host compiler test and makes no statement about a real SDK.
 

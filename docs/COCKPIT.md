@@ -1,14 +1,19 @@
 # Try the F15 cockpit
 
-[Download the standalone HTML](https://raw.githubusercontent.com/Flippylolz/bmw-f15-waze-hud/main/docs/cockpit.html) and open it locally in a modern browser with JavaScript and WebAssembly enabled. If your browser shows the HTML source, save it with a `.html` extension first. A repository download also contains [the same file](cockpit.html).
+**[Open the cockpit on GitHub Pages](https://flippylolz.github.io/bmw-f15-waze-hud/)** in a modern browser with JavaScript and WebAssembly enabled. Pick a turn, then choose **Compare** or switch to **bootmod3** or **Engine codes**. The windshield, dashboard and center display are illustrations. Their size, position, gauge readings and menus do not establish how a specific vehicle will look.
+
+For offline use, select **Save offline** in the header and open `BMW-F15-Cockpit.html` in your browser. You can also save [the standalone HTML](https://flippylolz.github.io/bmw-f15-waze-hud/cockpit.html) or open [docs/cockpit.html](cockpit.html) from a repository download. The file includes the simulator, images, layout and licenses. No installation or local server is required. If a phone's file viewer only shows a blank preview, open the file in a browser that runs local HTML.
+
+The hosted page offers a fresh copy. It never includes your current settings, image, report or recovery log in the download. Opening the site or requesting the file contacts GitHub Pages. There are no analytics or external runtime dependencies. The local file hides the web links and shows **Offline simulator**.
 
 The page starts in **Parked**. You can try every feature without an account, a cable or a running vehicle. This is a desktop and mobile demonstration of the menu logic. Every setting and clear request goes to an in-memory simulator. Closing or resetting the page discards the simulation state. A separate local error report can survive a reload if the simulator stops unexpectedly.
 
 ## Waze HUD
 
 1. Step through **450 m**, **250 m**, **50 m**, **180 m** and **Clear**. The map shows an invented route. The windshield keeps just the turn card. Switch on **Factory navigation** to see it yield the display.
-2. Select **Open PNG** to load the [included sample](assets/approach-input.png) or your own decoded **288 × 150** secondary frame. Input must be a single PNG of the right size. An iPhone screenshot or a full-width iDrive screen normally has different geometry. Resizing a screenshot would change the banner layout.
-3. The compiled [frame processor](../src/f15_cockpit_frame.hpp) crops the two outer columns, applies the Waze mask and checks the compressed size. A missing, ambiguous or oversized card produces no overlay. The app cannot determine which phone app produced a file or confirm a route from those pixels alone.
+2. Select **Compare** to separate the simulated windshield from the CarPlay input. Select **Driver view** to put the turn above the gauges again. On a narrow screen, the source moves below the route buttons. Switching views preserves the current frame and navigation priority.
+3. Select **Open PNG** to load the [included sample](assets/approach-input.png) or your own decoded **288 × 150** secondary frame. Input must be a single PNG of the right size. An iPhone screenshot or a full-width iDrive screen normally has different geometry. Resizing a screenshot would change the banner layout.
+4. The compiled [frame processor](../src/f15_cockpit_frame.hpp) crops the two outer columns, applies the Waze mask and checks the compressed size. A missing, ambiguous or oversized card produces no overlay. The app cannot determine which phone app produced a file or confirm a route from those pixels alone.
 
 For a sequence of decoded pictures, use [stream replay](REPLAY.md). For session lifecycle and real H.264 test coverage, see the [CarPlay adapter](CARPLAY.md).
 

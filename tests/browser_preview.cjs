@@ -1,0 +1,197 @@
+// Check the real public entry point and offline download without touching a
+// user profile. The only server is a loopback fixture with two fixed paths.
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { EventEmitter, once } = require('node:events');
+const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { setTimeout: delay } = require('node:timers/promises');
+
+const prefix = '/bmw-f15-waze-hud/';
+const page = fs.readFileSync('docs/cockpit.html');
+const filename = 'BMW-F15-Cockpit.html';
+const mac = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+
+// Chrome's private pipe uses consecutive, zero-terminated JSON messages.
+// There is no debugger port. Ignore message and console text in CI reports.
+function browser(folder) {
+  const processEnv = { HOME:os.homedir(), PATH:process.env.PATH, TMPDIR:os.tmpdir() };
+  const chrome = spawn(process.platform === 'darwin' ? mac : 'google-chrome', [
+    '--headless', '--no-startup-window', '--no-first-run', '--no-default-browser-check',
+    '--disable-sync', '--disable-background-networking', '--disable-component-update',
+    '--remote-debugging-pipe', '--user-data-dir=' + path.join(folder, 'profile')
+  ], { env:processEnv, stdio:['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+  const events = new EventEmitter(), pending = new Map(), requests = [];
+  let sessionId, id = 0, buf = '', exceptions = 0;
+  let download = 'waiting';
+  const exited = once(chrome, 'close');
+  chrome.stdio[4].setEncoding('utf8');
+  chrome.stdio[4].on('data', chunk => {
+    buf += chunk;
+    let end;
+    while ((end = buf.indexOf('\0')) !== -1) {
+      const item = JSON.parse(buf.slice(0, end));
+      buf = buf.slice(end + 1);
+      if (item.id) {
+        const { resolve, reject, method } = pending.get(item.id);
+        pending.delete(item.id);
+        if (item.error) reject(new Error('Browser command failed: ' + method));
+        else resolve(item.result);
+      } else if (item.method === 'Page.loadEventFired') events.emit('load');
+      else if (item.method === 'Browser.downloadWillBegin') download = 'started';
+      else if (item.method === 'Browser.downloadProgress') download = item.params.state;
+      else if (item.method === 'Network.requestWillBeSent') {
+        const url = item.params.request.url;
+        if (/^https?:/.test(url)) requests.push(url);
+      } else if (item.method === 'Runtime.exceptionThrown') ++exceptions;
+    }
+  });
+  function send(method, params = {}) {
+    return new Promise((resolve, reject) => {
+      pending.set(++id, { resolve, reject, method });
+      chrome.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + '\0');
+    });
+  }
+  async function inspect(fn, userGesture = false) {
+    const { result, exceptionDetails } = await send('Runtime.evaluate', {
+      expression:'(' + fn.toString() + ')()', returnByValue:true, userGesture
+    });
+    if (exceptionDetails) throw new Error('Failed to inspect the cockpit');
+    return result.value;
+  }
+  async function open(url) {
+    const loaded = once(events, 'load');
+    assert(!(await send('Page.navigate', { url })).errorText, 'Navigation failed');
+    await loaded;
+    assert(await inspect(() => !document.getElementById('deck').hidden &&
+      document.getElementById('projection').naturalWidth === 286), 'Simulator did not start');
+  }
+  async function start() {
+    await send('Browser.setDownloadBehavior', { behavior:'allow', downloadPath:folder, eventsEnabled:true });
+    const target = await send('Target.createTarget', { url:'about:blank' });
+    sessionId = (await send('Target.attachToTarget', { targetId:target.targetId, flatten:true })).sessionId;
+    for (const domain of ['Page','Runtime','Network']) await send(domain + '.enable');
+    await send('Page.bringToFront');
+  }
+  async function downloaded(file) {
+    // The final file is the acceptance criterion. A protocol event alone
+    // cannot tell us whether Chrome made every byte available on disk.
+    for (let attempt = 0; attempt < 150; ++attempt) {
+      if (download === 'canceled') throw new Error('Chrome cancelled the download');
+      try {
+        const bytes = await fs.promises.readFile(file);
+        if (bytes.length >= page.length) {
+          assert(page.equals(bytes), 'Download differs from the checked HTML');
+          return;
+        }
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+      await delay(100);
+    }
+    throw new Error('No complete offline file. Browser download state: ' + download);
+  }
+  async function close() {
+    chrome.kill('SIGTERM');
+    await exited;
+  }
+  return { start, send, inspect, open, downloaded, requests, errors:() => exceptions, close };
+}
+
+async function verify(c, server, folder) {
+  console.log('Chrome preview · start temporary profile');
+  await c.start();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const root = 'http://127.0.0.1:' + server.address().port + prefix;
+  console.log('Chrome preview · load the hosted simulator');
+  await c.open(root);
+  console.log('Chrome preview · compare layouts across eight widths');
+  for (const width of [320, 390, 690, 691, 895, 896, 1024, 1280]) {
+    await c.send('Emulation.setDeviceMetricsOverride', {
+      width, height:896, mobile:width < 691, deviceScaleFactor:1
+    });
+    const ok = await c.inspect(() => {
+      const get = id => document.getElementById(id);
+      const fits = () => document.documentElement.scrollWidth <= innerWidth &&
+        [...document.querySelectorAll('button, a, nav, figure, h1, h2, header')].every(
+          el => !el.clientWidth || el.scrollWidth <= el.clientWidth + 3);
+      if (!fits() || get('save-offline').hidden || get('demo-badge').hidden) return false;
+      const glass = document.querySelector('.glass').getBoundingClientRect();
+      const source = get('source').getBoundingClientRect();
+      if (innerWidth <= 690 ? source.top < glass.bottom : source.right > glass.right) return false;
+      get('frame3').click();
+      const src = get('projection').src;
+      get('view-toggle').click();
+      if (!fits() || get('route-grid').dataset.view !== 'compare') return false;
+      get('view-toggle').click();
+      return get('route-grid').dataset.view === 'driver' && get('projection').src === src;
+    });
+    assert(ok, 'Preview layout failed at width ' + width);
+  }
+  console.log('Chrome preview · check the download link and activate it');
+  // The compositor may still be using an earlier viewport. Check layout
+  // hit testing, then activate the actual anchor as a user gesture once.
+  const href = await c.inspect(() => {
+    const anchor = document.getElementById('save-offline');
+    const box = anchor.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.x + box.width/2, box.y + box.height/2);
+    if (!hit || !anchor.contains(hit) || !anchor.hasAttribute('download')) return null;
+    if (anchor.href !== new URL('./cockpit.html', location.href).href) return null;
+    anchor.click();
+    return anchor.href;
+  }, true);
+  assert.equal(href, root + 'cockpit.html');
+  const file = path.join(folder, filename);
+  await c.downloaded(file);
+  console.log('Chrome preview · reopen the exact download with the network disabled');
+  server.close();
+  await c.send('Network.emulateNetworkConditions', {
+    offline:true, latency:0, downloadThroughput:0, uploadThroughput:0
+  });
+  await c.open(pathToFileURL(file).href);
+  assert(await c.inspect(() => {
+    const get = id => document.getElementById(id);
+    if (!get('save-offline').hidden || get('offline-tag').hidden || !get('project-links').hidden) return false;
+    if (get('frame0').getAttribute('aria-pressed') !== 'true') return false;
+    for (const id of ['nav-bm3', 'choice7', 'confirm']) get(id).click();
+    if (get('map').textContent !== 'Map 4') return false;
+    get('nav-faults').click();
+    get('read').click();
+    return get('entries').childElementCount === 3 && get('recovery').hidden;
+  }), 'Offline controls failed');
+  assert.equal(c.errors(), 0);
+  assert(c.requests.every(url => url === root || url === root + 'cockpit.html'), 'Unexpected web request');
+}
+
+async function run() {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'f15-preview-'));
+  const server = http.createServer((request, response) => {
+    if (request.url === prefix || request.url === prefix + 'cockpit.html') {
+      response.writeHead(200, { 'Content-Type':'text/html; charset=utf-8' });
+      response.end(page);
+    } else {
+      response.writeHead(404);
+      response.end();
+    }
+  });
+  const c = browser(folder);
+  try {
+    await Promise.race([
+      verify(c, server, folder),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Browser test timeout')), 45000).unref())
+    ]);
+    console.log('Chrome preview passed. Both layouts, exact download and disconnected use verified.');
+  } finally {
+    if (server.listening) server.close();
+    await c.close();
+    fs.rmSync(folder, { recursive:true, force:true });
+  }
+}
+run().catch(error => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

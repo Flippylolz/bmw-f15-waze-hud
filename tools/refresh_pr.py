@@ -120,7 +120,7 @@ def check_and_merge(number, branch, base, head, title, changes):
             "CI source or tested revision differs")
     jobs = api("actions/runs/" + run_id + "/jobs")["jobs"]
     names = {j["name"] for j in jobs if j["conclusion"] == "success" and j["head_sha"] == head}
-    require(CHECKS | SCANS <= names, "required job missing, failed, or skipped")
+    require(CHECKS | SCANS | {"F15 offline preview"} <= names, "required job missing, failed, or skipped")
     exact_tree(base, head, changes)
     route = "pulls/" + str(number)
     current = api(route)
@@ -161,7 +161,7 @@ def publish(name):
     head = branch_for(branch, base, title, tree)
     body = (f"Update the selected files from {pin['repository']} at {pin['commit']}. "
             "The original patch, wrappers and license notices were checked before opening this PR. "
-            "Automatic merging requires a clean PR, an independent reconstruction, CodeQL and full coverage on this exact commit.")
+            "Automatic merging requires a clean PR, independent reconstruction, CodeQL, an offline browser test and full coverage on this exact commit.")
     pr = pulls[0] if pulls else api("pulls", "POST", title=title, head=branch, base="main", body=body)
     require(same_pull(pr, branch, base, head), "unexpected PR author, branch or revision")
     print("Refresh PR", pr["html_url"], flush=True)

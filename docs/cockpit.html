@@ -5,7 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
-<title>X5 F15 · Offline cockpit</title>
+<title>BMW X5 F15 · Waze HUD and iDrive simulator</title>
+<meta name="description" content="Preview the Waze turn card above an illustrated X5 F15 cluster. Explore simulated bootmod3 settings and engine codes, or download the cockpit for offline use.">
+<meta name="theme-color" content="#0d1015">
+<meta name="referrer" content="no-referrer">
+<meta property="og:title" content="BMW X5 F15 · Waze HUD and iDrive simulator">
+<meta property="og:description" content="Try five route steps, bootmod3 controls and engine diagnostics. Everything runs in your browser.">
+<meta property="og:image" content="https://flippylolz.github.io/bmw-f15-waze-hud/cockpit.png">
+<meta property="og:image:alt" content="Illustrated F15 windshield with a Waze turn above the instrument cluster">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23141820'/%3E%3Cpath d='M8 25V12h16m-6-6 6 6-6 6' fill='none' stroke='%23ffb561' stroke-width='3' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
 *{box-sizing:border-box}
 :root{
@@ -40,7 +48,7 @@ strong{font-weight:600}
 header{height:84px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:1fr auto 1fr}
 @media(min-height:530px){
   header{position:sticky;top:0;z-index:2}
-  header::before{content:"";position:absolute;inset:0 -1% 0;z-index:-1;background:#11151bea;backdrop-filter:blur(15px)}
+  header::before{content:"";position:absolute;inset:0;z-index:-1;background:#11151bea;backdrop-filter:blur(15px)}
   html{scroll-padding-top:135px}
 }
 .brand{gap:14px;white-space:nowrap;line-height:1}
@@ -59,6 +67,14 @@ nav .icon{width:23px;height:23px}
   box-shadow:0 0 10px #f3a44866;display:inline-block}
 .tag span{font-size:14px;font-weight:520}
 .tag small{font-size:12px}
+#save-offline{justify-self:end;font-size:14px;padding:8px 12px;color:var(--gold);border-color:#776042}
+#save-offline .icon{width:18px;height:18px}
+#demo-badge{color:var(--gold);border:1px solid #6f4f32;font:580 11px/1.1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  letter-spacing:.04em;border-radius:4px;padding:4px 6px;background:#30241d}
+.resources{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-top:8px}
+.resources a{padding:0;min-height:32px;font-size:13px;border:0;color:var(--soft);font-weight:500;gap:4px}
+.resources a:hover{color:var(--gold);background:none;text-decoration:underline}
+.resources svg{height:15px;width:15px}
 .title{padding:32px 0 24px;gap:12px}
 .title p{margin-top:7px;font-size:15px}
 .frame-tools{display:flex;align-items:center;gap:21px;white-space:nowrap}
@@ -266,6 +282,75 @@ dialog pre{max-height:min(230px,32vh)}
   .title h1{font-size:22px}#controls .title{gap:8px}
   .actions button{gap:5px;padding-inline:8px}.actions .icon{display:none}
 }
+/* The two layouts use the same projected pixels, source and handback state. */
+#navigation .title{display:grid;grid-template-columns:1fr auto auto;gap:14px}
+#view-toggle{color:var(--gold)}
+.cabin{display:none;position:absolute;inset:0;width:100%;height:100%}
+[data-view=driver] .glass{aspect-ratio:1200/448;min-height:0}
+[data-view=driver] .scene{opacity:0}
+[data-view=driver] .cabin.wide{display:block}
+[data-view=driver] .projection{width:36%;top:12%;left:19.8%}
+[data-view=driver] .glass::before{content:"";position:absolute;inset:5% 53% 59% 17%;
+  background:radial-gradient(ellipse,#06101f85 5%,transparent 69%);z-index:1;pointer-events:none}
+[data-view=driver] :is(.projection,#overlay,figcaption){z-index:1}
+[data-view=driver] #overlay{top:18%;right:36%;left:0}
+[data-view=driver] .glass figcaption{inset:17px 22px auto}
+[data-time=Night] .road{filter:brightness(.60) saturate(.83)}
+[data-moving=true] #speed-needle{transform:rotate(62.31deg)}
+[data-moving=true] #tach-needle{transform:rotate(67.5deg)}
+@media(min-width:691px){
+  #route-grid[data-view=driver]{display:block;position:relative;container-type:inline-size}
+  [data-view=driver] .source{
+    position:absolute;left:62.6%;top:48.2%;width:32.7%;height:32.4%;margin:0;padding:0;
+    background:#10141a;border:0;border-radius:.32cqw;overflow:hidden;
+    display:grid;grid-template-columns:62% 38%;grid-template-rows:35% 65%;align-items:center;
+    box-shadow:inset 0 0 2cqw #0009;transform:skewX(-2deg)}
+  [data-view=driver] .source .notice{grid-column:2;align-self:end;margin:0 0 .45cqw .92cqw}
+  [data-view=driver] .source .eyebrow{font-size:.82cqw;letter-spacing:.11em;color:#ffb561}
+  [data-view=driver] .source .size{display:none}
+  [data-view=driver] .source figcaption{align-self:start;margin:0 .7cqw 0 .92cqw}
+  [data-view=driver] .source h2{font-size:1.42cqw;line-height:1.18;text-wrap:balance}
+  [data-view=driver] .source p{font-size:1.11cqw;line-height:1.25;margin-top:.4cqw}
+  [data-view=driver] :is(#source,#local-source){height:auto;max-height:none;max-width:none;align-self:center;
+    grid-column:1;grid-row:1/3;box-shadow:none;margin:0;border-radius:0}
+}
+@media(max-width:980px){
+  #navigation .title{gap:9px}
+  .frame-tools{gap:13px}
+  #view-toggle,#open-png{font-size:14px;padding-inline:10px}
+  #navigation .title p{max-width:38ch}
+}
+@media(max-width:895px){
+  #navigation .title{grid-template-columns:1fr auto;gap:9px}
+  #navigation .title p{display:none}
+  #navigation .frame-tools{grid-column:1/-1;justify-content:space-between;margin-top:0}
+  #view-toggle{min-height:39px;padding:8px 10px}
+  [data-view=driver] .glass figcaption{inset:12px 14px auto}
+  [data-view=driver] #overlay small{font-size:12px}
+}
+@media(max-width:690px){
+  #route-grid[data-view=driver] .glass{aspect-ratio:704/448}
+  [data-view=driver] .cabin.wide{opacity:0}
+  [data-view=driver] .cabin.narrow{display:block}
+  [data-view=driver] .glass::before{inset:6% 14% 55%}
+  [data-view=driver] .projection{width:76%;left:23.6%;top:10.7%}
+  [data-view=driver] #overlay{right:0;top:18%}
+  [data-view=driver] #overlay small{font-size:11px;margin-top:2px}
+  .resources{margin-top:5px}
+}
+@media(max-width:470px){
+  #view-toggle,#save-offline{font-size:13px;gap:5px;padding-inline:8px}
+  #save-offline{min-height:37px}
+  #view-toggle .icon{height:17px;width:17px}
+}
+@media(max-width:376px){
+  #view-toggle .icon{display:none}
+  #demo-badge{padding:3px;font-size:10px}
+  #view-toggle,#open-png{font-size:12px;padding-inline:7px}
+  [data-view=driver] .glass figcaption{inset:8px 10px auto}
+  [data-view=driver] .glass .eyebrow{font-size:9px;letter-spacing:.085em}
+  .glass .size{font-size:10px}
+}
 </style>
 </head>
 <body>
@@ -282,6 +367,9 @@ dialog pre{max-height:min(230px,32vh)}
   <symbol id="image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m3 17 4-3 3 2 6-5 5 5"/></symbol>
   <symbol id="remove" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
   <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+  <symbol id="compare" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M14 5v14"/></symbol>
+  <symbol id="wheel" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="m3 10 7 2m4 0 7-2m-9 4v7"/></symbol>
+  <symbol id="out" viewBox="0 0 24 24"><path d="M6 18 18 6M8 6h10v10"/></symbol>
 </svg>
 <main>
 <header>
@@ -290,16 +378,19 @@ dialog pre{max-height:min(230px,32vh)}
       <path d="M10 18l7-12q22-4 44 0l7 12m-58 0-5-2-1 3 5 2-2 6 1 11h7l1-3h46l1 3h7l1-11-2-6 5-2-1-3-5 2M11 18q28-3 56 0"/>
       <path d="M11 22l13 2 2 4H15l-3-2m55-4-13 2-2 4h11l3-2M36 22h-7l2 7h6v-6Zm6 0h7l-2 7h-6v-6ZM22 35l4-3h26l4 3"/>
     </svg>
-    <strong>X5</strong><span>F15</span>
+    <strong>X5</strong><span>F15</span><span id="demo-badge" hidden>Demo</span>
   </div>
   <nav id="cockpit-nav" aria-label="Cockpit screens">
     <button id="nav-waze" aria-controls="navigation" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#hud"/></svg>Waze HUD</button>
     <button id="nav-bm3" aria-controls="controls"><svg class="icon" aria-hidden="true"><use href="#tune"/></svg>bootmod3</button>
     <button id="nav-faults" aria-controls="faults"><svg class="icon" aria-hidden="true"><use href="#engine"/></svg>Engine codes</button>
   </nav>
-  <div class="tag"><div><span>Offline simulator</span><small>No vehicle connection</small></div></div>
+  <div class="tag" id="offline-tag"><div><span>Offline simulator</span><small>No vehicle connection</small></div></div>
+  <a id="save-offline" href="./cockpit.html" download="BMW-F15-Cockpit.html" hidden>
+    <svg class="icon" aria-hidden="true"><use href="#down"/></svg>Save offline
+  </a>
 </header>
-<noscript><p>Open the downloaded page in a browser with JavaScript and WebAssembly enabled.</p></noscript>
+<noscript><p>This simulator needs JavaScript and WebAssembly. Open the HTML in a browser that supports both.</p></noscript>
 <section id="recovery" hidden aria-label="Simulator recovery">
   <div id="unavailable" role="alert" hidden>
     <div class="eyebrow">Offline cockpit · Recovery</div>
@@ -324,13 +415,16 @@ dialog pre{max-height:min(230px,32vh)}
 <div id="deck" hidden>
 <section id="navigation" aria-labelledby="waze-title">
   <div class="title">
-    <div><h1 id="waze-title">Waze via CarPlay</h1><p>Choose a route step or open a local CarPlay image.</p></div>
+    <div><h1 id="waze-title">Waze via CarPlay</h1><p>Choose a turn to preview it on the windshield.</p></div>
+    <button id="view-toggle" aria-controls="route-grid">
+      <svg class="icon" aria-hidden="true"><use id="view-icon" href="#compare"/></svg><span id="view-label">Compare</span>
+    </button>
     <div class="frame-tools">
       <button id="open-png"><svg class="icon" aria-hidden="true"><use id="frame-icon" href="#image"/></svg><span id="frame-action">Open PNG</span></button>
       <button id="takeover" class="switch" role="switch" aria-checked="false">Factory navigation<span aria-hidden="true"></span></button>
     </div>
   </div>
-  <div class="grid" id="route-grid">
+  <div class="grid" id="route-grid" data-view="driver">
     <figure class="glass">
       <svg class="scene" viewBox="0 0 800 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
         <defs>
@@ -369,6 +463,7 @@ dialog pre{max-height:min(230px,32vh)}
             <path d="M0 307l389-72L0 300Zm65 53h29l82-37-23-1Zm165-67-35 15h14l34-15Zm69-28-29 12h9l28-12Zm49-18-27 10h6l24-10Zm26-9-16 5h3l14-5Z" fill="#bdc3cc" opacity=".53"/>
           </g>
         </defs>
+        <g id="motorway">
         <rect width="800" height="264" fill="url(#sky)"/>
         <ellipse cx="371" cy="229" rx="206" ry="40" fill="url(#dusk)"/>
         <path d="M-25 151q227 13 348 33L-25 163Zm825-30q-109 14-276 51l276-37ZM309 204l145-24 139-9Z" fill="#434653" opacity=".21"/>
@@ -381,11 +476,146 @@ dialog pre{max-height:min(230px,32vh)}
         <use href="#bank"/><use href="#bank" transform="translate(800 0) scale(-1 1)"/>
         <path d="M0 354Q400 326 800 354V360H0Z" fill="#080b12"/>
         <rect width="800" height="360" fill="url(#vignette)"/>
+        </g>
       </svg>
+      <!-- The dashboard is an illustration. The two pixel surfaces sit above it. -->
+      <svg class="cabin wide" viewBox="0 0 1200 448" aria-hidden="true">
+        <defs>
+          <linearGradient id="dash-skin" x2="0" y2="1">
+            <stop stop-color="#404855"/><stop offset=".15" stop-color="#242934"/>
+            <stop offset=".43" stop-color="#171c26"/><stop offset=".54" stop-color="#0b1019"/><stop offset="1" stop-color="#06080d"/>
+          </linearGradient>
+          <linearGradient id="steel" x2=".28" y2="1">
+            <stop stop-color="#57606e"/><stop offset=".16" stop-color="#e0e0df"/><stop offset=".29" stop-color="#68727c"/>
+            <stop offset=".53" stop-color="#232a35"/><stop offset=".85" stop-color="#a8afba"/><stop offset="1" stop-color="#303843"/>
+          </linearGradient>
+          <linearGradient id="wheel-hide" x2="0" y2="1">
+            <stop stop-color="#373c47"/><stop offset=".025" stop-color="#1b2029"/><stop offset=".08" stop-color="#0b0e16"/>
+            <stop offset=".38" stop-color="#05080f"/><stop offset="1" stop-color="#242934"/>
+          </linearGradient>
+          <linearGradient id="dash-trim">
+            <stop stop-color="#0c111b"/><stop offset=".5" stop-color="#484d57"/>
+            <stop offset=".9" stop-color="#202738"/><stop offset="1" stop-color="#0b0e14"/>
+          </linearGradient>
+          <radialGradient id="instrument">
+            <stop stop-color="#1e2430"/><stop offset=".55" stop-color="#10151c"/>
+            <stop offset=".77" stop-color="#030509"/><stop offset="1" stop-color="#131822"/>
+          </radialGradient>
+          <linearGradient id="needle" x2="1" y2="0">
+            <stop stop-color="#ff701d"/><stop offset=".66" stop-color="#ff3828"/><stop offset="1" stop-color="#761b1a"/>
+          </linearGradient>
+          <pattern id="vent-slats" width="1" height="9" patternUnits="userSpaceOnUse">
+            <rect width="1" height="9" fill="#060911"/><rect width="1" height="1" fill="#656973"/>
+            <rect width="1" height="3" y="1" fill="#222632"/>
+          </pattern>
+          <g id="bezel">
+            <circle r="88" fill="#030509" stroke="#181d27" stroke-width="2"/>
+            <circle r="82" fill="url(#instrument)" stroke="url(#steel)" stroke-width="5"/>
+            <circle r="77.5" fill="none" stroke="#909aab" stroke-width=".7"/>
+            <circle r="42" fill="#121720" stroke="#282e39"/>
+            <circle r="35.5" fill="url(#instrument)" stroke="#464d58" stroke-width=".7"/>
+            <path d="M-50 55a74 74 0 0 0 100 0" fill="none" stroke="#474d58" stroke-width="2"/>
+          </g>
+          <g id="pin">
+            <path d="M-5-3 5-3 1 77 -1 77Z" transform="rotate(45)" fill="url(#needle)" stroke="#ff7850" stroke-width=".6"/>
+            <circle r="9" stroke="url(#steel)" stroke-width="1.8" fill="#11161d"/>
+            <circle r="5" fill="#242b37"/>
+          </g>
+          <g id="small-dial">
+            <circle r="30" fill="url(#instrument)" stroke="url(#steel)" stroke-width="3"/>
+            <path d="M-22 8a23.5 23.5 0 1 1 44 0" fill="none" stroke="#b3bcca" stroke-width="3" stroke-dasharray="1 4"/>
+            <path d="M-4 3 19-17" stroke="#ff672d" stroke-width="2"/><circle r="4" fill="#616977"/>
+          </g>
+        </defs>
+        <g id="interior">
+          <use class="road" href="#motorway" transform="translate(-440 -61) scale(2.06 1)"/>
+          <path fill="#131722" d="M-2 50Q26 196 80 273L-2 334ZM1202 75Q1158 211 1105 268L1202 340Z"/>
+          <path fill="#080b12" d="M-2 105Q27 220 65 269L-2 310ZM1202 116Q1170 222 1126 270L1202 311Z"/>
+          <path d="M0 269Q229 249 399 254Q715 231 1200 275V448H0Z" fill="#080b12"/>
+          <path d="M0 280Q160 264 435 264Q837 250 1200 282V448H0Z" fill="url(#dash-skin)"/>
+          <path d="M0 282Q544 237 1200 282" stroke="#8895a4" opacity=".53" fill="none"/>
+          <path d="M0 336H609L757 347H1200" fill="none" stroke="#39404a" stroke-dasharray="7 3" stroke-width="1.6"/>
+          <path d="M0 363H600Q668 363 729 383H1200V448H0Z" fill="url(#dash-trim)"/>
+          <path d="M0 363H600Q668 363 729 383H1200" stroke="#adaaac" stroke-width="4" fill="none"/>
+          <path d="M0 357H600Q668 357 729 377H1200" stroke="#ff6b28" stroke-width="6" fill="none" opacity=".24"/>
+          <path d="M0 357H600Q668 357 729 377H1200" stroke="#ff793b" stroke-width="1.7" fill="none"/>
+          <path d="M744 398H1145L1156 405V448H734V408Z" stroke="url(#steel)" stroke-width="3.5" fill="#080a11"/>
+          <rect x="749" y="409" width="167" height="53" rx="3" fill="url(#vent-slats)"/>
+          <rect x="964" y="409" width="176" height="53" rx="3" fill="url(#vent-slats)"/>
+          <rect x="812" y="426" width="46" height="10" rx="3" fill="#11131b" stroke="url(#steel)" stroke-width="2"/>
+          <rect x="1026" y="426" width="46" height="10" rx="3" fill="#11131b" stroke="url(#steel)" stroke-width="2"/>
+          <rect x="923" y="409" width="34" height="28" rx="4" fill="#20232c" stroke="#484e5b"/>
+          <path d="M940 416l7 12h-14Z" fill="none" stroke="#ff6043" stroke-width="1.65"/>
+          <path d="M728 364 736 215Q736 201 748 201H1155Q1168 201 1166 215L1161 364Z" fill="#05060b" stroke="url(#steel)" stroke-width="3"/>
+          <path d="M732 365H1158" stroke="#151b22" stroke-width="7"/>
+          <path d="M752 210H1148" stroke="#252934"/>
+          <path d="M54 448Q52 274 176 261Q386 230 590 261Q715 274 715 448Z" fill="url(#dash-skin)" stroke="#10131b" stroke-width="3"/>
+          <path d="M77 448Q78 292 195 275Q384 250 573 275Q690 292 691 448" stroke="#616672" stroke-dasharray="5 3" fill="none"/>
+          <path d="M83 448Q84 303 199 284Q384 260 568 284Q685 303 685 448Z" fill="#06090f" stroke="#07090e" stroke-width="4"/>
+          <path d="M137 448V380Q146 294 248 289H520Q622 294 632 380V448Z" fill="url(#instrument)"/>
+          <g font-family="Arial,sans-serif" font-size="10.8" font-weight="600" text-anchor="middle" fill="#e1e6e9">
+            <g transform="translate(270 384)">
+              <use href="#bezel"/>
+              <path stroke="#929fae" d="M-52.95,45.78L-55.98,48.4M-56.13,41.83L-59.34,44.22M-59.01,37.65L-62.38,39.8M-61.58,33.28L-65.1,35.18M-65.75,24.03L-69.5,25.4M-67.31,19.2L-71.16,20.3M-68.53,14.28L-72.44,15.09M-69.38,9.28L-73.35,9.81M-69.99,-0.85L-73.99,-0.89M-69.75,-5.91L-73.74,-6.25M-69.14,-10.95L-73.09,-11.58M-68.16,-15.93L-72.06,-16.84M-65.15,-25.61L-68.87,-27.07M-63.12,-30.26L-66.73,-31.99M-60.76,-34.76L-64.23,-36.74M-58.09,-39.07L-61.4,-41.3M-51.83,-47.05L-54.79,-49.74M-48.29,-50.68L-51.05,-53.58M-44.49,-54.04L-47.03,-57.13M-40.46,-57.12L-42.77,-60.39M-31.78,-62.37L-33.6,-65.93M-27.18,-64.51L-28.73,-68.19M-22.43,-66.31L-23.72,-70.1M-17.57,-67.76L-18.58,-71.63M-7.6,-69.59L-8.03,-73.56M-2.54,-69.95L-2.68,-73.95M2.54,-69.95L2.68,-73.95M7.6,-69.59L8.03,-73.56M17.57,-67.76L18.58,-71.63M22.43,-66.31L23.72,-70.1M27.18,-64.51L28.73,-68.19M31.78,-62.37L33.6,-65.93M40.46,-57.12L42.77,-60.39M44.49,-54.04L47.03,-57.13M48.29,-50.68L51.05,-53.58M51.83,-47.05L54.79,-49.74M58.09,-39.07L61.4,-41.3M60.76,-34.76L64.23,-36.74M63.12,-30.26L66.73,-31.99M65.15,-25.61L68.87,-27.07M68.16,-15.93L72.06,-16.84M69.14,-10.95L73.09,-11.58M69.75,-5.91L73.74,-6.25M69.99,-0.85L73.99,-0.89M69.38,9.28L73.35,9.81M68.53,14.28L72.44,15.09M67.31,19.2L71.16,20.3M65.75,24.03L69.5,25.4M61.58,33.28L65.1,35.18M59.01,37.65L62.38,39.8M56.13,41.83L59.34,44.22M52.95,45.78L55.98,48.4"/>
+              <path stroke="#f4f5f8" stroke-width="1.8" d="M-45.96,45.96L-52.33,52.33M-59.27,26.68L-67.48,30.37M-64.88,3.92L-73.86,4.47M-62.06,-19.34L-70.65,-22.02M-51.17,-40.09L-58.25,-45.64M-33.63,-55.63L-38.28,-63.33M-11.72,-63.94L-13.34,-72.79M11.72,-63.94L13.34,-72.79M33.63,-55.63L38.28,-63.33M51.17,-40.09L58.25,-45.64M62.06,-19.34L70.65,-22.02M64.88,3.92L73.86,4.47M59.27,26.68L67.48,30.37M45.96,45.96L52.33,52.33"/>
+              <text x="-38.18" y="41.6">0</text>
+              <text x="-49.24" y="25.6">20</text>
+              <text x="-53.9" y="6.7">40</text>
+              <text x="-51.55" y="-12.7">60</text>
+              <text x="-42.51" y="-29.9">80</text>
+              <text x="-27.94" y="-42.8">100</text>
+              <text x="-9.73" y="-49.7">120</text>
+              <text x="9.73" y="-49.7">140</text>
+              <text x="27.94" y="-42.8">160</text>
+              <text x="42.51" y="-29.9">180</text>
+              <text x="51.55" y="-12.7">200</text>
+              <text x="53.9" y="6.7">220</text>
+              <text x="49.24" y="25.6">240</text>
+              <text x="38.18" y="41.6">260</text>
+              <text y="-23" font-size="9" fill="#a5adbb">km/h</text>
+              <path d="M-34 51Q0 67 34 51" fill="none" stroke="#ee7e31" stroke-width="2.5"/>
+              <use id="speed-needle" href="#pin"/>
+            </g>
+            <g transform="translate(498 384)">
+              <use href="#bezel"/>
+              <path stroke="#929fae" d="M-54.97,43.34L-58.11,45.81M-59.68,36.57L-63.1,38.66M-63.57,29.31L-67.2,30.98M-66.57,21.63L-70.38,22.87M-69.78,5.49L-73.77,5.81M-69.95,-2.75L-73.94,-2.91M-69.14,-10.95L-73.09,-11.58M-67.37,-19L-71.22,-20.09M-61.07,-34.2L-64.56,-36.16M-56.63,-41.14L-59.87,-43.5M-51.4,-47.52L-54.34,-50.23M-45.46,-53.23L-48.06,-56.27M-31.78,-62.37L-33.6,-65.93M-24.23,-65.67L-25.61,-69.43M-16.34,-68.07L-17.27,-71.96M-8.23,-69.51L-8.7,-73.49M8.23,-69.51L8.7,-73.49M16.34,-68.07L17.27,-71.96M24.23,-65.67L25.61,-69.43M31.78,-62.37L33.6,-65.93M45.46,-53.23L48.06,-56.27M51.4,-47.52L54.34,-50.23M56.63,-41.14L59.87,-43.5M61.07,-34.2L64.56,-36.16M67.37,-19L71.22,-20.09M69.14,-10.95L73.09,-11.58M69.95,-2.75L73.94,-2.91M69.78,5.49L73.77,5.81M66.57,21.63L70.38,22.87M63.57,29.31L67.2,30.98M59.68,36.57L63.1,38.66M54.97,43.34L58.11,45.81"/>
+              <path stroke="#f4f5f8" stroke-width="1.8" d="M-45.96,45.96L-52.33,52.33M-63.75,12.68L-72.58,14.44M-60.05,-24.87L-68.37,-28.32M-36.11,-54.05L-41.11,-61.53M0,-65L0,-74M36.11,-54.05L41.11,-61.53M60.05,-24.87L68.37,-28.32M63.75,12.68L72.58,14.44M45.96,45.96L52.33,52.33"/>
+              <path stroke="#ff583c" stroke-width="4" d="M75.94,-2.98L78.94,-3.1M75.77,5.96L78.76,6.2M74.54,14.83L77.48,15.41M72.28,23.49L75.13,24.41M69.02,31.82L71.74,33.07M64.8,39.71L67.36,41.28M59.68,47.05L62.04,48.91M53.74,53.74L55.86,55.86"/>
+              <text x="-38.18" y="41.6">0</text>
+              <text x="-52.96" y="13.9">1</text>
+              <text x="-49.89" y="-17.3">2</text>
+              <text x="-30" y="-41.5">3</text>
+              <text x="0" y="-50.6">4</text>
+              <text x="30" y="-41.5">5</text>
+              <text x="49.89" y="-17.3">6</text>
+              <text x="52.96" y="13.9">7</text>
+              <text x="38.18" y="41.6">8</text>
+              <text y="-23" font-size="8.5" fill="#a5adbb">1/min × 1000</text>
+              <path d="M-34 51Q0 67 34 51" fill="none" stroke="#53afff" stroke-width="2.5"/>
+              <use id="tach-needle" href="#pin"/>
+            </g>
+            <use href="#small-dial" x="146" y="408"/>
+            <use href="#small-dial" x="622" y="408"/>
+            <text x="146" y="426" font-size="8">1/2</text>
+            <text x="622" y="426" font-size="8">°C</text>
+            <path d="M361 364H407L411 412H357Z" fill="#101620"/>
+            <text x="384" y="386" font-weight="500" font-size="18" id="drive-gear">P</text>
+            <path d="M365 400H403" stroke="#96a0aa"/>
+            <path d="M376 405H392" stroke="#ff903f" stroke-width="2"/>
+          </g>
+          <path d="M88 533C88 332 196 218 384 218S680 332 680 533" stroke="#030509" stroke-width="51" fill="none"/>
+          <path d="M88 533C88 332 196 218 384 218S680 332 680 533" stroke="url(#wheel-hide)" stroke-width="46" fill="none"/>
+          <path d="M67 529C67 319 183 196 384 196S701 319 701 529" stroke="#727983" opacity=".26" fill="none"/>
+          <path d="M102 529C103 340 204 237 384 237S665 340 666 529" stroke="#464c59" stroke-dasharray="4.3 4" stroke-width="1.5" fill="none"/>
+          <path d="M150 448Q218 438 276 446Q384 403 492 446Q550 438 618 448" stroke="#424754" stroke-width="3" fill="#11151d"/>
+          <path d="M236 475Q292 422 384 422T532 475" fill="#141820" stroke="url(#steel)" stroke-width="2"/>
+        </g>
+      </svg>
+      <svg class="cabin narrow" viewBox="32 0 704 448" aria-hidden="true"><use href="#interior"/></svg>
       <img class="projection" id="projection" width="286" height="150" alt="">
       <canvas class="projection" id="local-hud" width="286" height="150" role="img" aria-label="Masked local turn card" hidden></canvas>
       <div id="overlay" hidden><span id="handback"></span><small id="reason"></small></div>
-      <figcaption><span class="eyebrow">Windshield HUD</span><span class="size">6WA · 286 × 150</span></figcaption>
+      <figcaption><span class="eyebrow" id="hud-caption">Driver view · Illustration</span><span class="size">6WA · 286 × 150</span></figcaption>
     </figure>
     <figure class="pane source">
       <div class="notice">
@@ -494,9 +724,13 @@ dialog pre{max-height:min(230px,32vh)}
   <button class="text" id="reset"><svg class="icon" aria-hidden="true"><use href="#restart"/></svg>Reset</button>
 </div>
 <footer>
-  <span>Offline only. No settings or faults on a real vehicle can change.</span>
+  <span>Simulator only. No settings or faults on a real vehicle can change.</span>
   <div class="key"><kbd>↑</kbd><kbd>↓</kbd> Screens &nbsp; <kbd>←</kbd><kbd>→</kbd> Options &nbsp; <kbd>Enter</kbd> Select</div>
 </footer>
+</div>
+<div class="resources" id="project-links" hidden>
+  <a href="https://github.com/Flippylolz/bmw-f15-waze-hud" target="_blank" rel="noopener noreferrer">GitHub<svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
+  <a href="https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/docs/COCKPIT.md" target="_blank" rel="noopener noreferrer">Simulator guide<svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
 </div>
 <details><summary>Component notices and licenses</summary><pre>nbtevo-carplay-advanced (CarPlay Advanced Settings)
 Required Notice: Copyright 2026 nbtevo-carplay-advanced contributors
@@ -666,13 +900,13 @@ const byId = id => document.getElementById(id);
 // The recovery screen never calls the simulator. The first unexpected failure
 // stops the session, even if cleanup or browser storage also fails.
 const reportKey = 'f15.cockpit.recovery.v1';
-const build = '4f430492ec17d933';
+const build = '67c125da855a316c';
 const screens = ['hud','controls','diagnostics','startup'];
 const sources = ['startup','event','window','promise'];
 const kinds = ['wasm-unavailable','wasm-load','wasm-trap','type','range','syntax','unexpected'];
 const commands = ['start','refresh','propose','apply','cancel','read','archive','clear','keep',
                   'reset','import','step','factory'];
-const tags = commands.concat('screen','image','mask','editor','review');
+const tags = commands.concat('screen','image','mask','editor','review','view');
 const recent = ['start'];
 let screenName = 'startup', stopped = false, report = '', disposeCockpit;
 function record(tag) {
@@ -881,6 +1115,16 @@ function cockpit() {
   const source = byId('local-source');
   const target = byId('local-hud');
   let loading = null, local = false, presented = false;
+  let driver = true;
+
+  function changeView() {
+    record('view');
+    driver = !driver;
+    byId('route-grid').setAttribute('data-view',driver ? 'driver' : 'compare');
+    byId('view-icon').setAttribute('href',driver ? '#compare' : '#wheel');
+    byId('view-label').textContent = driver ? 'Compare' : 'Driver view';
+    byId('hud-caption').textContent = driver ? 'Driver view · Illustration' : 'Windshield HUD';
+  }
 
   disposeCockpit = () => {
     loading = activePrompt = state = null;
@@ -923,6 +1167,9 @@ function cockpit() {
     byId('direction').textContent = local ? (presented ? 'Turn card detected' : 'No usable turn card') : direction;
     byId('street').textContent = local ? 'Single frame · Private preview' : street;
     byId('time').textContent = time;
+    byId('route-grid').setAttribute('data-time',local ? 'Day' : time);
+    byId('drive-gear').textContent = ['P','D','P','–','P'][state.scenario];
+    byId('route-grid').setAttribute('data-moving',String(state.scenario===1));
     byId('light').setAttribute('href',time==='Day' ? '#day' : '#night');
     byId('takeover').setAttribute('aria-checked',String(state.factory));
     steps.forEach((button,i) => button.setAttribute('aria-pressed',String(!local && i===state.frame)));
@@ -1184,6 +1431,7 @@ function cockpit() {
     discardFrame();
     drawRoute();
   }));
+  byId('view-toggle').onclick = guard(changeView);
   byId('takeover').onclick = guard(() => send(12,Number(!state.factory)));
   byId('scenario').onchange = guard(() => send(9,Number(byId('scenario').value)));
   byId('reset').onclick = guard(() => send(9,state.scenario));
@@ -1212,6 +1460,9 @@ function cockpit() {
 }
 try {
   prepareRecovery();
+  const hosted = window.location.protocol==='https:' || window.location.protocol==='http:';
+  byId('offline-tag').hidden = hosted;
+  byId('save-offline').hidden = byId('project-links').hidden = byId('demo-badge').hidden = !hosted;
   cockpit();
 } catch (error) {
   recover(error,'startup');

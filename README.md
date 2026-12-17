@@ -2,13 +2,15 @@
 
 [![F15 CI](https://github.com/Flippylolz/bmw-f15-waze-hud/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Flippylolz/bmw-f15-waze-hud/actions/workflows/ci.yml)
 
-This project develops a Waze turn card for the F15 windshield HUD and separate iDrive controls for bootmod3, the exhaust flap and engine faults. The target is an X5 with NBT Evo and a 6WA cluster. **No feature has been verified on the target car.** This repository contains a working offline cockpit, source adapters and test providers. It has no vehicle transport, phone receiver, tune flasher or iDrive installer.
+**[Open the interactive cockpit](https://flippylolz.github.io/bmw-f15-waze-hud/)** · [Standalone HTML](https://flippylolz.github.io/bmw-f15-waze-hud/cockpit.html) · [Simulator guide](docs/COCKPIT.md)
 
-**[Download the offline cockpit](https://raw.githubusercontent.com/Flippylolz/bmw-f15-waze-hud/main/docs/cockpit.html)** and open the HTML file locally in a modern browser. [Try the five scenarios](docs/COCKPIT.md), load a 288 × 150 PNG, or paste a supported iDriveDeck engine report. The cockpit runs the compiled C++ logic locally. Its controls affect only the simulator. No account, server or vehicle connection is needed.
+Pick a turn to see Waze guidance above an illustrated F15 cluster. Choose **Compare** to inspect the CarPlay input and projected pixels. Explore the **bootmod3** and **Engine codes** tabs with sample data. To keep the simulator, select **Save offline** and open the downloaded HTML file in a browser. The [same file](docs/cockpit.html) is in this repo.
+
+[![Preview of a Waze turn on the windshield above an illustrated X5 dashboard](docs/assets/cockpit.png)](https://flippylolz.github.io/bmw-f15-waze-hud/)
+
+The target is a BMW X5 F15 with NBT Evo and a 6WA cluster. **No feature has been verified on the target car.** The illustration shows the intended experience. Actual display geometry and menus can differ. The simulator runs the compiled C++ logic in your browser and never connects to a vehicle. This repository includes source adapters and test providers. It has no vehicle transport, phone receiver, tune flasher or iDrive installer.
 
 > **Before any vehicle work, [back up and verify the current setup](docs/BACKUPS.md).** Keep a private, dated iDrive backup. Record the active bootmod3 map, slot settings and diagnostic evidence separately. Test the backup and confirm a recovery plan before approving any change.
-
-![Offline cockpit showing a simulated right turn on the windshield next to its CarPlay source](docs/assets/cockpit.png)
 
 ## What works today
 
@@ -16,6 +18,7 @@ This project develops a Waze turn card for the F15 windshield HUD and separate i
 
 | Function | Status | What was tested or remains open |
 | --- | --- | --- |
+| [Driver view and comparison](docs/COCKPIT.md) | **100% passing · simulator** | Both views share the same turn pixels and factory navigation priority. The Pages preview offers a standalone HTML download with the same controls. |
 | [Waze turn extraction and encoding](docs/FEATURES.md) | **100% passing · offline** | Crop, mask and clearing on five scenes. All 55 encoder comparisons match the reference byte for byte. |
 | [Private PNG import](docs/COCKPIT.md) and [raw video replay](docs/REPLAY.md) | **100% passing · offline** | WebAssembly and native pixels match on every fixture. The stream tool handles multiple frames, partial input and final withdrawal. |
 | [CarPlay session and HUD adapter](docs/CARPLAY.md) | **100% passing · offline** | Real H.264 encode/decode of 50 synthetic frames. A scripted secondary feed and HUD client exercise handoff, busy responses and stale frames. |
@@ -29,7 +32,7 @@ This project develops a Waze turn card for the F15 windshield HUD and separate i
 | [Read engine codes](docs/FAULTS.md) | **100% passing · local reports** / **Beta · live** | Import existing EngineCodes text read-only. Distinguish no codes, partial reads, failed reads and permanent codes. |
 | Clear eligible engine faults | **Beta · simulator tested** | Archive, repair acknowledgement, explicit confirmation, one request and independent reread. The bundled demo has no ability to clear a real DME. |
 
-The [CI gate](docs/VERIFICATION.md#coverage-gate) requires **100% line and branch coverage** of the measured first-party code. It also checks native and JavaScript functions. Dependencies, test harnesses and generated data are outside that metric. The separate [required change scan](docs/VERIFICATION.md#change-scan) checks all four language groups.
+The [CI gate](docs/VERIFICATION.md#coverage-gate) requires **100% line and branch coverage** of the measured first-party code. It also checks native and JavaScript functions. Dependencies, test harnesses and generated data are outside that metric. The separate [required change scan](docs/VERIFICATION.md#change-scan) requires all four security scans and a successful Chrome download and offline test.
 
 [Vehicle acceptance criteria](docs/VEHICLE_FEATURES.md) · [Verification](docs/VERIFICATION.md) · [Source revisions](SOURCES.md)
 
@@ -68,7 +71,7 @@ Run `make check-cockpit` with Zig 0.15.2 for the reproducible browser build. Run
 
 | Area | Start here |
 | --- | --- |
-| Interactive examples | [Cockpit guide](docs/COCKPIT.md), [standalone HTML](docs/cockpit.html), [five-step pixel comparison](docs/preview.html) |
+| Interactive examples | [Live preview](https://flippylolz.github.io/bmw-f15-waze-hud/), [cockpit guide](docs/COCKPIT.md), [standalone HTML](docs/cockpit.html), [five-step pixel comparison](docs/preview.html) |
 | Waze and display | [Session adapter](docs/CARPLAY.md), [rendering](docs/FEATURES.md), [continuous replay](docs/REPLAY.md), [F15 profile](vendor/clusterhud/src/profile/bmw_f15_6wa.c) |
 | Engine and audio | [Mode controller](docs/CONTROLS.md), [fault workflow](docs/FAULTS.md), [iDrive event mapping](docs/IDRIVE.md), [C host interface](docs/NATIVE_HOST.md) |
 | Verification and safety | [Backup checklist](docs/BACKUPS.md), [vehicle criteria](docs/VEHICLE_FEATURES.md), [build and tests](docs/VERIFICATION.md) |
