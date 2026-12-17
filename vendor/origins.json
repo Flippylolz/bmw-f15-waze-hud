@@ -1,0 +1,123 @@
+{
+  "carplay": {
+    "blobs": {
+      "LICENSE": "5ecc88cfc4b1cff608ed640efe913c9dd97935c3",
+      "NOTICE": "5cdfc6a4bb4d2523b80bbd86731c76313c2e5efe"
+    },
+    "commit": "be41194b9c37528fece43731f709b28ddc2d90f8",
+    "custom": {
+      "bar_crop.hpp": {
+        "blob": "c4ef04060c26f3e1ddc81c11da71d1f3fd970b93",
+        "from": "src/hudvideo.h",
+        "ranges": [
+          [
+            706,
+            743,
+            12
+          ]
+        ],
+        "sha256": "e219cb58ffd4d32963146d1202194736fa968573bd50ee5c050e92a0c794df91"
+      },
+      "secondary.hpp": {
+        "blob": "c4ef04060c26f3e1ddc81c11da71d1f3fd970b93",
+        "from": "src/hudvideo.h",
+        "ranges": [
+          [
+            44,
+            57,
+            19
+          ],
+          [
+            640,
+            690,
+            33
+          ]
+        ],
+        "sha256": "c59c5762f939e95480b085f6ad4b9718f3f76c187e059f56a203568043d592c7"
+      }
+    },
+    "ref": "v2.0.0-beta.16",
+    "repository": "st1ng/nbtevo-carplay-advanced"
+  },
+  "clusterhud": {
+    "blobs": {
+      "LICENSE": "27d4c9c97db03195dd1bc9f942ef021edad64dad",
+      "include/clusterhud.h": "b95fef856c061d42a5125e39173329ad69d63e0a",
+      "src/backend/backend.h": "410544cddbab0df0a1edd10ff6ca5e12e1728975",
+      "src/backend/most_hudterm/clear.c": "7ee7a5efa3fdcc42e0b91991ebf86abae89239bf",
+      "src/backend/most_hudterm/detect.c": "e999a6a2ce7452d6bfb1d2aeeb39335bd6df10e1",
+      "src/backend/most_hudterm/draw.c": "791c5892b0cccf20ed51552a71b1b388e066752b",
+      "src/backend/most_hudterm/factory.c": "9a577d1ac9f35707306923e6b8806d7a1b9f3d08",
+      "src/backend/most_hudterm/handles.c": "5934b7ac6856618f06b18619824985fcacf00fbe",
+      "src/backend/most_hudterm/most.c": "d7835255a821593682f1a16220951565e5d79f0d",
+      "src/backend/most_hudterm/most_int.h": "727b8dfa2bd82ce885baa27ab2974149852ea74e",
+      "src/backend/most_hudterm/term.c": "a01f4980369e5de90ab52645c78dac8023f0fa03",
+      "src/backend/null/null.c": "bc5d0b746ea7ed55b6b16293ecf4707104d0c67f",
+      "src/backend/null/null.h": "a46aa8d965cd449ac35d4c6added643700a67278",
+      "src/maneuver/maneuver.c": "ca4509075f0c6fe69dae88695b3b86acacb846fa",
+      "src/port/chs_port.h": "e669c1228cae9319728e97f6aa9f026b7d68aca4",
+      "src/profile/bmw_6wa.c": "0eeb38988ac4304a2951432868afa19d7ef26a3f",
+      "src/profile/bmw_6wb.c": "4146b76f398c02f92f9036d0e9585601088611c4",
+      "src/profile/bmw_l6bo.c": "55b1b5ef12a2ea2ec3ca4ae1e951a0f43b92d1a0",
+      "src/profile/g30_high.c": "efe57f621a8617f93916cd324e65b91e49303310",
+      "src/profile/g30_mid.c": "edb2318939d55afa531f7fe421743618a4977702",
+      "src/profile/generic.c": "7e172f5e363bb057f8a1bc1a668b93fb3a515ac0",
+      "src/profile/mini_digital.c": "24847fee495ed5ac7298c419c7a4729c4662a0ec",
+      "src/profile/mini_f5x_hud.c": "aaa781df8c228775702033f99b8191295f5f913b",
+      "src/profile/profile_area.c": "584a5b7492abd961538c0542084ddf9cee0d1db3",
+      "src/profile/profile_area.h": "ffe705a814ede70eae4937bc4adfec1ddce68eb4",
+      "src/profile/profile_internal.h": "d9f87308c9240058c5da678096739eba72383ccb",
+      "src/profile/profiles.c": "8d6f4e071e7eae3beacef792acbf9a4fdee98e55",
+      "src/profile/rr_bo.c": "c5f8f0ddf900cb4bee6bba8b0803119a44d2474b",
+      "src/profile/supra_mid.c": "3dbfe379f2e846eafc3cb6b41040d9179b9946f1",
+      "src/render/c05.c": "ada1446a9fc38bf6def4c256071b13d021ddcf2e",
+      "src/render/fit.c": "a04b110b4d36a6d96f051231ac2df824a15bfc07",
+      "src/render/h264_stub.c": "4051af9c3e876260081522053fff8224aa872b83",
+      "src/render/render.h": "b28411570f686c9c706104c1f3e091614d08d9ec",
+      "src/render/rutil.h": "ab2879d26fb08150a99391b8e5dc744d1e2ad190",
+      "src/render/scale.c": "5d644138f63930995e845731f863a19726ff7487",
+      "src/render/text.c": "3cb2b86dbd5e1cb2e5492becbedbbaaf5945c881",
+      "src/svc/util.h": "cd8b8780d394c5f1389873e9f1d778db80002380",
+      "tests/most/link_fake.c": "0d9127e2010864713b3f5ff42ed03bc1b8fa3090",
+      "tests/most/test_most.c": "2e3d2b9c7d8919a3295a91ed76c07680831c98df",
+      "tests/profile/test_profiles.c": "382dc7bfd197aefa1bfb86e933f22aa72b3de5ff"
+    },
+    "commit": "8612291355d261c68046d39f2ff68f2c89c2790c",
+    "custom": {
+      "src/profile/bmw_f15_6wa.c": {
+        "sha256": "bfe5d79a2df675e32b92e881d83b7a236010f16aa65b614a2d7c89bf13540e32"
+      },
+      "src/render/f15_6wa.c": {
+        "sha256": "e36db143fcbaf230e1ae72ae2e73e3c56d871fbd3f659604406aaea9b2e40bfd"
+      }
+    },
+    "ref": "v0.5.17",
+    "repository": "st1ng/clusterhud-service"
+  },
+  "hudplus": {
+    "blobs": {
+      "LICENSE": "feb14cc4dab36812be36402b68ddb4485c7d1e74",
+      "NOTICE": "4f6e8e9d2d337bed671abb09cf8bc6a8232c3a38",
+      "src/bitmap.h": "3dbd9109325f5a8c3fabcff21c059ad9be32436c",
+      "src/hud.h": "2d2eb913dec0b3f4d1aba6580f448ced3392b9a2",
+      "src/sltypes.h": "5b01b091206c12517afcbf2921d5a88927e8b09b"
+    },
+    "commit": "cc92d8056082a1caf7ed0d6ff03faed25cff5be3",
+    "custom": {
+      "src/reference.c": {
+        "blob": "589430db14f1a6155b1eabe36971ec2cb4b54110",
+        "from": "src/bitmap.c",
+        "ranges": [
+          [
+            109,
+            240,
+            6
+          ]
+        ],
+        "sha256": "a1aa99b6522661d17068b6f3d667c10f79e50c8be8d3aef606c3db0017c84500"
+      }
+    },
+    "ref": "v1.0.8",
+    "repository": "LeongKY/HUD-Plus"
+  }
+}

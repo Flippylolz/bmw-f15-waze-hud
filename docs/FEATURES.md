@@ -1,0 +1,97 @@
+# Feature guide
+
+The aim is a **turn card on the windshield**. Each input already contains a drawn arrow, distance and street. The code selects pixels. It has no route engine, OCR, font substitution, GPS feed or Waze API client. The supplied roads and distances are illustrations.
+
+[Preview](preview.html) · [Verification](VERIFICATION.md) · [Source history](../SOURCES.md) · [Change log](../CHANGELOG.md)
+
+## 1. Explore the five steps
+
+Open `docs/preview.html` locally. All examples work offline with JavaScript enabled. Choose a step with the buttons, use Left and Right to move through them or press Home and End to jump. The display stops at either end. Screen readers get the current manoeuvre and the selected button state. The two images stack on narrow screens.
+
+The left image is a **synthetic secondary display**, separate from the centre console. The right image comes from the same raw output as the renderer test. Black represents unlit pixels. The browser may enlarge the image to fit the window. Optical brightness, placement relative to the speedometer, flicker and legibility through the windshield are outside this model.
+
+| Step | Input | Result | Encoded bytes | Simulated surface |
+| --- | --- | --- | ---: | ---: |
+| `approach` | Day, right in 450 m | Łazienkowska | 8,440 | 21 |
+| `near` | Day, right in 250 m | The distance changes | 8,456 | 22 |
+| `turn` | Night, right in 50 m | The dark map disappears | 7,952 | 21 |
+| `next` | Night, left in 180 m | Żurawia replaces the previous street | 6,912 | 22 |
+| `empty` | Day, no banner | Both image surfaces clear | 0 | None |
+
+The byte counts measure the compressed image alone, excluding the ten-byte display envelope. The empty step is a withdrawal. The preview reads the ordered results of the simulated route, independently verifies all ten PNGs against raw pixels, and embeds them along with their measured sizes. It never needs a live phone.
+
+## 2. Convert one decoded frame
+
+Build just the local converter with `make card`. It reads a single tightly packed frame from standard input. Its first argument selects the input format and its second selects the output. It refuses to read or emit binary data through a terminal.
+
+```sh
+# One 286 × 150 black-background PNG
+build/card bgra png < fixtures/near.bgra > build/near.png
+
+# Raw 286 × 150 BGRA output with transparency
+build/card bgra pixels < fixtures/turn.bgra > build/turn.bgra
+
+# The unmasked 288 × 150 source as a PNG
+build/card bgra source < fixtures/next.bgra > build/before.png
+```
+
+| Input argument | Exactly one frame | Layout |
+| --- | ---: | --- |
+| `bgra` | 172,800 bytes | 288 × 150, 8-bit B, G, R, A bytes, rows from the top |
+| `i420` | 64,800 bytes | 288 × 150 full-range BT.601 Y, then 144 × 75 U and 144 × 75 V, 8 bits per sample |
+
+Use `build/card i420 png` or `build/card i420 pixels` with the same redirection for an existing, decoded planar frame. The converter does not open compressed video or live streams. Raw output is exactly 171,600 bytes. PNG output uses RGB on black. The `source` option accepts only BGRA and deliberately includes the entire input map. Keep any personal imagery private.
+
+| Exit | Meaning |
+| ---: | --- |
+| 0 | One image was written. A missing or ambiguous banner yields a blank image. Card mode reports `card N bytes` or `empty 0 bytes` on standard error. |
+| 1 | PNG generation or output failed. |
+| 2 | Invalid arguments, terminal I/O or incorrect input length. |
+| 4 | The compressed card failed the size check. No card is returned. |
+
+The converter has no state between invocations. It only measures the encoded length. It exports pixels or a PNG, never a transport message. Shell redirection can create an empty file when a command fails, so check the exit code.
+
+## 3. Select the simulated display
+
+[`negotiate`](../src/f15_adapter.hpp) inspects the public clusterhud capability and bitmap structures from the test backend. It requires the caller to choose the F15 profile explicitly. The harness supplies the structure size and simulated ownership fields normally supplied by a service.
+
+- The family must be exactly `bmw-f15-6wa`. The display must be the installed, permitted and available windshield HUD, with a profile-sourced 286 × 150 box. The ordinary `bmw-6wa`, `rr-nbt`, a guessed family or a successful size response alone cannot opt in.
+- The map area must support bitmaps, share space with guidance and advertise two transparent, replacing slots at (0, 0). The simulator expects ABGR8888, no forced colour reduction, transmission type 2 and a 24,576-byte picture and segment cap.
+- If the factory display or another app owns either area, selection yields. The simulator makes no attempt to displace an existing owner.
+- `WazeNormal` and `WazeFull` both plan a 288 × 150 phone image and 286 × 150 output at (0, 0). `Disabled` withdraws an active card when the area is free. Unsupported requests decline presentation. The mode is supplied by the caller. It cannot identify which app is on a phone.
+
+The adapter produces local `chs_bitmap` structures. A test shim passes them synchronously to the host backend. The pixel pointer is borrowed until the next call on that adapter. There is no live CarPlay negotiation, clusterhud session, media decoder or interprocess connection.
+
+## 4. Extract a card
+
+[`Session::frame`](../src/f15_player.hpp) operates on a validated frame and a simulated monotonic clock. For the in-memory BGRA interface it also accepts unaligned data and rows with padding, up to 65,536 bytes per row. It checks the last readable row before copying. The I420 interface requires the precise packed layout above.
+
+1. **Crop before masking.** Keep zero-based source columns 1 through 286 and all 150 rows. The packed route copies pixels without interpolation. The planar route uses [the software player’s colour conversion and cover mapping](../vendor/carplay/secondary.hpp), preserving the original chroma coordinates.
+2. **Find a distinct top banner.** The [upstream bar mask](../vendor/carplay/bar_crop.hpp) treats a pixel as black when all three colour channels are below 28. A row in the top quarter must be at least 60% black. The bar continues while rows are at least 40% black. It must span at least 19 rows. The added guard rejects a region that reaches the 90-row search limit without a clear bottom edge.
+3. **Remove surrounding map pixels.** The mask removes rows outside the bar, coloured outer margins beyond each row’s dark boundaries, and the dark background itself. Alpha below 128 becomes transparent. Other retained pixels are made opaque. A result with fewer than 16 lit pixels is discarded.
+4. **Preserve the original text.** Letters, accents, numbers and arrows stay in the original pixels. The processor never reconstructs a missing instruction. A dark map, a banner with different styling or a different app could fool the heuristic. A passing example makes no promise about every day or night theme.
+
+## 5. Manage the card over time
+
+[`Adapter::step`](../src/f15_adapter.hpp) accepts a selection, an optional frame and a time in milliseconds. Use a null frame to advance time. The caller must supply timer ticks, ownership changes and cancellation events. Processing one frame cannot prove a route is active.
+
+| Decision | Expected caller behaviour |
+| --- | --- |
+| `Present` | Consume the provided ARGB8888 image synchronously on the simulated HUD map area. The profile handles surface choice. |
+| `Hold` | Leave the display alone. This includes duplicate or older frames while a valid card is still fresh, and no card to clear. |
+| `Clear` | Withdraw the previous card once. Triggered by cancellation, expiry, an invalid or missing frame, an ambiguous banner or explicit rejection by the caller. |
+| `Yield` | Forget local pixels and make no display call, including no clear. Used when configuration or ownership no longer permits presentation. |
+
+A frame dated in the future or at least 1,200 ms old is stale. Freshness uses capture time. Repeated and out-of-order frames cannot refresh the timer. A timer tick at the deadline withdraws the card. A cancellation or loss of ownership advances the timestamp boundary so older queued frames cannot bring the card back. The separate simulated backend also requires a reply within 1,200 ms of staging. These are local engineering choices. The vehicle timing is unmeasured.
+
+## 6. Fit the F15 image to the backend
+
+The [opt-in profile](../vendor/clusterhud/src/profile/bmw_f15_6wa.c) disables cluster output. It describes the F15-specific guidance geometry separately from the bitmap area. The guidance metadata records frame 1, arrow buffers 4 and 5, a 136 × 110 box starting at (35, 20), street, distance and unit slots 12, 16 and 13, and bar 19. This path does not generate native vector Waze instructions. The bitmap route uses frame 3 and surfaces 21 and 22. Side widgets and lane overlays are left out.
+
+The [independent encoder](../vendor/clusterhud/src/render/f15_6wa.c) takes an aligned, tightly packed 286 × 150 array of ARGB words and emits fixed-width ABGR run-length data with no width or height prefix. Runs can cross rows. A packet contains up to 127 repeated or literal pixels. One through eight zero bytes terminate the image on an eight-byte boundary. The profile accepts one complete compressed image of up to 24,576 bytes. It rejects partial rows, offsets, client-selected slots, colour reduction, zoom and oversized images. It does not fragment, quantise or silently crop an oversized result.
+
+The [host patch](../patches/clusterhud-v0.5.17-host.patch) stages a whole card on the hidden surface. The first accepted card selects surface 21 and switches the frame. Later cards alternate 22 and 21. A matching simulated bitmap reply must arrive before the swap. Refused, expired, malformed or unanswered image submissions cannot promote the pending card. There is no automatic replay of a stale F15 image on a type change. Withdrawal removes both images and switches back to the guidance frame if a card was visible. The test only checks bitmap replies and simulated ordering. It cannot establish physical visibility or the actual vehicle’s response format.
+
+## 7. Make changes reproducible
+
+The source [audit](../tools/audit.py), [fixture generator](../tools/fixtures.c), [test runner](../tests/run.py), [PNG checks](../tests/card_checks.py) and [preview generator](../tools/preview.py) are documented in [Verification](VERIFICATION.md). When adding a feature, update this guide, the test matrix and the change log. Label any new evidence as synthetic, bench or vehicle data and keep identifying material out of public commits.

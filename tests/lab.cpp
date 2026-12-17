@@ -1,0 +1,384 @@
+// Standalone host exerciser. Never links a vehicle interface.
+#include "bench.h"
+#include "f15_adapter.hpp"
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+#include <limits>
+#include <string>
+using namespace f15;
+static unsigned checks, verified_frames, equal_bytes, tested_images;
+#define REQUIRE(c) do { ++checks; if(!(c)) { std::fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#c); std::exit(1); } } while(0)
+using Bytes = std::vector<uint8_t>;
+using Image = std::vector<uint32_t>;
+
+// Independent decoder to check channel order, run lengths, cross-row runs
+// and zero alignment. Reads no size prefix and accepts exactly W*H pixels.
+static bool unpack(const uint8_t* d, size_t n, Image& dest) {
+  if(!n || (n&7))return false;
+  size_t at=0;
+  dest.assign(Pixels,0);
+  unsigned x=0;
+  while (x<Pixels) {
+      if(at==n)return false;
+      unsigned head=d[at++], run=head&127;
+      if(!run || run>Pixels-x)return false;
+      uint32_t v=0;
+      for(unsigned j=0;j<run;j++) {
+        if(j==0 || !(head&128)) {
+          if(n-at<4)return false;
+          v=uint32_t(d[at])<<24 | uint32_t(d[at+3])<<16 | uint32_t(d[at+2])<<8 | d[at+1];
+          at+=4;
+        }
+        dest[x++]=v;
+      }
+  }
+  if(n==at || n-at>8)return false;
+  while(at<n) if(d[at++])return false;
+  return true;
+}
+static Bytes read_frame(const std::string& path) {
+  FILE *fp=std::fopen(path.c_str(),"rb");
+  REQUIRE(fp);
+  Bytes b(SourceBytes);
+  REQUIRE(std::fread(b.data(),1,b.size(),fp)==b.size());
+  REQUIRE(std::fgetc(fp)==EOF && !std::ferror(fp));
+  REQUIRE(std::fclose(fp)==0);
+  return b;
+}
+static void save_image(const std::string& path,const uint32_t* p) {
+  FILE* f=std::fopen(path.c_str(),"wb");
+  REQUIRE(f);
+  for(unsigned i=0;i<Pixels;i++){
+    uint32_t v=p[i]; // explicit order also works on big-endian hosts
+    uint8_t bgra[4]={uint8_t(v),uint8_t(v>>8),uint8_t(v>>16),uint8_t(v>>24)};
+    if(std::fwrite(bgra,1,4,f)!=4){ std::fclose(f); REQUIRE(false); }
+  }
+  REQUIRE(std::fclose(f)==0);
+}
+static Frame view(const Bytes& b,uint64_t t) { return {b.data(),b.size(),Row,SourceW,H,t}; }
+static unsigned compare(const uint32_t *p,const observed* actual=nullptr) {
+  Bytes ours(Pixels*6,0x55), ref(Pixels*6,0x55);
+  const int a=lab_encode(p,ours.data(),unsigned(ours.size()));
+  const int b=lab_reference(p,ref.data(),int(ref.size()));
+  REQUIRE(a>0 && b>0);
+  Image dst,other;
+  REQUIRE(unpack(ours.data(),a,dst));
+  REQUIRE(unpack(ref.data(),b,other));
+  REQUIRE(!std::memcmp(p,dst.data(),FrameBytes));
+  REQUIRE(dst==other);
+  ++tested_images;
+  REQUIRE(a==b && !std::memcmp(ours.data(),ref.data(),a));
+  ++equal_bytes;
+  if(actual){
+    REQUIRE(actual->uploads==1 && actual->nfragments==1);
+    REQUIRE(!actual->bad_destination && !actual->bad_geometry && !actual->bad_order);
+    REQUIRE(actual->image_id==1 && actual->encoding==1 && actual->switched);
+    REQUIRE(actual->bytes==unsigned(a) && actual->bytes<=MaxPacket);
+    REQUIRE(!std::memcmp(actual->payload,ours.data(),a));
+    ++verified_frames;
+  }
+  // Check bounded writing. A one-byte-short buffer must fail without an overrun.
+  Bytes small(a+1,0x6a);
+  REQUIRE(lab_encode(p,small.data(),a-1)==-a);
+  REQUIRE(small[a-1]==0x6a && small[a]==0x6a);
+  return unsigned(a);
+}
+static uint32_t random_state=0x65ef191bu;
+static uint32_t next_value() {
+  random_state ^= random_state<<13;
+  random_state ^= random_state>>17;
+  random_state ^= random_state<<5;
+  return random_state;
+}
+static void encoder_tests() {
+  // Synthetic 286 x 150 line and ticks from the HUD Plus published test pattern.
+  Image line(Pixels,0);
+  auto box=[&](unsigned a,unsigned b,unsigned c,unsigned d) {
+    for(unsigned y=b;y<d;y++)for(unsigned x=a;x<c;x++)line[y*W+x]=0xffffffffu;
+  };
+  box(0,48,8,102);box(16,58,22,92);box(274,48,286,102);box(0,72,286,76);box(139,61,147,87);
+  unsigned len=compare(line.data());
+  std::printf("F15 marker pattern  %u encoded bytes, %u with display envelope\n",len,len+10);
+  REQUIRE(len==2408);
+  compare(Image(Pixels,0).data());
+  compare(Image(Pixels,0xff427ef1u).data());
+  Image pattern(Pixels);
+  for(unsigned r=0;r<48;r++) {
+    for(unsigned i=0;i<Pixels;) {
+      unsigned repeat=1+(next_value()%(r%3==0?1u:(r%3==1?7u:267u)));
+      uint32_t color=next_value()&1?0xff000000|(next_value()&0xffffff):0;
+      while(repeat-- && i<Pixels)pattern[i++]=color;
+    }
+    compare(pattern.data());
+  }
+  uint8_t broken[8]={0,1,2,3,4,0,0,0};
+  REQUIRE(!unpack(broken,8,pattern));
+  REQUIRE(!unpack(broken,7,pattern));
+}
+static void policy_tests(const Target& good, const Bytes& first) {
+  static Session s;
+  Layout plan{};
+  REQUIRE(layout(good,plan) && plan.phone_w==288 && plan.phone_h==150);
+  REQUIRE(plan.output_w==286 && plan.output_h==150 && !plan.x && !plan.y);
+  uint64_t time=31;
+  for(unsigned i=0;i<11;i++){
+    Target bad=good;
+    switch(i){
+      case 0: bad.family="bmw-6wa";break;
+      case 1: bad.family="rr-nbt";break;
+      case 2: bad.family=nullptr;break;
+      case 3: bad.explicitly_selected=false;break;
+      case 4: bad.windshield=false;break;
+      case 5: bad.bitmap=false;break;
+      case 6: bad.waze_banner=false;break;
+      case 7: bad.x=-1;break;
+      case 8: bad.y=1;break;
+      case 9: bad.width=284;break;
+      default: bad.height=149;
+    }
+    REQUIRE(!layout(bad,plan));
+    REQUIRE(s.frame(bad,view(first,time),time).why==Reason::InvalidTarget);
+    ++time;
+  }
+  for(unsigned i=0;i<6;i++) {
+    Frame v=view(first,time);
+    switch(i){
+      case 0: v.data=nullptr;break;
+      case 1: v.pitch--;break;
+      case 2: v.pitch=std::numeric_limits<size_t>::max();break;
+      case 3: v.h=149;break;
+      case 4: v.w=286;break;
+      default: v.bytes--;
+    }
+    REQUIRE(s.frame(good,v,time).why==Reason::InvalidFrame);
+    time++;
+  }
+  REQUIRE(s.frame(good,view(first,200),200).action==Outcome::Present);
+  REQUIRE(s.frame(good,view(first,199),200).why==Reason::OutOfOrder);
+  REQUIRE(s.frame(good,view(first,200),200).action==Outcome::Hold);
+  REQUIRE(s.tick(200+MaxAgeMs-1,false,false).action==Outcome::Hold);
+  REQUIRE(s.tick(200+MaxAgeMs,false,false).action==Outcome::Clear);
+  REQUIRE(!s.showing());
+  REQUIRE(s.frame(good,view(first,201),2000).why==Reason::Stale);
+  REQUIRE(s.frame(good,view(first,2002),2001).why==Reason::Stale);
+  REQUIRE(s.frame(good,view(first,2200),2200).action==Outcome::Present);
+  REQUIRE(s.frame(good,view(first,2201),2201,true).action==Outcome::Yield);
+  REQUIRE(!s.showing() && s.frame(good,view(first,2200),2202).action==Outcome::Hold);
+  REQUIRE(s.frame(good,view(first,2204),2204).action==Outcome::Present);
+  REQUIRE(s.tick(2205,false,true).action==Outcome::Clear);
+  REQUIRE(s.frame(good,view(first,2206),2206).action==Outcome::Present);
+  REQUIRE(s.rejected().action==Outcome::Clear && !s.showing());
+  // Unaligned padded pixels. Coloured sentinels must disappear on both edges.
+  Bytes padded((Row+17)*H+1,0xed);
+  for(unsigned y=0;y<H;y++) std::memcpy(&padded[1+(Row+17)*y],&first[Row*y],Row);
+  Frame v{padded.data()+1,padded.size()-1,Row+17,SourceW,H,2400};
+  REQUIRE(s.frame(good,v,2400).action==Outcome::Present);
+  Image baseline(s.pixels(),s.pixels()+Pixels);
+  REQUIRE(s.frame(good,view(first,2401),2401).action==Outcome::Present);
+  REQUIRE(!std::memcmp(s.pixels(),baseline.data(),FrameBytes));
+  Bytes black(SourceBytes,0);
+  REQUIRE(s.frame(good,view(black,2402),2402).why==Reason::Ambiguous);
+  Bytes fake(SourceBytes,0xb0);
+  std::memset(fake.data(),0,Row*3);
+  REQUIRE(s.frame(good,view(fake,2403),2403).why==Reason::Ambiguous);
+  std::memset(fake.data(),0,Row*40);
+  for(unsigned x=0;x<SourceW;x++){
+    auto p=&fake[Row*19+4*x];p[0]=uint8_t(x);p[1]=0x70;p[2]=0xf0;p[3]=0xff;
+  }
+  // Lit pixels outside a bar's black bounds are map spill. They must be
+  // discarded by the upstream bar mask before the centre crop.
+  for(unsigned x=0;x<SourceW;x++) if(x>=23 && x<SourceW-23)std::memset(&fake[Row*19+4*x],0,4);
+  REQUIRE(s.frame(good,view(fake,2500),2500).why==Reason::Missing);
+  // Columns 0 and 287 are dropped before the mask runs. Exterior marks
+  // must be removed even when the discarded columns are black.
+  std::memset(&fake[Row*19],0,4);
+  std::memset(&fake[Row*19+4*(SourceW-1)],0,4);
+  REQUIRE(s.frame(good,view(fake,2501),2501).why==Reason::Missing);
+  std::memset(&fake[Row*19+4],0,4);
+  std::memset(&fake[Row*19+4*(SourceW-2)],0,4);
+  REQUIRE(s.frame(good,view(fake,2502),2502).action==Outcome::Present);
+  REQUIRE(s.pixels()[19*W]==0 && s.pixels()[20*W-1]==0);
+  REQUIRE(s.pixels()[19*W+1]==0xfff07002u);
+  REQUIRE(s.pixels()[20*W-2]==(0xfff07000u|(285u&255)));
+}
+// Compare the software player's I420 cover geometry against an independent
+// padded BGRA copy. Chroma varies in both directions, including at the edges.
+static void secondary_tests(const Target& good, const Bytes& first) {
+  Bytes yuv(PlanarBytes,128), full(SourceBytes,0), actual(FrameBytes+2,0xa6);
+  for(unsigned y=0;y<H;y++) for(unsigned x=0;x<SourceW;x++) {
+    unsigned i=y*SourceW+x;
+    yuv[i]=uint8_t((x*13+y*7)&255);
+    if(!(x%2) && !(y%2)) {
+      unsigned j=(y/2)*(SourceW/2)+x/2;
+      yuv[SourceW*H+j]=uint8_t(x+y);
+      yuv[SourceW*H*5/4+j]=uint8_t(x-y);
+    }
+  }
+  SecondaryCrop crop(yuv.data(),actual.data()+1);
+  crop.toBgra();
+  REQUIRE(actual.front()==0xa6 && actual.back()==0xa6);
+  for(unsigned x=0;x<=W;x++) REQUIRE(crop.xmap[x]==x+1);
+  for(unsigned y=0;y<=H;y++) REQUIRE(crop.ymap[y]==y);
+  for(unsigned y=0;y<H;y++) for(unsigned x=0;x<SourceW;x++) {
+    unsigned i=y*SourceW+x, j=(y/2)*(SourceW/2)+x/2;
+    int r,g,b;
+    SecondaryCrop::yuvRgb(yuv[i],yuv[SourceW*H+j]-128,yuv[SourceW*H*5/4+j]-128,r,g,b);
+    full[i*4]=uint8_t(b); full[i*4+1]=uint8_t(g); full[i*4+2]=uint8_t(r); full[i*4+3]=255;
+  }
+  for(unsigned y=0;y<H;y++)
+    REQUIRE(!std::memcmp(&actual[1+y*W*4],&full[y*Row+4],W*4));
+
+  // Generate the same grey card in both allowed input formats.
+  std::fill(yuv.begin(),yuv.end(),128);
+  for(unsigned i=0;i<SourceW*H;i++) {
+    yuv[i]=first[i*4+1];
+    full[i*4]=full[i*4+1]=full[i*4+2]=yuv[i];
+  }
+  static Session a,b;
+  Frame planar{yuv.data(),PlanarBytes,SourceW,SourceW,H,901,Format::I420};
+  REQUIRE(a.frame(good,planar,901).action==Outcome::Present);
+  REQUIRE(b.frame(good,view(full,901),901).action==Outcome::Present);
+  REQUIRE(!std::memcmp(a.pixels(),b.pixels(),FrameBytes));
+  for (unsigned i=0;i<4;i++) {
+    Frame bad=planar;
+    if (i==0) bad.bytes--;
+    else if (i==1) bad.bytes++;
+    else if (i==2) bad.pitch++;
+    else bad.format=static_cast<Format>(77);
+    REQUIRE(a.frame(good,bad,902+i).why==Reason::InvalidFrame);
+  }
+  std::puts("I420 software crop matched all 42,900 source pixels and the greyscale BGRA card");
+}
+
+static void adapter_tests(const struct chs_caps& caps,const struct chs_bitmap_info& bi,
+                          const Bytes& first) {
+  auto good=negotiate(caps,bi,Request::WazeNormal,true);
+  auto full=negotiate(caps,bi,Request::WazeFull,true);
+  REQUIRE(good.state==State::Ready && full.state==State::Ready);
+  REQUIRE(good.plan.phone_w==288 && full.plan.phone_w==288 && full.plan.phone_h==150);
+  REQUIRE(full.plan.output_w==286 && full.plan.output_h==150 && !full.plan.x && !full.plan.y);
+  REQUIRE(negotiate(caps,bi,Request::WazeNormal,false).state==State::Incompatible);
+  REQUIRE(negotiate(caps,bi,Request::Other,true).state==State::Incompatible);
+  auto off=negotiate(caps,bi,Request::Disabled,true);
+  REQUIRE(off.state==State::Disabled);
+  for (unsigned i=0;i<27;i++) {
+    auto cap=caps;
+    auto bmp=bi;
+    auto& hud=cap.display[CHS_DISPLAY_HUD];
+    auto& map=hud.area[CHS_AREA_MAP];
+    switch (i) {
+      case 0: cap.size--;break;
+      case 1: std::memset(cap.family,'X',sizeof cap.family);break;
+      case 2: cap.family[sizeof("bmw-f15-6wa")-1]='z';break;
+      case 3: hud.source=CHS_SRC_GUESSED;break;
+      case 4: hud.transport=CHS_TRANSPORT_SOMEIP;break;
+      case 5: hud.available=0;break;
+      case 6: hud.width=284;break;
+      case 7: hud.height--;break;
+      case 8: map.installed=0;break;
+      case 9: map.available=0;break;
+      case 10: map.allowed=0;break;
+      case 11: map.shares=0;break;
+      case 12: bmp.supported=0;break;
+      case 13: bmp.source=CHS_SRC_MEASURED;break;
+      case 14: bmp.slots=1;break;
+      case 15: bmp.native_format=CHS_PIX_ARGB1555;break;
+      case 16: bmp.replaces=0;break;
+      case 17: bmp.transparency=0;break;
+      case 18: bmp.colours=16;break;
+      case 19: bmp.most_tx=3;break;
+      case 20: bmp.max_picture_bytes--;break;
+      case 21: bmp.max_segment_bytes--;break;
+      case 22: bmp.nominal.x=1;break;
+      case 23: bmp.nominal.w--;break;
+      case 24: hud.factory=1;break;
+      case 25: map.owner_level=1;break;
+      case 26: hud.area[CHS_AREA_GUIDANCE].owner_level=0;break;
+    }
+    auto denied=negotiate(cap,bmp,Request::WazeNormal,true);
+    REQUIRE(denied.state==(i<24? State::Incompatible:State::Occupied));
+    REQUIRE(!denied.plan.phone_w);
+    static Adapter s;
+    auto f=view(first,2000+10*i);
+    auto a=s.step(good,&f,f.captured_ms);
+    REQUIRE(a.decision.action==Outcome::Present && a.bitmap.pixels);
+    REQUIRE(a.bitmap.format==CHS_PIX_ARGB8888 && a.bitmap.stride==W*4 && !a.bitmap.flags);
+    a=s.step(denied,&f,f.captured_ms+1,true);
+    REQUIRE(a.decision.action==Outcome::Yield && !a.bitmap.pixels);
+    REQUIRE(s.step(full,&f,f.captured_ms+2).decision.action==Outcome::Hold);
+  }
+  static Adapter s;
+  auto f=view(first,1000);
+  REQUIRE(s.step(good,&f,1000).decision.action==Outcome::Present);
+  REQUIRE(s.step(off,nullptr,1001).decision.action==Outcome::Clear);
+  REQUIRE(s.step(off,nullptr,1002).decision.action==Outcome::Hold);
+  f.captured_ms=1010;
+  REQUIRE(s.step(full,&f,1010).decision.action==Outcome::Present);
+  REQUIRE(s.step(full,nullptr,2210).decision.action==Outcome::Clear);
+  f.captured_ms=2300;
+  REQUIRE(s.step(full,&f,2300).decision.action==Outcome::Present);
+  REQUIRE(s.rejected().decision.action==Outcome::Clear);
+  REQUIRE(s.rejected().decision.action==Outcome::Hold);
+}
+
+int main(int argc,char** argv){
+  if(argc!=3){std::fprintf(stderr,"supply the fixture and result directories via tests/run.py\n");return 2;}
+  std::string input=argv[1],out=argv[2];
+  lab_caps cap{};
+  struct chs_caps caps{};
+  struct chs_bitmap_info bi{};
+  REQUIRE(!lab_open(&cap,&caps,&bi));
+  REQUIRE(cap.selected && !cap.cluster_bitmap && cap.slot_count==2);
+  auto config=negotiate(caps,bi,Request::WazeNormal,true);
+  REQUIRE(config.state==State::Ready && cap.transport==2);
+  Target t=config.target;
+  std::printf("%s   %u x %u   HUD only, synthetic endpoint\n",t.family,t.width,t.height);
+  auto first=read_frame(input+"/approach.bgra");
+  policy_tests(t,first);
+  secondary_tests(t,first);
+  adapter_tests(caps,bi,first);
+  encoder_tests();
+  static Adapter session;
+  const char* names[]={"approach","near","turn","next","empty"};
+  uint64_t now=5000;
+  for(unsigned i=0;i<5;i++){
+    auto b=read_frame(input+"/"+names[i]+".bgra");
+    const Bytes unchanged=b;
+    auto frame=view(b,now);
+    auto action=session.step(config,&frame,now);
+    auto d=action.decision;
+    REQUIRE(action.display==CHS_DISPLAY_HUD && action.area==CHS_AREA_MAP);
+    REQUIRE(b==unchanged);
+    if(i<4) {
+      REQUIRE(d.action==Outcome::Present);
+      observed o{};
+      REQUIRE(lab_submit(action.display,action.area,&action.bitmap,&o)==0);
+      REQUIRE(o.type==cap.transport);
+      REQUIRE(o.surface==21+(i%2));
+      unsigned n=compare(session.pixels(),&o);
+      std::printf("%-10s  %5u bytes   surface %u   round trip OK\n",names[i],n,o.surface);
+      for(unsigned j=W*66;j<Pixels;j++)if(session.pixels()[j])REQUIRE(false);
+    }else{
+      REQUIRE(d.action==Outcome::Clear && !action.bitmap.pixels);
+      REQUIRE(lab_withdraw());
+      for(unsigned j=0;j<Pixels;j++)if(session.pixels()[j])REQUIRE(false);
+      std::puts("empty       both image areas cleared");
+    }
+    save_image(out+"/"+names[i]+".bgra",session.pixels());
+    now+=450;
+  }
+  REQUIRE(lab_negative_cases()==0);
+  for(unsigned scenario=0;scenario<10;scenario++) {
+    int code=lab_ack_case(scenario);
+    if(code) std::fprintf(stderr,"reply scenario %u failed at %d\n",scenario,code);
+    REQUIRE(code==0);
+  }
+  std::puts("Ten simulated reply and cancellation checks passed");
+  lab_close();
+  std::printf("Cross-check: %u/%u images pixel-identical, %u byte-identical to reference\n",tested_images,tested_images,equal_bytes);
+  std::printf("F15 lab: %u checks, 0 failed. %u images captured at the fake link.\n",checks,verified_frames);
+  return 0;
+}

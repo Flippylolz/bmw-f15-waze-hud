@@ -1,0 +1,59 @@
+"""Check the upstream files and the host patch offline in a disposable copy."""
+from pathlib import Path
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+VENDOR = ROOT / "vendor"
+PATCH = ROOT / "patches" / "clusterhud-v0.5.17-host.patch"
+
+
+def inventory(base):
+    return {p.relative_to(base).as_posix(): p.read_bytes()
+            for p in base.rglob("*") if p.is_file() and p.name != ".DS_Store"}
+
+
+def blob(data):
+    return hashlib.sha1(("blob %d\0" % len(data)).encode("ascii") + data).hexdigest()
+
+
+def check():
+    manifest = json.loads((VENDOR / "origins.json").read_text())
+    for name in ("clusterhud", "hudplus", "carplay"):
+        root = VENDOR / name
+        before = inventory(root)
+        group = manifest[name]
+        extra = group["custom"]
+        assert set(before) == set(group["blobs"]) | set(extra), name
+        for path, spec in extra.items():
+            assert hashlib.sha256(before[path]).hexdigest() == spec["sha256"], path
+        original = {key: data for key, data in before.items() if key not in extra}
+        if name == "clusterhud":
+            with tempfile.TemporaryDirectory(prefix="f15-audit-") as tmp:
+                stage = Path(tmp) / "tree"
+                shutil.copytree(root, stage)
+                env = {"PATH": os.environ["PATH"], "TMPDIR": tmp,
+                       "GIT_CEILING_DIRECTORIES": str(Path(tmp).resolve()),
+                       "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+
+                def apply(*args):
+                    subprocess.run(["git", "apply", *args, str(PATCH)], check=True, cwd=stage, env=env)
+
+                apply("--check", "--reverse")
+                apply("--reverse")
+                original = inventory(stage)
+                apply("--check")
+                apply()
+                assert inventory(stage) == before, "Patch round trip failed"
+        actual = {key: blob(data) for key, data in original.items()}
+        assert actual == group["blobs"], (name, "Upstream file mismatch", sorted(set(actual.items()) ^ set(group["blobs"].items())))
+        print(f"{name}: {len(actual)} pinned files and {len(extra)} local additions or extracts checked")
+    print("Patch reversed and reapplied with byte-identical results.")
+
+
+if __name__ == "__main__":
+    check()

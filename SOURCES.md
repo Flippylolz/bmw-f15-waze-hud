@@ -1,0 +1,45 @@
+# Sources, attribution and scope
+
+This independent repository combines observations from several projects. It includes a small, reviewable host build so the tests can run offline. The Wraith test package, device drivers, installers, firmware and captured vehicle data are excluded.
+
+## Source revisions included
+
+| Upstream | Revision | Included material | Terms supplied upstream |
+| --- | --- | --- | --- |
+| [st1ng/clusterhud-service](https://github.com/st1ng/clusterhud-service/tree/8612291355d261c68046d39f2ff68f2c89c2790c) | `v0.5.17` | Selected profiles, backend, renderer, public structures, test harness and fake link with the [local patch](patches/clusterhud-v0.5.17-host.patch) applied | [MIT](vendor/clusterhud/LICENSE) |
+| [LeongKY/HUD-Plus](https://github.com/LeongKY/HUD-Plus/tree/cc92d8056082a1caf7ed0d6ff03faed25cff5be3) | `v1.0.8` | Three headers and [the reference encoder excerpt](vendor/hudplus/src/reference.c), used only for tests | [MIT](vendor/hudplus/LICENSE) · [Notice](vendor/hudplus/NOTICE) |
+| [st1ng/nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced/tree/be41194b9c37528fece43731f709b28ddc2d90f8) | `v2.0.0-beta.16` | Existing software colour conversion, cover mapping and Waze mask in small host wrappers | [PolyForm Noncommercial 1.0.0](vendor/carplay/LICENSE) · [Notice](vendor/carplay/NOTICE) |
+
+Required Notice: Copyright 2026 nbtevo-carplay-advanced contributors
+
+The component licenses and notices are retained in their respective directories. The CarPlay excerpts have noncommercial terms. There is no single license grant covering all original work in this repository. The upstream notices describe their larger distributions. Components mentioned there may be outside this subset.
+
+[`vendor/origins.json`](vendor/origins.json) records the source commit IDs, Git blob IDs, local additions and extract hashes. Each range gives the first and last upstream line, inclusive, and the first line in the local wrapper. `make audit` checks the pinned local files and the patch round trip without contacting GitHub. It does not retrieve the original projects or verify their signatures.
+
+### Exact extracts and additions
+
+- The [HUD Plus pixel packer and encoder](https://github.com/LeongKY/HUD-Plus/blob/cc92d8056082a1caf7ed0d6ff03faed25cff5be3/src/bitmap.c#L109-L240) are a comparison point for the [new encoder](vendor/clusterhud/src/render/f15_6wa.c). The test reconstructs the [published marker](https://github.com/LeongKY/HUD-Plus/blob/cc92d8056082a1caf7ed0d6ff03faed25cff5be3/src/hudplus.c#L3658-L3677).
+- [`secondary.hpp`](vendor/carplay/secondary.hpp) wraps the [division helper](https://github.com/st1ng/nbtevo-carplay-advanced/blob/be41194b9c37528fece43731f709b28ddc2d90f8/src/hudvideo.h#L44-L57) and [software colour and crop methods](https://github.com/st1ng/nbtevo-carplay-advanced/blob/be41194b9c37528fece43731f709b28ddc2d90f8/src/hudvideo.h#L640-L690). [`bar_crop.hpp`](vendor/carplay/bar_crop.hpp) wraps the [three Waze masking methods](https://github.com/st1ng/nbtevo-carplay-advanced/blob/be41194b9c37528fece43731f709b28ddc2d90f8/src/hudvideo.h#L706-L743). The wrapper fixes the input and output geometry. The lab tests a decoded frame after the point where a phone stream would have been received.
+- The [F15-specific selection and adapter](src/f15_adapter.hpp), [session policy and packed crop](src/f15_player.hpp), [family profile](vendor/clusterhud/src/profile/bmw_f15_6wa.c), reply checks, independent encoder, converter, fixtures, lab, preview and documentation were developed here. The service patch also registers the opt-in family and extends the profile test list. [Feature guide](docs/FEATURES.md)
+
+## Why these choices
+
+### F15 evidence
+
+[LeongKY’s wide-HUD field guide](https://github.com/LeongKY/HUD-Plus/blob/v1.0.8/docs/F15-Wide-HUD-Field-Guide.md) describes a real F15 with two 286 × 150 junction surfaces, frame 3, a separate distance bar and a 2,418-byte marker test. Its successful parked demonstration used transmission type 3. Its later live instrument display reused the same visible image slot. Those observations support the proposed geometry. They do not establish Waze operation on another F15.
+
+[LeongKY’s merged F15 change](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/pull/326) describes an independent [6WA F15 guidance layout](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/blob/d5abb7094c1b168982da9db64632d0d36b8ee5d1/milestone-7/src/cluster/hud6wa_profile.hpp#L105-L127) for Android Auto. We use its geometry as reference data. Our sample text remains in the CarPlay image, bypassing native font and text layout assumptions.
+
+The released [generic 6WA profile](https://github.com/st1ng/clusterhud-service/blob/v0.5.17/src/profile/bmw_6wa.c#L43-L74) describes different drawing buffers and lacks this HUD bitmap area. [st1ng also explains](https://github.com/st1ng/clusterhud-service/issues/6#issuecomment-7715767484) why an image-size reply alone is insufficient to identify a visible HUD. That is why the lab requires an explicit family choice.
+
+### Wraith evidence
+
+[The first Wraith build description](https://github.com/st1ng/clusterhud-service/issues/4#issuecomment-7776560406) reports a different family, `rr-nbt`, with whole images on alternating surfaces, a dimensionless format and transmission type 2. [The follow-up](https://github.com/st1ng/clusterhud-service/issues/4#issuecomment-7803169005) corrects the player geometry to a 288 × 150 source and a centred 286 × 150 output at (0, 0). Both normal and full HUD modes use the same rectangle.
+
+The second issue attachment was inspected as data. Its archive SHA-256 was `cf3ce475f4d9570ca1d654633e48431b24ed9375c6b6d40386c75885affc8bdc`. Its player sources showed the special layout in `src/cpm.cpp`, centre-cover selection in `src/pipplayer.cpp` and even-width handling in `src/hudvideo.h`. The bundled clusterhud service was compiled. No Wraith service source or executable was copied from that package. This repository implements the geometry independently on top of tagged source files.
+
+[The Wraith tester’s follow-up](https://github.com/st1ng/clusterhud-service/issues/4#issuecomment-7811260243) reports a visible CarPlay map and readable Waze banner, alongside display artefacts. A Rolls-Royce Wraith result cannot confirm BMW F15 compatibility. The local profile adopts the two-surface strategy, keeps the F15 guidance layout separate, rejects partial updates and waits for a matching simulated bitmap reply. The 24,576-byte limit and 1,200 ms deadlines are local test policies. Hardware limits and timing remain open.
+
+### Other work reviewed
+
+[Hauteknits’ F15 notes](https://github.com/Hauteknits/BMW-iDrive6-CarPlay-HUD/blob/d04aaa4d78ced944ed0b40117de3a3e63947f638/f15/NOTES.md) document a separate experiment in F-series guidance. [iDriveDeck](https://github.com/inotbarnacle/iDriveDeck) is a related head-unit project. Neither project is a runtime dependency or a source of copied code for this lab.

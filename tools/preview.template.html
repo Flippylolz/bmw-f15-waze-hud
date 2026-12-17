@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Waze turn cards · F15 6WA bench preview</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--base:#101416;--panel:#1a2023;--line:#30393e;--ink:#f2f6f7;--muted:#aebdc3;--accent:#92efd4}
+body{margin:0;background:var(--base);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{width:min(1080px,93%);margin:0 auto;padding:30px 0 38px}
+header,.brand,.status,.title,figcaption,.figlabel,footer,.metric,button{display:flex;align-items:center}
+header,figcaption,.title,footer,.metric{justify-content:space-between}
+header{padding:0 0 22px;border-bottom:1px solid var(--line);gap:10px}
+.brand{font-weight:620;letter-spacing:.03em;gap:12px}
+.brand svg{height:28px;width:42px;stroke:var(--accent)}
+.brand span{color:var(--muted);font-weight:450}
+.status{border:1px solid #33594d;background:#172b26;gap:8px;color:var(--accent);font-weight:540;border-radius:20px;padding:5px 12px;font-size:13px}
+.status:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--accent)}
+.title{padding:34px 0 25px;align-items:flex-end}
+h1{font-size:clamp(34px,4.2vw,52px);line-height:1.04;font-weight:620;letter-spacing:-.043em;margin:0 0 12px}
+p{margin:0;color:var(--muted)}
+.keyhint{white-space:nowrap;display:flex;align-items:center;gap:5px;font-size:13px;color:var(--muted)}
+kbd{font:16px/1 system-ui;padding:4px 7px;border-radius:5px;background:var(--panel);border:1px solid #3c464a}
+nav{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;margin:0 0 20px}
+button{color:#d8e2e6;background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:13px 15px;justify-content:center;gap:12px;font:inherit;font-weight:580;cursor:pointer;font-variant-numeric:tabular-nums}
+button span{font-size:12px;color:#99acb5;font-weight:470}
+button[aria-pressed=true]{color:#102f26;background:var(--accent);border-color:var(--accent)}
+button[aria-pressed=true] span{color:#246554}
+button:hover{border-color:var(--accent)}
+button:focus-visible,a:focus-visible{outline:3px solid white;outline-offset:3px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+figure{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:17px;overflow:hidden;padding:0 17px}
+figcaption{padding:17px 1px 14px;gap:10px}
+.figlabel{gap:10px;letter-spacing:-.014em;font-size:18px;font-weight:580}
+.number{color:var(--accent);font-size:13px;font-weight:600;letter-spacing:.04em}
+.size,small,footer,dt{font-weight:440;color:var(--muted);font-size:14px}
+.screen{background:black;overflow:hidden;border:1px solid #3c4448;border-radius:9px;display:grid;place-items:center;aspect-ratio:286/150}
+img{display:block;width:100%;height:auto}
+.metric{padding:13px 1px 15px;gap:8px}
+.metric strong{font-weight:560;font-size:14px}
+.metric small{font-size:13px}
+.outcome{padding:23px 1px;display:grid;grid-template-columns:minmax(0,1.5fr) 1fr;gap:38px;align-items:center}
+h2{font-size:21px;letter-spacing:-.023em;font-weight:590;line-height:1.22;margin:0 0 5px}
+.outcome p{font-size:15px;max-width:580px}
+dl{display:grid;margin:0;gap:16px;grid-template-columns:1.1fr 1fr;min-width:0}
+dl div{border-left:1px solid var(--line);padding-left:22px}
+dt{margin:0 0 4px;font-size:13px}
+dd{margin:0;font-size:22px;letter-spacing:-.02em;font-weight:570;line-height:1.2;font-variant-numeric:tabular-nums}
+#weight{color:var(--accent)}
+footer{gap:20px;border-top:1px solid var(--line);padding:17px 1px 0;font-size:13px}
+a{color:var(--accent);text-decoration:none;font-weight:500;white-space:nowrap}a:hover{text-decoration:underline}
+@media (max-width:870px){
+.keyhint{display:none}.metric{flex-wrap:wrap;gap:4px 8px}button{gap:8px;padding:11px 6px}
+.outcome{grid-template-columns:1fr 1fr;gap:16px}dl div{padding-left:14px}
+}
+@media(max-width:690px){
+main{width:min(95%,490px);padding:18px 5px 25px}header{padding-bottom:14px}.brand{gap:6px;font-size:14px}.brand svg{width:33px}.status{font-size:12px;padding:4px 9px}
+.title{padding:23px 0 18px}.title p{font-size:15px}h1{font-size:33px;margin-bottom:8px}
+nav{gap:5px;margin-bottom:14px}button{font-size:14px;line-height:1.25;padding:11px 1px;gap:4px;flex-direction:column;border-radius:9px}button span{display:none}
+.pair{grid-template-columns:1fr;gap:13px}figure{padding:0 12px;border-radius:13px}
+figcaption{padding:11px 0 9px}.figlabel{font-size:16px;gap:7px}.size{font-size:13px}.metric{padding:9px 0 11px}.metric strong,.metric small{font-size:13px}
+.outcome{grid-template-columns:1fr;gap:18px;padding:20px 2px}.outcome h2{font-size:19px}
+dl div:first-child{padding-left:0;border-left:none}dd{font-size:21px}
+footer{align-items:flex-start;flex-direction:column;gap:10px;padding-top:14px}
+}
+@media(max-width:365px){.brand span{display:none}button{font-size:12px}.status{font-size:11px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div class="brand"><svg aria-hidden="true" viewBox="0 0 48 32" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7Q24 1 45 7L40 26Q24 22 8 26Z"/><path d="M20 20v-7h10m-4-4 4 4-4 4"/></svg>F15 · 6WA <span> / HUD</span></div>
+<div class="status">Offline preview</div>
+</header>
+<div class="title">
+<div><h1>Waze turn cards</h1><p>Choose a step to compare a synthetic CarPlay frame with the simulated windshield display.</p></div>
+<div class="keyhint"><kbd>←</kbd><kbd>→</kbd> to step</div>
+</div>
+<noscript>Enable local JavaScript to step through the five embedded examples.</noscript>
+<nav aria-label="Synthetic route steps" id="steps"></nav>
+<section class="pair" aria-label="Before and after">
+<figure>
+<figcaption><div class="figlabel"><span class="number">01</span>CarPlay input</div><span class="size">288 × 150 px</span></figcaption>
+<div class="screen"><img id="input" width="288" height="150" alt=""></div>
+<div class="metric"><strong id="road"></strong><small id="conditions"></small></div>
+</figure>
+<figure>
+<figcaption><div class="figlabel"><span class="number">02</span>HUD output</div><span class="size">286 × 150 px</span></figcaption>
+<div class="screen"><img id="output" width="286" height="150" alt=""></div>
+<div class="metric"><strong id="result"></strong><small>Black pixels are unlit</small></div>
+</figure>
+</section>
+<section class="outcome" aria-live="polite" aria-atomic="true">
+<div><h2 id="maneuver"></h2><p id="detail"></p></div>
+<dl><div><dt>Compressed image</dt><dd id="weight"></dd></div><div><dt>Visible surface</dt><dd id="surface"></dd></div></dl>
+</section>
+<footer><span>These are test images. No live Waze session, vehicle connection or windshield measurement.</span>
+<a href="https://github.com/Flippylolz/bmw-f15-waze-hud" target="_blank" rel="noopener noreferrer">Source on GitHub ↗</a></footer>
+</main>
+<script>
+"use strict";
+const frames = __F15_DATA__;
+const el = id => document.getElementById(id);
+let index = 0;
+const buttons = frames.map((f,i)=>{
+  const button = document.createElement('button');
+  button.type = 'button';
+  const num = document.createElement('span');
+  num.textContent = '0'+(i+1);
+  button.append(num,f.label);
+  button.setAttribute('aria-label','Step '+(i+1)+', '+f.title);
+  button.addEventListener('click',()=>show(i,false));
+  el('steps').append(button);
+  return button;
+});
+function show(i,focus){
+  index = Math.max(0, Math.min(i,frames.length-1));
+  const f = frames[index];
+  buttons.forEach((b,j)=>b.setAttribute('aria-pressed',j===index?'true':'false'));
+  el('input').src = f.input;
+  el('input').alt = f.surface ? 'Synthetic road map and '+f.title.toLowerCase()+' on '+f.road : 'Synthetic road map with no turn banner';
+  el('output').src = f.output;
+  el('output').alt = f.surface ? f.title+' and '+f.road+' on an unlit background' : 'Blank display after the turn card cleared';
+  el('road').textContent = f.road;
+  el('conditions').textContent = f.time;
+  el('result').textContent = f.surface ? 'Turn card only' : 'Both surfaces cleared';
+  el('maneuver').textContent = f.title;
+  el('detail').textContent = f.detail;
+  el('weight').textContent = f.bytes.toLocaleString('en-US')+' B';
+  el('surface').textContent = f.surface || 'None';
+  if(focus) buttons[index].focus();
+}
+document.addEventListener('keydown',e=>{
+  if(e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  const target = {ArrowLeft:index-1, ArrowRight:index+1, Home:0, End:frames.length-1}[e.key];
+  if(typeof target==='number'){ e.preventDefault(); show(target,true); }
+});
+show(0,false);
+</script>
+</body>
+</html>

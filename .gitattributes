@@ -1,0 +1,7 @@
+* text=auto
+*.bgra -text -diff
+*.png -text -diff
+vendor/** linguist-vendored=true
+# Unified diff context lines for an empty source line have a single space.
+patches/** linguist-generated=true whitespace=-blank-at-eol
+docs/preview.html linguist-generated=true
