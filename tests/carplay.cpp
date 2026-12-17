@@ -241,6 +241,43 @@ Delivery push(CarPlay& player,const Image& img,uint64_t time) {
   return player.step(time,true,&p);
 }
 
+#ifdef F15_DECK_COMPAT
+} // namespace
+#include "deck_route.h"
+
+// Keep the existing scripted display, independent receipts and real I420
+// frame consumer on the C++14 side. Only this test owns the route.
+struct deck_route { CarPlay& player; };
+
+extern "C" deck_counts deck_step(deck_route *route,uint64_t now,deck_input input) {
+  CarPlay& player=route->player;
+  switch (input) {
+    case DECK_OBSERVE: break; // an inspection cannot start or advance a route
+    case DECK_START: EXPECT(player.step(now,true)==Delivery::Ready); break;
+    case DECK_FIRST: EXPECT(push(player,first,now)==Delivery::Sent); break;
+    case DECK_IDLE: EXPECT(player.step(now,true)==Delivery::Waiting); break;
+    case DECK_EXPIRE: EXPECT(player.step(now,true)==Delivery::Cleared); break;
+    case DECK_NEXT: EXPECT(push(player,next,now)==Delivery::Sent); break;
+    case DECK_FACTORY:
+      s.enqueue_at=Readback;
+      EXPECT(push(player,first,now)==Delivery::Yielded && !s.enqueue_at);
+      break;
+    case DECK_LATE: EXPECT(push(player,first,now)==Delivery::Ignored); break;
+  }
+  return {s.opens,s.begins,s.readbacks,s.sends,s.releases,s.ends,s.closes,s.colour};
+}
+
+int main() {
+  {
+    auto player=open(false,true,{&s,record});
+    deck_route route{*player};
+    deck_replay(&route);
+  }
+  EXPECT(s.opens==1 && s.begins==1 && s.closes==1 && s.ends==1);
+  EXPECT(s.sends==2 && s.claims==2 && s.releases==1 && !s.keys && s.log.empty());
+  std::printf("Shared clock: %u CarPlay checks passed, two cards, one expiry and one takeover.\n",checks);
+}
+#else
 void negotiation() {
   s=Script{};
   for(unsigned k=0;k<4;k++) {
@@ -976,3 +1013,4 @@ int main() {
 #endif
   std::printf("CarPlay session: %u checks, 0 failed. Secondary selection and HUD arbitration tested.\n",checks);
 }
+#endif

@@ -59,12 +59,15 @@ class BitmapStream {
       unlink(true);
       return Delivery::Ended;
     }
-    if (in && (in->session!=id || in->feed!=Feed::Secondary)) return Delivery::Ignored;
     clock=now;
-    if (io.idle) io.idle(io.context);
     // A genuinely new turn can replace an expired one on the same tick.
     // A duplicate, failed or blocked update must never extend the old turn.
     const bool expired=(visible && now-shown_at>=MaxAgeMs) || (queued && now-pending_at>=MaxAgeMs);
+    // The host clock runs independently of the picture source. An unrelated
+    // callback may retire a stale turn but can never publish or retry one.
+    if (in && (in->session!=id || in->feed!=Feed::Secondary))
+      return expired ? expire(cfg,now) : Delivery::Ignored;
+    if (io.idle) io.idle(io.context);
     if (expired && (!in || in->status!=1 || in->captured_ms<=previous))
       return expire(cfg,now);
     if (!in || in->status==0)

@@ -104,6 +104,32 @@ void stream_tests(const f15::Selection& cfg,const std::vector<uint8_t>& first,
   EXPECT(push(b,230)==Delivery::Ignored);
   Input new_a(first);
 
+  // A busy source can deliver only unrelated or superseded video for a
+  // while. Host time still advances even when no new frame can be used.
+  for (auto feed:{Feed::Centre,Feed::Secondary}) {
+    for (int accepted=0;accepted<2;accepted++) {
+      s=open();
+      sink.answer=accepted;
+      EXPECT(push(new_a,100)==(accepted ? Delivery::Sent : Delivery::Busy));
+      other=new_a.frame(1000000);
+      other.feed=feed;
+      if (feed==Feed::Secondary) other.session=123;
+      // Neither this timestamp nor this borrowed picture may be consumed.
+      other.picture=nullptr;
+      EXPECT(s->step(cfg,&other,1299)==Delivery::Ignored);
+      EXPECT(s->showing()==bool(accepted) && s->pending()!=bool(accepted));
+      EXPECT(s->step(cfg,&other,1300)==Delivery::Cleared);
+      EXPECT(!s->showing() && !s->pending() && sink.pictures==1 && sink.ends==1);
+      EXPECT(s->step(cfg,&other,1301)==Delivery::Ignored && sink.ends==1);
+      auto late=b.frame(1299);
+      EXPECT(s->step(cfg,&late,1302)==Delivery::Waiting && sink.pictures==1);
+      sink.answer=1;
+      EXPECT(push(b,1303)==Delivery::Sent && sink.last==newest);
+      EXPECT(s->step(cfg,&other,1304)==Delivery::Ignored);
+      EXPECT(s->step(cfg,nullptr,1303)==Delivery::Ended && !s->active() && sink.ends==2);
+    }
+  }
+
   // Newer unaccepted frames must never keep the old visible arrow alive.
   s=open();
   EXPECT(push(new_a,1000)==Delivery::Sent);
@@ -136,6 +162,13 @@ void stream_tests(const f15::Selection& cfg,const std::vector<uint8_t>& first,
   occupied.state=State::Occupied;
   EXPECT(s->step(occupied,nullptr,120,true)==Delivery::Yielded && !s->pending());
   EXPECT(!s->active() && !sink.ends && sink.pictures==1 && sink.idles==1);
+  // Factory takeover still wins if a foreign picture coincides with expiry.
+  s=open();
+  EXPECT(push(b,100)==Delivery::Sent);
+  other=b.frame(1300);
+  other.feed=Feed::Centre;
+  EXPECT(s->step(occupied,&other,1300)==Delivery::Yielded);
+  EXPECT(!s->active() && !s->showing() && !sink.ends && sink.pictures==1 && sink.idles==1);
   s=open();
   auto incompatible=cfg;
   incompatible.state=State::Incompatible;

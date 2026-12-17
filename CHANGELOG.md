@@ -1,5 +1,10 @@
 # Change log
 
+## Guidance while using iDrive menus · 2026-12-18
+
+- Fixed a stale turn in the [decoded player](docs/FEATURES.md#decoded-video-and-player-callbacks). Callbacks from a different session or the centre screen now retire a visible or queued turn at its deadline. Factory navigation still takes priority.
+- Tested [read-only menus and CarPlay together](docs/DECK_VIEW.md#menu-and-guidance-on-one-clock) with one clock, a simulated HUD and the pinned iDriveDeck test framework. No phone or car connection is involved.
+
 ## Private Waze sequence review · 2026-12-18
 
 - Added [Open file](docs/COCKPIT.md#review-a-clip) with a five-frame example and local I420 review. Step forward or back, compare both pictures and drop the file without a server.

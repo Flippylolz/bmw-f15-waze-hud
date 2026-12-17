@@ -1,6 +1,7 @@
-// Standalone check against the pinned public iDriveDeck fake HMI only.
+// Interleave the pinned public iDriveDeck fake HMI with one offline route.
 // Never link this file to BMW libraries. See docs/DECK_VIEW.md.
 #include "f15_deck_session.hpp"
+#include "deck_route.h"
 #include "fake_bmw.h"
 #include <cstdio>
 #include <cstdlib>
@@ -145,9 +146,9 @@ void bootmod(bmw::PluginApp& app) {
 class F15Display : public bmw::PluginApp {
  public:
   F15Display(bmw::IDispatcher& dispatcher,bmw::RHMIInterfaceVersion version,
-             const bmw::Bundle& config,const bmw::Bundle& resources,uint32_t id)
+             const bmw::Bundle& config,const bmw::Bundle& resources,uint32_t id,uint64_t& now)
     : bmw::PluginApp(dispatcher,bmw::BasicString<char>("F15 Display"),1u,0u,
-                     version,config,resources),clock(10),reads(0),menu(id),session(*this,clock) {}
+                     version,config,resources),clock(now),reads(0),menu(id),session(*this,clock) {}
   virtual bool onInit() {
     f15_config config=f15_config_init();
     config.context=&reads;
@@ -161,7 +162,7 @@ class F15Display : public bmw::PluginApp {
   bool refresh() { return session.refreshSettings(); }
   bool repaint() { return session.repaint(); }
 
-  uint64_t clock;
+  uint64_t& clock;
   unsigned reads;
  private:
   const uint32_t menu;
@@ -173,7 +174,7 @@ bool visibility(unsigned state,bool visible) {
   return fake_fire(state,11,event);
 }
 
-void engineLifecycle(F15Display& display) {
+void engineLifecycle(F15Display& display,deck_route *route) {
   fake_reset();
   bmw::PluginApp& app=display;
   bmw::Parcel empty;
@@ -184,7 +185,15 @@ void engineLifecycle(F15Display& display) {
   expect(80,"Read engine codes");
   ++display.clock;
   CHECK(fake_fire(0,23,empty) && display.reads==1);
+  // A read and all prior visibility events must leave navigation unopened.
+  deck_counts hud=deck_step(route,display.clock,DECK_OBSERVE);
+  CHECK(!hud.opens && !hud.starts && !hud.readbacks && !hud.pictures);
+  hud=deck_step(route,display.clock,DECK_START); // independent route owner
+  CHECK(hud.opens==1 && hud.starts==1 && !hud.pictures);
   fake_updates.clear();
+  ++display.clock;
+  hud=deck_step(route,display.clock,DECK_FIRST);
+  CHECK(hud.pictures==1 && hud.colour==0xffd0d0d0u && fake_updates.empty());
   CHECK(fake_fire(0,29,empty));
   expect(81,"A00500 Pending");
   fake_updates.clear();
@@ -202,11 +211,13 @@ void engineLifecycle(F15Display& display) {
   fake_updates.clear();
   CHECK(!visibility(101,true) && !fake_fire(0,23,empty) && !fake_fire(0,29,empty));
   CHECK(!app.onInit() && !app.onFinalize() && display.reads==1);
+  const deck_counts after=deck_step(route,display.clock,DECK_OBSERVE);
+  CHECK(after.readbacks==hud.readbacks && after.pictures==1 && !after.releases && !after.ends);
   CHECK(fake_updates.empty() && fake_posts.empty());
   fake_reset();
 }
 
-void settingsLifecycle(F15Display& display) {
+void settingsLifecycle(F15Display& display,deck_route *route) {
   fake_reset();
   bmw::PluginApp& app=display;
   bmw::Parcel empty;
@@ -221,19 +232,45 @@ void settingsLifecycle(F15Display& display) {
   expect(52,"Off");
   expect(53,"8");
   fake_updates.clear();
-  display.clock+=2000;
+  // The settings snapshot and first card share a capture time. Hiding
+  // the app must leave the shorter HUD expiry timer running independently.
+  CHECK(visibility(104,false) && !display.refresh());
+  const uint64_t captured=display.clock;
+  display.clock=captured+1199;
+  deck_counts hud=deck_step(route,display.clock,DECK_IDLE);
+  CHECK(hud.pictures==1 && !hud.releases && !hud.ends);
+  ++display.clock;
+  hud=deck_step(route,display.clock,DECK_EXPIRE);
+  CHECK(hud.releases==1 && !hud.ends && fake_updates.empty());
+  ++display.clock;
+  hud=deck_step(route,display.clock,DECK_NEXT);
+  CHECK(hud.pictures==2 && hud.colour==0xfff4f4f4u && fake_updates.empty());
+  display.clock=captured+1999;
+  CHECK(visibility(104,true) && display.reads==1);
+  expect(50,"Map 3"); // 1,999 ms, still current
+  fake_updates.clear();
+  ++display.clock;
   CHECK(display.repaint());
   for (unsigned model=50;model<=53;++model) expect(model,"Unknown");
+  fake_updates.clear();
+  ++display.clock;
+  hud=deck_step(route,display.clock,DECK_FACTORY);
+  CHECK(hud.pictures==2 && hud.releases==1 && hud.ends==1 && hud.closes==1);
+  CHECK(fake_updates.empty() && display.repaint() && display.reads==1);
+  expect(50,"Unknown");
   CHECK(visibility(104,false) && !display.refresh());
   CHECK(visibility(100,true) && app.onFinalize());
   fake_updates.clear();
   CHECK(!visibility(100,true) && !display.refresh() && !display.repaint());
+  ++display.clock;
+  const deck_counts after=deck_step(route,display.clock,DECK_LATE);
+  CHECK(after.readbacks==hud.readbacks && after.pictures==2 && after.releases==1);
   CHECK(display.reads==1 && fake_updates.empty() && fake_posts.empty());
   fake_reset();
 }
 } // namespace
 
-int main() {
+extern "C" void deck_replay(deck_route *route) {
   bmw::IDispatcher dispatcher;
   bmw::Bundle configuration,resources;
   bmw::RHMIInterfaceVersion version={1u};
@@ -243,9 +280,12 @@ int main() {
                            1u,0u,version,configuration,resources);
   engine(engineApp);
   bootmod(tuningApp);
-  F15Display diagnostics(dispatcher,version,configuration,resources,F15_ENGINE_CODES);
-  F15Display preferences(dispatcher,version,configuration,resources,F15_BOOTMOD3);
-  engineLifecycle(diagnostics);
-  settingsLifecycle(preferences);
+  uint64_t now=10;
+  F15Display diagnostics(dispatcher,version,configuration,resources,F15_ENGINE_CODES,now);
+  F15Display preferences(dispatcher,version,configuration,resources,F15_BOOTMOD3,now);
+  engineLifecycle(diagnostics,route);
+  // The fake dispatcher uses a global handler table. Retire the first
+  // app's delegates before binding a second app to the same clock.
+  settingsLifecycle(preferences,route);
   std::printf("Pinned iDriveDeck fake HMI: %u checks passed.\n",checks);
 }
