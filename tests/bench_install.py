@@ -1,0 +1,360 @@
+"""Private disposable fixtures for the bench installer. No payload execution."""
+from contextlib import redirect_stderr, redirect_stdout
+import fcntl
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import runpy
+import stat
+import sys
+import tempfile
+from unittest.mock import patch
+
+TOOL = Path(__file__).resolve().parents[1] / "tools" / "bench_install.py"
+CODE = runpy.run_path(str(TOOL))
+SCOPE = CODE["main"].__globals__
+REFUSED = "REFUSED check the command, reviewed digest and private local folders"
+UNKNOWN = "0" * 64
+
+
+def check(*args, expect=REFUSED, cli=False):
+    stdout, stderr = io.StringIO(), io.StringIO()
+    args = list(map(str, args))
+    with redirect_stdout(stdout), redirect_stderr(stderr):
+        if cli:
+            with patch.object(sys, "argv", [str(TOOL), *args]):
+                try:
+                    runpy.run_path(str(TOOL), run_name="__main__")
+                except SystemExit as error:
+                    result = error.code
+        else:
+            result = CODE["main"](args)
+    assert result == (2 if expect == REFUSED else 0)
+    assert stdout.getvalue() == expect + "\n" and not stderr.getvalue()
+
+
+def sha(body):
+    return hashlib.sha256(body).hexdigest()
+
+
+def package(folder, rev, version=2):
+    source = folder / rev
+    source.mkdir(mode=0o700)
+    inventory = CODE["FILES"] if version == 2 else CODE["LEGACY_FILES"]
+    data = {name: (rev + "\0" + name).encode("ascii") for name in inventory}
+    files = {k: {"bytes": len(v), "sha256": sha(v)} for k, v in data.items()}
+    manifest = json.dumps({"format": version, "files": files}, sort_keys=True, separators=(",", ":"))
+    record = (manifest + "\n").encode("ascii")
+    assert CODE["manifest"](data) == record
+    for name, body in {**data, "manifest.json": record}.items():
+        (source / name).write_bytes(body)
+    return source, sha(record)
+
+
+def snapshot(folder):
+    return {p.relative_to(folder): (p.read_bytes() if p.is_file() else None,
+                                   stat.S_IMODE(p.stat().st_mode))
+            for p in folder.rglob("*")}
+
+
+def cycle(parent, app, first, second, third):
+    one, a = first
+    two, b = second
+    _, c = third
+    untouched = snapshot(one)
+    check("verify", parent, a)
+    check("remove", parent, a, expect="ABSENT")
+    check("rollback", parent, a)
+    check("install", parent, one, a, expect="ACTIVE", cli=True)
+    assert {p.name for p in app.iterdir()} == {a, "current"}
+    assert (app / "current").read_bytes() == (a + "\n").encode("ascii")
+    for folder in (app, app / a):
+        assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+    for path in one.iterdir():
+        installed = app / a / path.name
+        assert path.read_bytes() == installed.read_bytes() and not path.samefile(installed)
+        mode = 0o700 if path.name == "f15-receiver" else 0o600
+        assert stat.S_IMODE(installed.stat().st_mode) == mode
+    initial = snapshot(parent)
+    stamps = [CODE["stamp"](p.stat()) for p in (app, app / "current", app / a)]
+    check("verify", parent, a, expect="VERIFIED")
+    check("install", parent, *first, expect="ACTIVE")
+    check("rollback", parent, a, expect="ACTIVE")
+    check("rollback", parent, b)
+    check("verify", parent, b)
+    check("remove", parent, b, expect="ABSENT")
+    assert snapshot(parent) == initial and snapshot(one) == untouched
+    assert stamps == [CODE["stamp"](p.stat()) for p in (app, app / "current", app / a)]
+    with patch.dict(SCOPE, MAX_BUILDS=1):
+        check("install", parent, two, b)
+    check("install", parent, *second, expect="ACTIVE")
+    check("install", parent, *third, expect="ACTIVE")
+    check("remove", parent, c)
+    check("verify", parent, c, expect="VERIFIED")
+    check("rollback", parent, a, expect="ACTIVE")
+    check("verify", parent, a, expect="VERIFIED")
+    check("verify", parent, b)
+    check("install", parent, *second, expect="ACTIVE")
+    check("rollback", parent, a, expect="ACTIVE")
+    check("remove", parent, c, expect="REMOVED")
+    check("remove", parent, c, expect="ABSENT")
+    check("remove", parent, b, expect="REMOVED")
+    assert snapshot(parent) == initial
+    check("remove", parent, a, expect="REMOVED", cli=True)
+    check("remove", parent, a, expect="ABSENT")
+    assert not app.exists()
+
+
+class Shim:
+    def __init__(self, **ops):
+        vars(self).update(ops)
+
+    def __getattr__(self, name):
+        return getattr(os, name)
+
+
+def unsafe(base, parent, app, source, digest):
+    check(cli=True)
+    check("install", parent, digest)
+    check("execute", parent, digest)
+    check("update", parent, source, digest)
+    for wrong in ("", "x", "A" * 64, digest + "\n", UNKNOWN, "../" + digest):
+        check("install", parent, source, wrong)
+    alias = base / "linked"
+    alias.symlink_to(base)
+    for wrong in ("/", "", "remote://x", "x" * 4097, "//remote/tree", parent / "..",
+                  alias / parent.name, base / "missing", parent / "personal.txt"):
+        check("install", wrong, source, digest)
+    for wrong in (parent, base, alias / source.name):
+        check("install", parent, wrong, digest)
+    parent.chmod(0o755)
+    check("install", parent, source, digest)
+    parent.chmod(0o700)
+    with CODE["root"](str(parent)) as (other, _):
+        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        check("install", parent, source, digest)
+    for shim in (Shim(geteuid=lambda: 0), Shim(getuid=lambda: os.getuid() + 1)):
+        with patch.dict(SCOPE, os=shim):
+            check("install", parent, source, digest)
+
+    assert not app.exists()
+    app.symlink_to(source)
+    check("install", parent, source, digest)
+    app.unlink()
+    app.mkdir(mode=0o700)
+    (app / "personal.txt").write_bytes(b"untouched")
+    check("install", parent, source, digest)
+    check("remove", parent, digest)
+    assert (app / "personal.txt").read_bytes() == b"untouched"
+    (app / "personal.txt").unlink()
+    app.rmdir()
+
+
+def bad_source(parent, app, source, digest):
+    manifest = source / "manifest.json"
+    original = manifest.read_bytes()
+    for bad in (b"", b"x" * 4097, original + b"\n", original.replace(b'"bytes":', b'"bytes":0,"bytes":'),
+                original.replace(b'"format":2', b'"format":1'), original.replace(b"LICENSE", b"../name")):
+        assert bad != original
+        manifest.write_bytes(bad)
+        check("install", parent, source, sha(bad))
+    manifest.write_bytes(original)
+    target = source / "f15-receiver"
+    backup = target.read_bytes()
+    target.write_bytes(b"x" * len(backup))
+    check("install", parent, source, digest)
+    target.unlink()
+    check("install", parent, source, digest)
+    target.mkdir()
+    check("install", parent, source, digest)
+    target.rmdir()
+    outside = parent / "personal.txt"
+    target.symlink_to(outside)
+    check("install", parent, source, digest)
+    target.unlink()
+    os.link(outside, target)
+    check("install", parent, source, digest)
+    target.unlink()
+    os.mkfifo(target)
+    check("install", parent, source, digest)
+    target.unlink()
+    target.write_bytes(backup)
+    extra = source / ".unexpected"
+    extra.touch()
+    check("install", parent, source, digest)
+    extra.unlink()
+    with patch.dict(SCOPE, MAX_BUNDLE=len(backup)):
+        check("install", parent, source, digest)
+    assert not app.exists()
+
+
+def altered(parent, app, first, second, third):
+    one, a = first
+    _, b = second
+    check("install", parent, *first, expect="ACTIVE")
+    check("install", parent, *second, expect="ACTIVE")
+    baseline = snapshot(app)
+    marker = app / "current"
+    for bad in (b"", b"bad", b"x" * 65, b"\xff" * 64 + b"\n", (UNKNOWN + "\n").encode()):
+        marker.write_bytes(bad)
+        check("verify", parent, b)
+        check("remove", parent, a)
+        assert marker.read_bytes() == bad
+    marker.write_bytes((b + "\n").encode())
+    marker.chmod(0o640)
+    check("verify", parent, b)
+    marker.chmod(0o600)
+    saved = parent / "stored"
+    (app / a).rename(saved)
+    (app / a).symlink_to(saved)
+    check("remove", parent, a)
+    (app / a).unlink()
+    saved.rename(app / a)
+    for path in (app / "personal.txt", app / b / ".hidden", app / ".next"):
+        path.write_bytes(b"unchanged")
+        check("install", parent, *third)
+        check("remove", parent, a)
+        assert path.read_bytes() == b"unchanged"
+        path.unlink()
+    old = app / a / "f15-receiver"
+    old.chmod(0o600)
+    check("verify", parent, b)
+    old.chmod(0o700)
+    os.link(old, saved)
+    check("rollback", parent, a)
+    saved.unlink()
+    old.write_bytes(b"modified")
+    modified = snapshot(app)
+    check("remove", parent, a)
+    check("install", parent, *first)
+    check("install", parent, *third)
+    check("rollback", parent, a)
+    check("verify", parent, b)
+    assert snapshot(app) == modified
+    old.write_bytes((one / old.name).read_bytes())
+    assert snapshot(app) == baseline
+    check("remove", parent, a, expect="REMOVED")
+    check("remove", parent, b, expect="REMOVED")
+
+
+def failures(parent, app, first, second):
+    def fail(*args, **kwargs):
+        raise OSError("private test detail")
+
+    def denied(name, **kwargs):
+        if name == "CARPLAY-LICENSE":
+            fail()
+        return os.unlink(name, **kwargs)
+
+    def swapped(name, flags, *args, **kwargs):
+        return os.open("build.json" if name == "cockpit.html" else name, flags, *args, **kwargs)
+
+    def interrupt(fd):
+        raise KeyboardInterrupt
+
+    def interrupt_after_commit(*args, **kwargs):
+        os.replace(*args, **kwargs)
+        raise KeyboardInterrupt
+
+    def denied_last(name, **kwargs):
+        if name == app.name:
+            fail()
+        return os.rmdir(name, **kwargs)
+
+    for shim in (Shim(fsync=fail), Shim(fsync=interrupt), Shim(replace=fail), Shim(open=swapped)):
+        with patch.dict(SCOPE, os=shim):
+            check("install", parent, *first)
+        assert not app.exists()
+
+    _, a = first
+    _, b = second
+    check("install", parent, *first, expect="ACTIVE")
+    before = snapshot(app)
+    with patch.dict(SCOPE, os=Shim(rmdir=denied_last)):
+        check("remove", parent, a)
+    assert app.is_dir() and not list(app.iterdir())
+    check("verify", parent, a)
+    check("remove", parent, a, expect="ABSENT")
+    check("rollback", parent, a)
+    check("install", parent, *first, expect="ACTIVE")
+    assert snapshot(app) == before
+    with patch.dict(SCOPE, os=Shim(replace=fail)):
+        check("install", parent, *second)
+    assert snapshot(app) == before
+    for shim in (Shim(unlink=denied), Shim(rmdir=fail)):
+        with patch.dict(SCOPE, os=shim):
+            check("remove", parent, a)
+        assert snapshot(app) == before
+        check("verify", parent, a, expect="VERIFIED")
+
+    with patch.dict(SCOPE, os=Shim(replace=interrupt_after_commit)):
+        check("install", parent, *second)
+    check("verify", parent, b, expect="VERIFIED")
+    check("rollback", parent, a, expect="ACTIVE")
+    check("remove", parent, b, expect="REMOVED")
+
+    # An unexpected replacement in staging must survive cleanup and never be selected.
+    def tamper(fd, name, body, cleanup):
+        CODE["write"](fd, name, body, cleanup)
+        if name == ".next":
+            (app / b / "cockpit.html").write_bytes(b"new local data")
+
+    with patch.dict(SCOPE, write=tamper):
+        check("install", parent, *second)
+    assert (app / b / "cockpit.html").read_bytes() == b"new local data"
+    assert (app / "current").read_text() == a + "\n"
+    check("verify", parent, a)
+
+
+def previous_build(base, parent, app, newer):
+    # A v1 target can be switched, restored and removed using the current tool.
+    legacy = package(base, "old", version=1)
+    one, a = legacy
+    two, b = newer
+    check("install", parent, *legacy, expect="ACTIVE")
+    check("install", parent, *newer, expect="ACTIVE")
+    check("rollback", parent, a, expect="ACTIVE")
+    check("verify", parent, a, expect="VERIFIED")
+    check("rollback", parent, b, expect="ACTIVE")
+    # Incomplete updates cannot masquerade as an older build or pass validation.
+    old_member = one / "f15_receiver_writer.h"
+    old_member.write_bytes(b"unexpected")
+    check("install", parent, *legacy)
+    old_member.unlink()
+    extra = {name: (two / name).read_bytes() for name in set(CODE["FILES"]) - set(CODE["LEGACY_FILES"])}
+    for name in sorted(extra):
+        (two / name).unlink()
+        check("install", parent, *newer)
+    for name, body in extra.items():
+        (two / name).write_bytes(body)
+    record = (one / "manifest.json").read_bytes()
+    changed = record.replace(b'"format":1', b'"format":2')
+    (one / "manifest.json").write_bytes(changed)
+    check("install", parent, one, sha(changed))
+    (one / "manifest.json").write_bytes(record)
+    check("remove", parent, a, expect="REMOVED")
+    check("verify", parent, b, expect="VERIFIED")
+    check("remove", parent, b, expect="REMOVED")
+    assert not app.exists()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp).resolve()
+        parent = base / "private"
+        parent.mkdir(mode=0o700)
+        (parent / "personal.txt").write_bytes(b"synthetic")
+        app = parent / "f15-carplay-bench"
+        first, second, third = (package(base, name) for name in ("alpha", "beta", "gamma"))
+        originals = [snapshot(root) for root, _ in (first, second, third)]
+        previous_build(base, parent, app, first)
+        unsafe(base, parent, app, *first)
+        bad_source(parent, app, *first)
+        cycle(parent, app, first, second, third)
+        altered(parent, app, first, second, third)
+        failures(parent, app, first, second)
+        assert (parent / "personal.txt").read_bytes() == b"synthetic"
+        assert [snapshot(root) for root, _ in (first, second, third)] == originals
+    print("Private bench install, upgrade, rollback, removal and refusal checks passed.")

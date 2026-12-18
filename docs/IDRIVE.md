@@ -1,5 +1,7 @@
 # iDrive menu adapter
 
+For the [six independent My Vehicle entries](MY_VEHICLE.md), use the [dedicated read-only pages](NATIVE_HOST.md#direct-read-only-pages). The grouped model below is still used for the existing compatibility tests. A direct page renders only its own labels, and Back exits the page without going through the map selector.
+
 [Feature status](../README.md) · [Read-only display bridge](DECK_VIEW.md) · [Adapter](../src/f15_idrive.hpp) · [Tests](../tests/idrive.cpp) · [Backup checklist](BACKUPS.md)
 
 **Beta, host only.** The adapter accepts menu events and fills the text labels of the regular ID6 **Bootmod3 Suite** and **Engine Fault Codes** screens. It uses the layout in [iDriveDeck v0.7.20](https://github.com/inotbarnacle/iDriveDeck/releases/tag/installer-v0.7.20), a prerelease. It registers no app, provides no vehicle connection and sends no diagnostic traffic. A compatible host must supply the actual menu events, text updates and authorised providers.

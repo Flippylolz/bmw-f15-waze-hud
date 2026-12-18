@@ -1,0 +1,55 @@
+# From the Mac receiver to an F15
+
+**The Mac bench works without a car. Vehicle installation remains blocked.** [The desktop build](BENCH_INSTALL.md) cannot be run on an NBT Evo. Nothing here changes the BMW main menu, factory navigation, DME calibration or fault memory.
+
+## What the tests can establish
+
+| Boundary | Evidence on a Mac | Still needed for a real car |
+| --- | --- | --- |
+| Navigation source | [The receiver](RECEIVER.md) accepts fragmented input, demands a separate active Waze observation and rejects stale or inconsistent reports. | A supported session owner that can supply this evidence and the secondary stream together. |
+| Decoder | [VideoToolbox](MAC_DECODER.md) decodes generated H.264. The C interface can also consume full-range I420 with independent plane sizes. | Actual provider dimensions, layout, timing, codec profile, range and color matrix. A target decoder built for a supported runtime. |
+| Display | The [host](CARPLAY_HOST.md) sends a 286 × 150 turn to a simulated F15 surface. The actual upstream [ownership policy](RECEIVER.md#who-owns-the-display) selects the winner from synthetic claims. A timer withdraws expired images. | Verified cluster family and display generation, physical arbitration with atomic priority and evidence of legible output without flicker or warning interference. |
+| BMW controls | The [cockpit](COCKPIT.md#main-menu) simulates all six tiles and the proposed My Vehicle entries. Browsing status and maps keeps Waze active. Starting BMW guidance ends the demo route. | A supported entry point on the host. Verify the six existing tiles, Vehicle status, BMW maps, MENU, Back, warning priority and unmodified behavior after a restart. |
+| Deployment | A versioned Mac package can be installed, checked, switched and removed locally. C99, C++98 and ownership tests also [run on 32-bit ARM Linux](VERIFICATION.md#arm-compatibility). | Supported vehicle runtime, matching binary and loader, exact component inventory, recovery method and a successful matching hardware bench test. |
+
+The [My Vehicle study](MY_VEHICLE.md) covers the N18032I reference, menu evidence, read-only host and remaining checks. A working menu entry establishes neither the presence of a live Waze feed nor the ability to send to a physical display.
+
+## Check the source before touching the car
+
+The [C pipe interfaces](PIPE_SDK.md) handle incoming evidence and outgoing pixels separately. A provider with an independent route observation, screen readback and authorized frame callback can use these interfaces to connect to the Mac process. A display can withdraw a picture on its own timer, including when a new frame stalls. The installed self-test uses artificial inputs. Seeing its success message establishes no phone or vehicle support.
+
+### Does guidance last through the turn?
+
+An [F15 6WA report](https://github.com/st1ng/nbtevo-carplay-advanced/issues/92) describes intermittent arrows and guidance disappearing near 0.2 miles (about 320 metres). It does not identify a confirmed Waze bitmap feed. A [separate F32 report](https://github.com/st1ng/nbtevo-carplay-advanced/issues/93) describes Apple Maps on the windshield only. Neither establishes that the same symptoms or capabilities apply to this project.
+
+The [live pipe test](../tests/receiver_checks.py) keeps one synthetic route active for more than two expiration windows. It checks every returned image at 450, 250 and 50 metres, then at 180 metres for the next turn. Repeated content needs genuinely new captures. Fresh screen observations without fresh images must still clear stale guidance.
+
+On a supported bench, log the center display, instrument cluster and windshield separately. Compare the first visible arrow, visibility near 320 metres, the last cue before the turn, the next turn and cancellation. Record only distances, timing and outcomes. If a cue disappears, distinguish a missing source observation, a missing frame, a blank crop and an authorized display takeover before changing anything.
+
+[Waze](https://support.google.com/waze/answer/9123774?hl=en) supports instrument cluster navigation on compatible vehicles. [Apple distinguishes additional video from guidance metadata](https://developer.apple.com/videos/play/wwdc2023/10150/?time=979). A center-screen map, a cluster map and a windshield guidance cue are separate results.
+
+Apple’s [navigation metadata API](https://developer.apple.com/videos/play/wwdc2025/216/?time=988) and [route sharing](https://developer.apple.com/videos/play/wwdc2026/212/?time=822) let a navigation app supply its own information to supported vehicles. Neither documents a subscription to Waze from a different iPhone app. [Google Navigation Connect](https://developers.google.com/maps/documentation/navigation/connect/overview) excludes CarPlay. Vehicle-side CarPlay integration is part of [Apple’s MFi program](https://mfi.apple.com/en/how-it-works.html).
+
+The [reference reader](https://github.com/st1ng/nbtevo-carplay-advanced/blob/be41194b9c37528fece43731f709b28ddc2d90f8/src/pipplayer.h#L4-L10) frames compressed pictures with a length. It supplies no trusted app identity, original capture time or independent screen receipt in those bytes. The SDK needs that evidence from the owner. Stop if the available integration can only repeat the requested settings. A raw camera image, a center-screen recording or a firmware dump cannot fill in the missing state.
+
+### Optional phone check without ENET
+
+A developer with a compatible Mac and an iPhone can use [Apple’s CarPlay Simulator](https://developer.apple.com/documentation/carplay/testing-your-app-in-carplay-simulator) where available. Apple also describes the [Device Hub simulator and navigation diagnostics](https://developer.apple.com/videos/play/wwdc2026/212/?time=919). This optional observation is separate from the receiver. It does not expose a documented feed to this project.
+
+1. With the phone connected to the Mac and away from the car, select a supported configuration with an instrument cluster display. Record the displayed dimensions. Use Apple Maps first to establish whether that simulated display works.
+2. If Waze is available, repeat with Waze. Separately observe the center map, cluster map, turn banner, changing distance and cancellation. Check for [maneuver metadata](https://developer.apple.com/download/files/CarPlay-Developer-Guide.pdf#page=64) if the tools expose it for this session. Treat an unavailable view as unknown.
+3. Keep only the versions, dimensions and yes/no/unknown outcomes privately. Leave destinations, maps, identifiers, connection details and captures out of public issues. Simulator support would still leave the F15’s actual display and stream unverified.
+
+## When ENET would help
+
+**Leave the cable disconnected for builds, package tests and backup-copy comparisons.** Use [the backup guide](BACKUPS.md) and [copy checker](BACKUP_CHECK.md) before considering any modification. [BimmerCode](https://bimmercode.app/manual/) saves control-unit coding. A coding export cannot establish recovery of a previously modified head unit. Verify the scope of any installer backup, the original components and a recovery path if the unit will not start.
+
+Review existing records first. If important facts are missing, the next useful vehicle session is a separately agreed, parked, **read-only inventory** using a supported method. The objective is to confirm the installed head unit and integration level, actual cluster family (6WA, 6WB or other), HUD configuration and current CarPlay provider or previous modifications. A navigation version screen identifies a software label. It cannot establish all of these facts.
+
+A working cable proves neither display ownership nor live Waze availability. Even [opening a clusterhud client](https://github.com/st1ng/clusterhud-service/blob/8612291355d261c68046d39f2ff68f2c89c2790c/docs/INTEGRATION.md#L295-L303) can launch its service. Keep it out of read-only checks. Do not start a component, change coding or stage a package to determine what is installed.
+
+## What blocks a vehicle installer
+
+The [reviewed iDriveDeck build](https://github.com/inotbarnacle/iDriveDeck/blob/ce31e123ec4a20b44a8579f2da3d5a0af8463de1/source/docs/BUILD.md#L15-L40) uses a QNX development environment and an older target compiler. A C++98 client can call our C interface on a Mac. That does not establish a matching C++ runtime, loader or display provider on BMW hardware. The [reviewed iDriveDeck installer](https://github.com/inotbarnacle/iDriveDeck/blob/ce31e123ec4a20b44a8579f2da3d5a0af8463de1/source/tools/desktop-installer/carplay.go#L16) also pins a different CarPlay release from [this project’s beta](../SOURCES.md). Determine which component already owns CarPlay before considering a change.
+
+On matching bench hardware, independently validate cold startup, normal BMW menu access, a real Waze route, warning priority, cancelled guidance, factory takeover, loss of feed, reconnection, power cycling and full rollback. The [F15 criteria](VEHICLE_FEATURES.md) require evidence on the actual target before declaring support. No vehicle flash time is available. The final supported method may not require a firmware flash.

@@ -2,7 +2,7 @@
 
 [Status in the README](../README.md) · [Backup checklist](BACKUPS.md) · [Rendering features](FEATURES.md) · [Lab results](VERIFICATION.md)
 
-**Scope.** The [offline cockpit](COCKPIT.md) and [host adapters](IDRIVE.md) implement the menu workflows on a computer. Waze targets the windshield. Engine and audio tools target the centre display under **My Vehicle**. The project includes no iDriveDeck plugin binary, phone receiver, DME transport or installer. All bundled changes go to a simulated provider.
+**Scope.** The [offline cockpit](COCKPIT.md) and [host adapters](IDRIVE.md) implement the menu workflows on a computer. Waze targets the windshield. Engine and audio tools target the centre display under **My Vehicle**. The [installer](BENCH_INSTALL.md) is for a Mac bench only. The project includes no iDriveDeck plugin binary, phone receiver, DME transport or vehicle installer. All bundled changes go to a simulated provider. See [the remaining integration work](INTEGRATION.md).
 
 ## What counts as working
 

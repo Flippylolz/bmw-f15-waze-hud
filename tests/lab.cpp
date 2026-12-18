@@ -211,11 +211,113 @@ static void policy_tests(const Target& good, const Bytes& first) {
   REQUIRE(s.frame(good,view(fake,2501),2501).why==Reason::Missing);
   std::memset(&fake[Row*19+4],0,4);
   std::memset(&fake[Row*19+4*(SourceW-2)],0,4);
+  // Add valid centre content before checking the two colour sentinels.
+  for (unsigned y=5;y<17;y++) {
+    std::memset(&fake[Row*y+4*28],255,8*4);
+    std::memset(&fake[Row*y+4*101],255,8*4);
+  }
   REQUIRE(s.frame(good,view(fake,2502),2502).action==Outcome::Present);
   REQUIRE(s.pixels()[19*W]==0 && s.pixels()[20*W-1]==0);
   REQUIRE(s.pixels()[19*W+1]==0xfff07002u);
   REQUIRE(s.pixels()[20*W-2]==(0xfff07000u|(285u&255)));
 }
+// An accepted card must have coherent strokes, even when the candidate
+// band has the right height. Check both direct pixels and decoded planes.
+static void banner_tests(const Target& target,const Bytes& first) {
+  static Session session;
+  uint64_t now=0;
+  auto fill=[](Bytes& b,unsigned left,unsigned top,unsigned w,unsigned h,uint8_t grey) {
+    for (unsigned y=top;y<top+h;y++) for (unsigned x=left;x<left+w;x++) {
+      auto* p=b.data()+Row*y+x*4;
+      p[0]=p[1]=p[2]=grey;
+      p[3]=255;
+    }
+  };
+  auto check=[&](const Bytes& b,Reason why) {
+    Bytes yuv(PlanarBytes,128);
+    for (unsigned i=0;i<SourceW*H;i++) yuv[i]=b[4*i+1];
+    for (bool planar:{false,true}) {
+      ++now;
+      REQUIRE(session.frame(target,view(first,now),now).action==Outcome::Present);
+      ++now;
+      auto frame=planar ? Frame{yuv.data(),yuv.size(),SourceW,SourceW,H,now,Format::I420}
+                        : view(b,now);
+      auto d=session.frame(target,frame,now);
+      REQUIRE(d.why==why && d.action==Outcome::Clear && !session.showing());
+      REQUIRE(std::all_of(session.pixels(),session.pixels()+Pixels,[](uint32_t pixel){return pixel==0;}));
+      frame.captured_ms=++now;
+      REQUIRE(session.frame(target,frame,now).action==Outcome::Hold);
+    }
+  };
+
+  // A single bright scanline used to pass the top fragment as a complete
+  // instruction. A wider tear or a clean cut through the icon is also unsafe.
+  for (auto y:{33u,45u}) {
+    auto b=first;
+    fill(b,0,y,SourceW,1,146);
+    check(b,Reason::Ambiguous);
+    fill(b,0,y,SourceW,8,146);
+    check(b,Reason::Ambiguous);
+    fill(b,0,y,SourceW,H-y,146);
+    check(b,Reason::Missing);
+  }
+  auto text=first;
+  fill(text,10,9,56,49,11);   // distance and street, no symbol
+  check(text,Reason::Missing);
+  fill(text,70,8,198,28,11);  // street alone
+  check(text,Reason::Missing);
+  auto symbol=first;
+  fill(symbol,68,8,199,50,11);
+  check(symbol,Reason::Missing);
+  auto no_distance=first;
+  fill(no_distance,68,8,199,28,11);
+  check(no_distance,Reason::Missing);
+
+  Bytes plain(SourceBytes,0);
+  fill(plain,0,40,SourceW,H-40,160);
+  auto dot=plain;
+  fill(dot,250,10,4,4,230);
+  check(dot,Reason::Missing);
+  dot=plain;
+  fill(dot,68,9,8,8,230);    // a lone mark straddling a quarter-width boundary
+  check(dot,Reason::Missing);
+  auto strokes=plain;
+  for (auto x:{30u,114u}) {
+    fill(strokes,x,6,4,7,255);
+    fill(strokes,x,15,4,7,255);
+  }
+  check(strokes,Reason::Missing); // neither fragment reaches eight rows
+  // Extend only the first fragment to exactly eight. Row 14 stays blank.
+  for (auto x:{30u,114u}) fill(strokes,x,13,4,1,64);
+  ++now;
+  REQUIRE(session.frame(target,view(strokes,now),now).action==Outcome::Present);
+
+  // The evidence threshold never recolours the rest of a valid banner.
+  fill(strokes,143,18,1,1,38);
+  ++now;
+  REQUIRE(session.frame(target,view(strokes,now),now).action==Outcome::Present);
+  REQUIRE(session.pixels()[18*W+142]==0xff262626u);
+  auto faint=strokes;
+  for (unsigned y=0;y<40;y++) for (unsigned x=0;x<SourceW;x++) {
+    auto p=faint.data()+Row*y+4*x;
+    if (p[0]) p[0]=p[1]=p[2]=63;
+  }
+  check(faint,Reason::Missing);
+  // A red-only stroke can supply contrast. Alpha below 128 cannot.
+  for (unsigned y=6;y<22;y++) for (unsigned x=30;x<34;x++) {
+    auto* p=strokes.data()+Row*y+4*x;
+    p[0]=p[1]=0;
+    p[2]=64;
+  }
+  ++now;
+  REQUIRE(session.frame(target,view(strokes,now),now).action==Outcome::Present);
+  for (unsigned y=6;y<22;y++) for (unsigned x=30;x<34;x++)
+    strokes[Row*y+4*x+3]=127;
+  ++now;
+  REQUIRE(session.frame(target,view(strokes,now),now).action==Outcome::Clear);
+  std::puts("Rejected damaged bars, isolated marks and incomplete guidance in BGRA and I420.");
+}
+
 // Compare the software player's I420 cover geometry against an independent
 // padded BGRA copy. Chroma varies in both directions, including at the edges.
 static void secondary_tests(const Target& good, const Bytes& first) {
@@ -354,6 +456,7 @@ int main(int argc,char** argv){
   std::printf("%s   %u x %u   HUD only, synthetic endpoint\n",t.family,t.width,t.height);
   auto first=read_frame(input+"/approach.bgra");
   policy_tests(t,first);
+  banner_tests(t,first);
   secondary_tests(t,first);
   adapter_tests(caps,bi,first);
   encoder_tests();

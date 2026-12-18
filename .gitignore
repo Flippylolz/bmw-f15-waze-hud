@@ -19,6 +19,12 @@ __pycache__/
 *.bak
 *.zip
 *.raw
+*.i420
+*.yuv
+*.h264
+*.bimmercode
+/Backups/
+/private-captures/
 *.bgra
 !/fixtures/approach.bgra
 !/fixtures/near.bgra

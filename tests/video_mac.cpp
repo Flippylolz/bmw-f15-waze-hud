@@ -319,9 +319,25 @@ int present(chs_t*,uint8_t display,uint8_t area,const struct chs_bitmap* b) {
 }
 bool begin(void*,const SecondaryPlan& plan) {
   CHECK(plan.session==3 && plan.stream==111 && plan.layout.phone_w==SourceW && plan.layout.phone_h==H);
+  CHECK(plan.mode==Request::WazeNormal && plan.destination==CHS_DISPLAY_HUD);
   return true;
 }
+SecondaryReceipt readback(void*,uint64_t now) {
+  // Read the dimensions of the actual encoded sample and simulated HUD.
+  // The host fixture supplies the synthetic session and screen metadata.
+  const auto format=CMSampleBufferGetFormatDescription(vt.samples->compressed.at(vt.index));
+  const auto size=CMVideoFormatDescriptionGetDimensions(format);
+  CHECK(size.width>0 && size.height>0);
+  const auto& output=geometry.nominal;
+  return {SecondaryStatus::Confirmed,3,now,111,Feed::Secondary,Request::WazeNormal,
+          SecondaryView::TopAlignedGuidance,
+          {unsigned(size.width),unsigned(size.height),output.w,output.h,output.x,output.y},true,CHS_DISPLAY_HUD};
+}
 void stop(void*,uint64_t id) { CHECK(id==3 && !ended); ended=true; }
+void unexpected_keyframe(void*,uint64_t) {
+  std::fprintf(stderr,"Healthy video unexpectedly requested a new keyframe.\n");
+  std::exit(1);
+}
 void heartbeat() { ++score.heartbeat; }
 void clear_card() { CHECK(received.empty() && score.ended==1); }
 
@@ -370,21 +386,28 @@ int main(int argc,char** argv) {
   std::unique_ptr<PlayerStream> stream(new PlayerStream(3,io));
   const HudClient hud{start,close_client,poll,read_caps,probe,claim,release,present};
   const AnnexBDecoder codec{decoder_open,decoder_close,decoder_read,readable};
-  std::unique_ptr<CarPlay> session(new CarPlay(3,Request::WazeNormal,true,hud,{nullptr,begin,stop,nullptr},&codec));
+  std::unique_ptr<CarPlay> session(new CarPlay(3,Request::WazeNormal,true,hud,{nullptr,begin,stop,unexpected_keyframe,readback},&codec));
   CHECK(session->step(900,true)==Delivery::Ready);
+  // Schedule the first blank exactly one keyframe interval after the last
+  // card, without changing the original codec timestamps or payloads.
+  constexpr uint64_t gap=CarPlay::KeyMs-1000/fps;
   for(int i=0;i<count;i++) {
     score.expected=gold[i/repeats];
     auto unit=annex(samples.compressed.at(i));
-    uint64_t now=1000+uint64_t(i)*1000/fps;
-    auto d=session->unit(now,true,{3,111,now,unit.data(),unit.size()});
-    Decoded in{3,Feed::Secondary,now,1,&vt.pic,readable(&vt,vt.pic)};
+    uint64_t now=1000+uint64_t(i)*1000/fps+(i>=40 ? gap : 0);
+    // Let all ten blanks spend a second in a simulated delivery queue.
+    // A clear must not discard the following nine unique access units.
+    const uint64_t captured=now-(i>=40 ? 1000 : 0);
+    auto d=session->unit(now,true,{3,111,captured,unit.data(),unit.size()});
+    CHECK(vt.index==unsigned(i+1));
+    Decoded in{3,Feed::Secondary,captured,1,&vt.pic,readable(&vt,vt.pic)};
     CHECK(stream->step(cfg,&in,now)==d);
     if(i<40) CHECK(d==Delivery::Sent);
     else if(i==40) CHECK(d==Delivery::Cleared);
     else CHECK(d==Delivery::Waiting);
   }
-  CHECK(stream->step(cfg,nullptr,3010,true)==Delivery::Ended);
-  CHECK(session->step(3010,false)==Delivery::Ended && ended && !vt.decoder && vt.index==count);
+  CHECK(stream->step(cfg,nullptr,3010+gap,true)==Delivery::Ended);
+  CHECK(session->step(3010+gap,false)==Delivery::Ended && ended && !vt.decoder && vt.index==count);
   CHECK(score.sent==40 && score.compared==40 && score.ended==1 && score.heartbeat==count);
   std::puts("VideoToolbox: 50 synthetic Annex B access units decoded, both callback paths matched");
   lab_close();

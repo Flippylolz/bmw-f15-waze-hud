@@ -2,15 +2,34 @@
 
 [![F15 CI](https://github.com/Flippylolz/bmw-f15-waze-hud/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Flippylolz/bmw-f15-waze-hud/actions/workflows/ci.yml)
 
-**[Open the interactive cockpit](https://flippylolz.github.io/bmw-f15-waze-hud/)** · [Standalone HTML](https://flippylolz.github.io/bmw-f15-waze-hud/cockpit.html) · [Simulator guide](docs/COCKPIT.md)
+**[Open the six-tile preview](https://flippylolz.github.io/bmw-f15-waze-hud/)** · [Go straight to My Vehicle](https://flippylolz.github.io/bmw-f15-waze-hud/#vehicle) · [Standalone HTML](https://flippylolz.github.io/bmw-f15-waze-hud/cockpit.html) · [Simulator guide](docs/COCKPIT.md)
 
-Pick a turn to see Waze guidance above an illustrated F15 cluster. Choose **Compare** to inspect the CarPlay input and projected pixels. Explore the **bootmod3** and **Engine codes** tabs with sample data. To keep the simulator, select **Save offline** and open the downloaded HTML file in a browser. The [same file](docs/cockpit.html) is in this repo.
+Select **My Vehicle** on the [first page](https://flippylolz.github.io/bmw-f15-waze-hud/#bmw). The preview puts six proposed entries below a sample **Vehicle status** row. The [placement study](docs/MY_VEHICLE.md) explains why native ID6 entries look feasible and which details still need a head-unit test.
 
-[![Preview of a Waze turn on the windshield above an illustrated X5 dashboard](docs/assets/cockpit.png)](https://flippylolz.github.io/bmw-f15-waze-hud/)
+- **[Read-only prototype](https://flippylolz.github.io/bmw-f15-waze-hud/#prototype)** opens each entry on its own page. Try **Waze HUD → Play a sample turn**, **Exhaust flap → Refresh** or **Engine codes → Read engine codes → Next page**. Only synthetic data is available. The read-only pages have no tuning or fault-clearing handlers.
+- **[Demo](https://flippylolz.github.io/bmw-f15-waze-hud/#vehicle)** opens the simulated windshield, bootmod3 maps, exhaust flap, Active Sound, burble and diagnostics controls. The switch changes how these six rows open in the browser.
 
-The target is a BMW X5 F15 with NBT Evo and a 6WA cluster. **No feature has been verified on the target car.** The illustration shows the intended experience. Actual display geometry and menus can differ. The simulator runs the compiled C++ logic in your browser and never connects to a vehicle. This repository includes source adapters and test providers. It has no vehicle transport, phone receiver, tune flasher or iDrive installer.
+[![First page of the F15 simulator with My Vehicle selected between Media/Radio and ConnectedDrive](docs/assets/cockpit.png)](https://flippylolz.github.io/bmw-f15-waze-hud/)
 
-> **Before any vehicle work, [back up and verify the current setup](docs/BACKUPS.md).** Keep a private, dated iDrive backup. Record the active bootmod3 map, slot settings and diagnostic evidence separately. Test the backup and confirm a recovery plan before approving any change.
+Swipe left or use the red arrow for **Communication**, **Navigation** and **Notifications**. The BMW menus open in English. Choose **Menu language → Русский** to try them in Russian. The feature screens stay in English. [See the second page and My Vehicle list](docs/COCKPIT.md#main-menu).
+
+[Try a Waze turn](https://flippylolz.github.io/bmw-f15-waze-hud/#waze) or [arrange the three shortcuts](https://flippylolz.github.io/bmw-f15-waze-hud/#menu). Press **4** to open the exhaust flap row with the route alongside, then **1** to return to the windshield. **Options** changes the split screen and eight favorites. **Save offline** downloads [the self-contained simulator](docs/cockpit.html).
+
+The target is a BMW X5 F15 with NBT Evo and a 6WA cluster. **No feature has been verified on the target car.** The illustration shows the intended experience. Actual display geometry and menus can differ. The simulator runs the compiled C++ logic in your browser and never connects to a vehicle. The [Mac receiver](docs/RECEIVER.md) can process real-time pictures from a separate provider. The [Mac installer](docs/BENCH_INSTALL.md) installs that desktop build only. A compatible iPhone session, vehicle transport and iDrive installer are still missing.
+
+> **Before any vehicle work, [record the original My Vehicle list and verify the backup](docs/BACKUPS.md).** Keep a private, dated iDrive backup. Record the active bootmod3 map, slot settings and diagnostic evidence separately. Test the backup and confirm a recovery plan before approving any change.
+
+## Test existing material privately
+
+These desktop tools work on files you already have. Keep private files outside the checkout and never attach them to public issues. Each guide explains how to interpret incomplete evidence.
+
+| What you have | Offline check | What remains unknown |
+| --- | --- | --- |
+| An existing AppFramework and CoreFramework measurement report | [Compare two SHA-256 values](docs/MENU_PROFILE.md) to the published N18032I reference | A match leaves native placement, available slots, existing modifications and actual behavior unverified |
+| Two local copies of an export | [Compare backup folders](docs/BACKUP_CHECK.md) using SHA-256 without printing names or contents | What the original export omitted and whether it can restore a unit |
+| An existing decoded secondary-display clip without labels | [Review each frame](docs/COCKPIT.md#review-a-clip) in the offline cockpit. Record expected turn visibility before revealing the computed HUD. | Frame rate, route ownership and the actual windshield image |
+| A decoded Waze sequence and independent visibility labels | [Check the sequence](docs/ROUTE_CHECK.md) for missing, unexpected or retained cards. Add optional reviewed HUD frames to detect altered arrows and lost text. | The checker cannot read street names, infer a turn or verify physical HUD ownership and timing |
+| An existing iDriveDeck EngineCodes text report | [Replay the read-only menu](docs/MENU_REPLAY.md) and check every four-row page, including wraparound | The underlying engine diagnosis and the physical display |
 
 ## What works today
 
@@ -19,13 +38,23 @@ The target is a BMW X5 F15 with NBT Evo and a 6WA cluster. **No feature has been
 | Function | Status | What was tested or remains open |
 | --- | --- | --- |
 | [Driver view and comparison](docs/COCKPIT.md) | **100% passing · simulator** | Both views share the same turn pixels and factory navigation priority. The Pages preview offers a standalone HTML download with the same controls. |
-| [Waze turn extraction and encoding](docs/FEATURES.md) | **100% passing · offline** | Crop, mask and clearing on five scenes. All 55 encoder comparisons match the reference byte for byte. |
+| [Customizable shortcuts and guidance](docs/COCKPIT.md#shortcuts) | **100% passing · simulator** | Keyboard navigation, changing tile order, status updates, direct return to the active demo turn, display handoff and private import handling. |
+| [BMW menus and My Vehicle](docs/COCKPIT.md#my-vehicle) | **100% passing · simulator** | Six tiles across two pages, English and Russian menus, return to each feature row and [BMW navigation handoff](docs/COCKPIT.md#bmw-menu-and-factory-navigation). Media, phone and online services use examples only. |
+| [Six independent My Vehicle entries](docs/MY_VEHICLE.md) | **100% passing · offline** / **Beta · vehicle** | Two sets of six XML descriptors, C++98 callback routing, typed visibility events, timed Waze status, manual sample reads and engine paging. Native registration, final order, right pane and in-car controls remain unverified. |
+| [Split screen and eight favorites](docs/COCKPIT.md#split-screen-and-favorites) | **100% passing · simulator** | Map, turn arrow, next demo junction, compact layout and editable view shortcuts. No physical preset keys are connected. Starting factory navigation discards the previous turn. |
+| [Waze turn extraction and encoding](docs/FEATURES.md) | **100% passing · offline** | Five scenes, incomplete arrows, torn banners and isolated marks. All 55 encoder comparisons match the reference byte for byte. |
 | [Private PNG import](docs/COCKPIT.md) and [raw video replay](docs/REPLAY.md) | **100% passing · offline** | WebAssembly and native pixels match on every fixture. The stream tool handles multiple frames, partial input and final withdrawal. |
-| [CarPlay session and HUD adapter](docs/CARPLAY.md) | **100% passing · offline** | Real H.264 encode/decode of 50 synthetic frames. A scripted secondary feed and HUD client exercise handoff, busy responses and stale frames. |
+| [Local clip review and label export](docs/COCKPIT.md#review-a-clip) | **100% passing · offline** | Step through 1–600 decoded I420 frames. Blind review, jumps to differences, bounds checks, invalidation of failed reads, late replies and cleanup have automated tests. |
+| [CarPlay session and HUD adapter](docs/CARPLAY.md) | **100% passing · offline** | H.264 encode/decode of 50 synthetic frames. The adapter checks the provider’s observed stream and geometry before delivery and rejects missing, stale or mismatched reports. |
+| [Mac receiver](docs/RECEIVER.md) and [C interface](docs/CARPLAY_HOST.md) | **100% passing · bench** | C99 and C++98 callers, live local pipes, VideoToolbox H.264 and I420, exact BGRA output, delayed data and cancellation. The portable session tests also ran on 32-bit ARM Linux. |
+| [Windshield display priority](docs/RECEIVER.md#who-owns-the-display) | **100% passing · bench** / **Beta · vehicle** | The upstream display policy chooses between fresh simulated requests. BMW guidance and competing near turns end the preview. A physical display still needs a verified owner. |
+| [CarPlay provider and display interfaces](docs/PIPE_SDK.md) | **100% passing · bench** | A sender preserves observed route, screen and capture times. The reader handles partial pictures, original deadlines and immediate revocation. Test inputs are synthetic. |
+| [Mac installer and rollback](docs/BENCH_INSTALL.md) | **100% passing · bench** | Tests install the package in a private directory, run the [optional self-test](docs/BENCH_INSTALL.md#optional-test-on-your-mac) and remove it. They cover upgrades from format 1, rollback and refusal of altered builds. No vehicle files are installed. |
+| [Backup comparison](docs/BACKUP_CHECK.md), [labelled clips](docs/ROUTE_CHECK.md) and [engine menu replay](docs/MENU_REPLAY.md) | **100% passing · offline** | Synthetic copies, true and false turn labels, malformed clips and imported reports across one to eight menu pages. |
 | [Local recovery logs](docs/RECOVERY.md) | **100% passing · offline** | Interrupted actions stop. The browser and desktop tools save one redacted incident locally. Native integrations require a storage callback. |
 | Live Waze via iPhone CarPlay on the windshield | **Beta** | Needs a phone session, real display-ownership checks, physical transport and visible output on the target cluster. |
 | [iDrive menu routing](docs/IDRIVE.md) and [C host interface](docs/NATIVE_HOST.md) | **100% passing · offline** | C99 and C++98 clients, typed events, four-row reports, permission checks and confirmation replay. ARMv7 compiles. A compatible iDrive host is still needed. |
-| [iDriveDeck display bridge](docs/DECK_VIEW.md) | **Beta · test interface verified** | Engine report reading and paging, explicit settings refresh and display model updates work with the pinned iDriveDeck test framework. No vehicle changes are enabled in this bridge. |
+| [iDriveDeck display bridge](docs/DECK_VIEW.md#menu-and-guidance-on-one-clock) | **Beta · test interface verified** | Read-only engine reports and manual settings refresh share a simulated clock with CarPlay. Closing a menu leaves the current route alone. After factory takeover, late frames stay off the HUD. No vehicle changes are enabled in this bridge. |
 | [Exhaust flap](docs/CONTROLS.md) · Auto / On (open) / Off (closed) | **Beta · simulator tested** | Verified controller mode and independent sensor handling. Physical valve movement and automatic handback remain unverified. |
 | [bootmod3](docs/CONTROLS.md) · current map and slots 1–4 | **Beta · simulator tested** | Matches available slots to a supported calibration and rereads the selected slot. No tune is flashed. |
 | Active Sound · Off / On and burble · Off / 4 / 8 / 12 | **Beta · simulator tested** | Each setting is checked independently. Actual support depends on the active profile and hardware. |
@@ -34,7 +63,7 @@ The target is a BMW X5 F15 with NBT Evo and a 6WA cluster. **No feature has been
 
 The [CI gate](docs/VERIFICATION.md#coverage-gate) requires **100% line and branch coverage** of the measured first-party code. It also checks native and JavaScript functions. Dependencies, test harnesses and generated data are outside that metric. The separate [required change scan](docs/VERIFICATION.md#change-scan) requires all four security scans and a successful Chrome download and offline test.
 
-[Vehicle acceptance criteria](docs/VEHICLE_FEATURES.md) · [Verification](docs/VERIFICATION.md) · [Source revisions](SOURCES.md)
+[Which newer iDrive features fit an F15?](docs/NEWER_IDRIVE.md) · [Vehicle acceptance criteria](docs/VEHICLE_FEATURES.md) · [Verification](docs/VERIFICATION.md) · [Source revisions](SOURCES.md)
 
 | Synthetic CarPlay input · 288 × 150 | Simulated HUD output · 286 × 150 |
 |:---:|:---:|
@@ -66,6 +95,8 @@ build/card bgra png < fixtures/approach.bgra > build/approach.png
 ```
 
 Run `make check-cockpit` with Zig 0.15.2 for the reproducible browser build. Run `make ci` on macOS with the documented dependencies for sanitizers, VideoToolbox, WebAssembly parity, the browser checks and coverage. See [the stream replay guide](docs/REPLAY.md) for a decoded I420 example.
+
+On a developer Mac, run `make -j 4 receiver-test` to see the receiver handle synthetic live input. Use `make bench-package` to build a desktop ZIP, then [verify the package before installing](docs/BENCH_INSTALL.md). Leave ENET disconnected. The [phone and vehicle checklist](docs/INTEGRATION.md) explains what still needs an independent source and a physical test.
 
 ## Project guide
 

@@ -1,5 +1,76 @@
 # Change log
 
+## Independent My Vehicle pages · 2026-12-18
+
+- Added a [read-only prototype](https://flippylolz.github.io/bmw-f15-waze-hud/#prototype) beside the existing Demo. Six proposed entries share titles, order and targets with the original [English and Russian XML](hmi/my-vehicle/README.md).
+- Added [direct display callbacks](docs/MY_VEHICLE.md), typed visibility handling, explicit reads, expiry, failure isolation and a scripted handoff between Waze and factory guidance. The browser and native tests use the same read-only code.
+- Added an [offline reference comparison](docs/MENU_PROFILE.md) and a [parked menu worksheet](docs/MY_VEHICLE.md#parked-menu-worksheet) to the [backup checklist](docs/BACKUPS.md). Live menu registration and vehicle installation remain unverified.
+
+## Six BMW tiles and My Vehicle · 2026-12-18
+
+- The [preview](https://flippylolz.github.io/bmw-f15-waze-hud/) now opens the first of two BMW pages with **My Vehicle** highlighted. Swipe, use the arrows or select a page indicator. The original configurable tiles remain under **Shortcuts**.
+- Added [My Vehicle](https://flippylolz.github.io/bmw-f15-waze-hud/#vehicle) with sample **Vehicle status** first and six feature entries below. Back returns to the row you opened. Opening a row only navigates.
+- Added English and Russian to the BMW menus. The preview starts in English each time. Feature screens and simulator controls use English.
+- Verified both languages, the six tiles, feature navigation and the standalone HTML download in Chrome. The preview runs entirely in the browser. No vehicle software changed.
+
+## Mac provider, display reader and installed self-test · 2026-12-18
+
+- Added [C99 and C++98 interfaces](docs/PIPE_SDK.md) for independent source observations, picture headers and incremental display updates. The reader retires expired images during partial input and accepts an independent command to revoke the preview.
+- Added an [optional installed check](docs/BENCH_INSTALL.md#optional-test-on-your-mac) that sends synthetic I420 and H.264 through the Mac receiver. It checks six output images and their deadlines and exercises route end, BMW priority and competing guidance.
+- The new package includes both interfaces. Its installer verifies and switches between the original and expanded inventories. The receiver protocol remains at version 1. Vehicle deployment and a live Waze source remain unverified.
+
+## Display priority and 32-bit compatibility · 2026-12-18
+
+- Added an optional [startup announcement](docs/RECEIVER.md#process-contract-version-1). A sender can wait for the local receiver before taking a fresh route observation. The original observation and picture deadlines remain in force.
+
+- The [Mac receiver](docs/RECEIVER.md#who-owns-the-display) now uses the pinned clusterhud decision function with the F15 test profile. The preview waits for fresh content, yields to a competing maneuver or BMW navigation, and requires a new session to resume.
+- Added [display ownership tests](tests/arbiter_compat.c) and [32-bit Linux checks](docs/VERIFICATION.md#arm-compatibility). CI links three portable programs. An optional local test runs all three in isolation. BMW hardware and the QNX runtime remain unverified.
+- Recorded the SHA-256 of the upstream inventory inside each [Mac bench package](docs/BENCH_INSTALL.md).
+
+## CarPlay receiver, Mac installation and BMW menu · 2026-12-18
+
+- Added a [real-time desktop receiver](docs/RECEIVER.md), [C callback library](docs/CARPLAY_HOST.md) and [VideoToolbox decoder](docs/MAC_DECODER.md). A producer supplies observed Waze activity, screen configuration, capture times and pictures independently. Readers can request event-only or expiring BGRA output. The display is simulated.
+- Added a [Mac package](docs/BENCH_INSTALL.md) with an exact file inventory, independent manifest digest, private activation, verification, rollback and removal. CI tests the installed binary and builds new clients against its headers and library.
+- Added a [BMW menu demo](docs/COCKPIT.md#bmw-menu-and-factory-navigation) with vehicle status, map browsing, BMW guidance and return to CarPlay. The browser never accesses BMW services or live data.
+- Documented [open integration work](docs/INTEGRATION.md). This release provides no direct iPhone connection, vehicle installer or firmware.
+
+## Guidance while using iDrive menus · 2026-12-18
+
+- Fixed a stale turn in the [decoded player](docs/FEATURES.md#decoded-video-and-player-callbacks). Callbacks from a different session or the centre screen now retire a visible or queued turn at its deadline. Factory navigation still takes priority.
+- Fixed [delayed guidance](docs/CARPLAY.md#delayed-video) after a blank frame. The next valid turn can arrive from the decoder queue. An actual timeout or a failed submission still blocks older work. Unrelated or duplicate inputs cannot resubmit a pending arrow.
+- Tested [read-only menus and CarPlay together](docs/DECK_VIEW.md#menu-and-guidance-on-one-clock) with one clock, a simulated HUD and the pinned iDriveDeck test framework. No phone or car connection is involved.
+
+## Private Waze sequence review · 2026-12-18
+
+- Added [Open file](docs/COCKPIT.md#review-a-clip) with a five-frame example and local I420 review. Step forward or back, compare both pictures and drop the file without a server.
+- Label expected turns with the HUD hidden, jump between differences and export your labels for the [continuous route check](docs/ROUTE_CHECK.md).
+- The [native and WebAssembly interface](docs/CLIP_ABI.md) accepts one decoded frame at a time. Tests cover seek order, erased working buffers, malformed input, rapid screen changes and failed rereads. This path does not open a phone connection or a physical display.
+
+## Split screen and eight favorites · 2026-12-17
+
+- Added [Options](docs/COCKPIT.md#split-screen-and-favorites) for the map, turn arrow, compact guidance and eight view-only shortcuts. The next distinct demo turn appears on the centre display. The shortcuts never submit a request.
+- Starting factory guidance now ends the simulated trip, clears imported pixels and blocks new steps until handback. Releasing the display leaves it empty until fresh guidance arrives.
+- The [CarPlay adapter](docs/CARPLAY.md) also checks for queued ownership changes immediately before claiming, submitting or releasing a simulated HUD area. Physical display arbitration still needs hardware evidence.
+
+
+## Waze card checks and app visibility · 2026-12-17
+
+- [Turn filtering](docs/FEATURES.md) now rejects damaged banners and incomplete symbol patterns in the synthetic F15 layout. A fresh blank map clears the HUD without treating a healthy decoder as stalled.
+- [Route checks](docs/ROUTE_CHECK.md) can compare individual foreground pixels against an independent sequence of reviewed HUD frames. The original visibility-only check remains available.
+- Added an [app session](docs/DECK_VIEW.md) for the read-only menu bridge. Tested visibility, hidden clicks, repeated entry and finalization with the pinned iDriveDeck test framework. No installer or vehicle transport is included.
+
+## Three-tile cockpit · 2026-12-17
+
+- Added the [main menu](https://flippylolz.github.io/bmw-f15-waze-hud/#menu) with three rearrangeable tiles, keyboard navigation, a local clock and a summary of the new controls. Tile order stays in the current session.
+- Added a direct return to the current demo turn, red focus indicators and a back chevron. Private images and imported fault details stay off the menu.
+- Documented [what fits an F15 from newer BMW systems](docs/NEWER_IDRIVE.md). These changes affect the browser preview only.
+
+## Private offline checks and screen confirmation · 2026-12-17
+
+- Added [backup comparison](docs/BACKUP_CHECK.md), [labelled turn replay](docs/ROUTE_CHECK.md) and [native menu replay](docs/MENU_REPLAY.md). Tests use synthetic inputs only.
+- Changed the [secondary display provider](docs/CARPLAY.md#confirming-the-active-screen) to require independent screen readback. An older binding without this callback fails closed. The adapter checks the session and geometry again before a queued retry.
+- Kept installation and vehicle transport outside this release. These checks do not establish that a head unit can be restored or that a turn reached the windshield.
+
 ## Public cockpit preview · 2026-12-17
 
 - Added [Driver view](https://flippylolz.github.io/bmw-f15-waze-hud/) with an illustrated F15 cluster, windshield and center display. **Compare** keeps the same turn card or private PNG in view.

@@ -55,12 +55,12 @@ class Element {
     if (this.id==='download') return el('archive-panel').hidden;
     return this.hidden;
   }
-  focus() { global.document.activeElement = this; }
+  focus() { global.document.activeElement = this; if(this.onfocus) this.onfocus(); }
   showModal() {
     assert.equal(this.open,false);
     this.origin = global.document.activeElement;
     this.open = true;
-    el({ask:'cancel',reader:'input',photo:'close-png'}[this.id]).focus();
+    el({ask:'cancel',reader:'input',photo:'close-png',options:'split-mode'}[this.id]).focus();
   }
   close() {
     assert.equal(this.open,true);
@@ -70,12 +70,12 @@ class Element {
   click() {
     if (this.disabled) return;
     this.focus();
-    if (this.id==='picker') this.chosen = true;
+    if (this.id==='picker' || this.id==='clip-picker') this.chosen = true;
     else if (this.id==='repair') {
       this.checked = !this.checked;
       this.onchange();
     } else {
-      this.onclick();
+      return this.onclick();
     }
   }
 }
@@ -180,7 +180,15 @@ function mount() {
   global.performance = { now: () => now };
   global.window = {
     addEventListener(name,fn) { events[name]=fn; },
-    location:{href:localURL,protocol:'file:',reload(){ ++reloads; }},
+    setInterval(fn,ms) { assert.equal(ms,15000); events.tick=fn; return 42; },
+    clearInterval(id) { assert.equal(id,42); delete events.tick; },
+    setTimeout(fn,ms) {
+      assert.ok(ms===1205 || ms===1210 || ms===2010);
+      events.expiry={fn,ms};
+      return events.expiry;
+    },
+    clearTimeout(id) { assert.equal(id,events.expiry); delete events.expiry; },
+    location:{href:localURL,protocol:'file:',hash:'#waze',reload(){ ++reloads; }},
     navigator:{clipboard:{ async writeText(text) { clipboardText=text; } }},
     localStorage:{
       getItem(key) { return storage.get(key) ?? null; },
@@ -192,7 +200,7 @@ function mount() {
   global.createImageBitmap = decode;
   global.ImageData = class {
     constructor(data,w,h) {
-      assert.equal(w,286);
+      assert.ok(w===286 || w===288);
       assert.equal(h,150);
       assert.equal(data.length,w*h*4);
       this.data = data;
@@ -203,6 +211,8 @@ function mount() {
   assert.equal(el('unavailable').hidden,true);
 }
 beforeEach(() => {
+  now=5;
+  delete events.expiry;
   storage=new Map();
   writes=reloads=0;
   clipboardText='';
@@ -234,6 +244,830 @@ test('Hosted visitors can save a clean copy. Local files need no web navigation.
   assert.equal(writes,0);
 });
 
+test('ID6 tiles follow the current results without reading anything or exposing a private report', () => {
+  const active = n => {
+    assert.equal(document.activeElement,el('tile-'+n));
+    for(let i=0;i<3;i++) assert.equal(el('tile-'+i).attrs['data-active'],String(i===n));
+  };
+  assert.equal(el('home').hidden,true);
+  assert.equal(el('turn-shortcut').hidden,true);
+  el('nav-home').click();
+  el('bmw-shortcuts').click();
+  assert.equal(el('home').hidden,false);
+  assert.equal(el('nav-home').attrs['aria-current'],'page');
+  active(0);
+  events.tick();
+  assert.match(el('clock').textContent,/^\d\d:\d\d$/);
+  assert.equal(el('tile-map').src,frames[0].input);
+  assert.equal(el('tile-guide').textContent,'Turn right in 450 m');
+  assert.equal(el('tile-count').textContent,'Not read');
+  assert.equal(el('tile-quality').textContent,'Engine diagnostics');
+  key('ArrowLeft');
+  active(2);
+  key('ArrowUp');
+  active(1);
+  key('Enter');
+  assert.equal(el('controls').hidden,false);
+  assert.equal(el('turn-shortcut').hidden,false);
+  assert.equal(el('tile-slot').textContent,el('map').textContent);
+  el('choice7').click();
+  assert.equal(key('Escape'),false);
+  assert.equal(el('ask').open,true);
+  el('confirm').click();
+  assert.equal(el('tile-slot').textContent,'Map 4');
+  assert.equal(el('slot-hand').attrs.transform,'rotate(75 180 143)');
+  el('back-1').click();
+  active(1);
+  key('ArrowRight');
+  active(2);
+  key('Enter');
+  assert.equal(el('tile-count').textContent,'Not read');
+  el('read').click();
+  assert.equal(el('tile-quality').textContent,'3 codes · Complete');
+  paste('Engine: 1 code\n123456  status 08\n');
+  assert.equal(key('Escape'),true);
+  active(2);
+  assert.equal(el('tile-count').textContent,'Local report');
+  assert.equal(el('tile-quality').textContent,'Read-only');
+  el('tile-0').click();
+  el('frame3').click();
+  el('nav-faults').click();
+  assert.equal(el('shortcut-icon').attrs.href,'#left');
+  assert.equal(el('shortcut-direction').textContent,'Turn left in 180 m');
+  assert.equal(el('shortcut-street').textContent,'Żurawia');
+  el('turn-shortcut').click();
+  assert.equal(el('navigation').hidden,false);
+  assert.equal(el('projection').src,frames[3].output);
+  el('takeover').click();
+  el('nav-bm3').click();
+  assert.equal(el('turn-shortcut').hidden,true);
+  assert.equal(el('tile-guide').textContent,'Factory navigation');
+  assert.equal(el('tile-map').src,frames[4].input);
+  el('nav-waze').click();
+  el('takeover').click();
+  assert.equal(el('tile-map').src,frames[4].input);
+  el('nav-faults').click();
+  assert.equal(el('turn-shortcut').hidden,true);
+  scenario(3);
+  assert.equal(el('tile-slot').textContent,'Map unknown');
+  assert.equal(el('slot-hand').attrs.visibility,'hidden');
+  assert.equal(el('menu-mode').textContent,'No response');
+  assert.equal(writes,0);
+});
+
+test('The default BMW menu shows both pages in order, and all six tiles open', () => {
+  const tiles = ['media','vehicle','connected','phone','maps','notices'];
+  const first = tiles.slice(0,3), last = tiles.slice(3);
+  const check = (set,active) => {
+    assert.equal(el('bmw-menu').hidden,false);
+    assert.deepEqual(tiles.filter(t=>!el('bmw-'+t).hidden),set);
+    assert.equal(el('bmw-first').attrs['aria-pressed'],String(set===first));
+    assert.equal(el('bmw-last').attrs['aria-pressed'],String(set===last));
+    assert.equal(el('bmw-previous').hidden,set===first);
+    assert.equal(el('bmw-next').hidden,set===last);
+    assert.equal(document.activeElement,el('bmw-'+active));
+    for (const t of tiles) assert.equal(el('bmw-'+t).attrs['data-active'],String(active===t));
+  };
+  window.location.hash='';
+  load();
+  check(first,'vehicle');
+  assert.equal(el('bmw-language').value,'en');
+  assert.equal(el('home').attrs.lang,'en');
+  assert.match(el('bmw-day').textContent,/^\d{1,2}$/);
+  assert.match(el('bmw-year').textContent,/^\d{4}$/);
+  assert.equal(el('cap-vehicle').textContent,'My Vehicle');
+  assert.match(el('bmw-hint').textContent,/My Vehicle/);
+  key('ArrowLeft');
+  check(first,'media');
+  key('Enter');
+  assert.equal(el('bmw-details').hidden,false);
+  assert.equal(el('detail-heading').textContent,'No active media source.');
+  key('ArrowUp');
+  assert.equal(document.activeElement,el('bmw-back'));
+  key('Escape');
+  key('ArrowLeft');
+  check(last,'notices');
+  key('Enter');
+  assert.equal(el('detail-heading').textContent,'No notifications');
+  assert.equal(el('phone-carplay').hidden,true);
+  el('bmw-back').click();
+  key('ArrowRight');
+  check(first,'media');
+  el('bmw-connected').onclick(); // Pointer without a focus event.
+  assert.equal(el('detail-heading').textContent,'ConnectedDrive');
+  el('bmw-back').click();
+  check(first,'connected');
+  key('ArrowRight');
+  check(last,'phone');
+  key('Enter');
+  assert.equal(el('phone-carplay').hidden,false);
+  key('ArrowDown');
+  assert.equal(document.activeElement,el('phone-carplay'));
+  key('Enter');
+  assert.equal(el('navigation').hidden,false);
+  el('back-0').click();
+  check(last,'phone');
+  el('bmw-previous').click();
+  check(first,'vehicle');
+  el('bmw-last').click();
+  check(last,'phone');
+  el('bmw-first').click();
+  check(first,'vehicle');
+  key('Escape');
+  check(first,'vehicle');
+  el('bmw-shortcuts').click();
+  key('Escape');
+  check(first,'vehicle');
+  assert.equal(writes,0);
+});
+
+test('Browsing the BMW menu and map preserves the active Waze turn and returns to the correct tile', () => {
+  const active = id => assert.equal(document.activeElement,el(id));
+  el('frame3').click();
+  el('nav-home').click();
+  el('bmw-shortcuts').click();
+  el('sort-tiles').click();
+  assert.equal(el('open-bmw').hidden,true);
+  el('sort-tiles').click();
+  assert.equal(el('open-bmw').hidden,false);
+  el('open-bmw').click();
+  active('bmw-vehicle');
+  assert.equal(el('app-menu').hidden,true);
+  assert.equal(el('bmw-menu').hidden,false);
+  assert.equal(el('bmw-waze-state').textContent,'Turn left in 180 m');
+  assert.equal(el('bmw-waze-art').src,frames[3].input);
+  assert.equal(el('bmw-back').hidden,true);
+  key('Enter');
+  active('vehicle-status');
+  key('Enter');
+  assert.equal(el('bmw-status').hidden,false);
+  assert.equal(el('bmw-samples').hidden,false);
+  assert.equal(el('bmw-back').attrs['aria-label'],'Back to My Vehicle');
+  key('ArrowUp');
+  active('bmw-back');
+  key('Escape');
+  active('vehicle-status');
+  assert.equal(el('bmw-back').attrs['aria-label'],'Back to BMW menu');
+  key('Escape');
+  active('bmw-vehicle');
+  el('bmw-next').click();
+  key('ArrowRight');
+  active('bmw-maps');
+  key('Enter');
+  active('bmw-back');
+  assert.equal(el('bmw-navigation').hidden,false);
+  assert.match(el('bmw-info').textContent,/keeps your Waze turn/);
+  assert.equal(el('bmw-route').attrs.visibility,'hidden');
+  key('ArrowLeft');
+  active('bmw-guide');
+  key('ArrowRight');
+  active('bmw-back');
+  key('Enter');
+  active('bmw-maps');
+  el('bmw-carplay').click();
+  active('nav-waze');
+  assert.equal(el('navigation').hidden,false);
+  assert.equal(el('projection').src,frames[3].output);
+  assert.equal(el('takeover').attrs['aria-checked'],'false');
+  assert.equal(el('tile-count').textContent,'Not read');
+  el('nav-home').click();
+  active('bmw-maps');
+  assert.equal(writes,0);
+});
+
+test('My Vehicle opens every feature without sending a command and Back restores the exact row', () => {
+  window.location.hash='#vehicle';
+  events.hashchange();
+  assert.equal(el('bmw-features').hidden,false);
+  assert.equal(el('menu-title').textContent,'My Vehicle');
+  assert.equal(document.activeElement,el('vehicle-status'));
+  const items = ['waze','map','flap','sound','burble','codes'];
+  const targets = ['nav-waze','row-map','row-flap','row-sound','row-burble','nav-faults'];
+  const values = () => ['map','flap','sound','burble','tile-count'].map(id=>el(id).textContent);
+  const initial = values();
+  key('ArrowUp');
+  assert.equal(document.activeElement,el('vehicle-codes'));
+  key('ArrowDown');
+  for(const [i,name] of items.entries()) {
+    key('ArrowDown');
+    const row=el('vehicle-'+name);
+    assert.equal(document.activeElement,row);
+    assert.equal(el('vehicle-title').textContent,el('feature-'+name).textContent);
+    assert.equal(el('vehicle-render').hidden,i===0);
+    assert.equal(el('bmw-waze-art').hidden,i!==0);
+    key('Enter');
+    assert.equal(document.activeElement,el(targets[i]));
+    const group=i===0 ? 0 : (i===5 ? 2 : 1);
+    assert.equal(el('entry-'+group).hidden,false);
+    assert.match(el('entry-'+group).textContent,/My Vehicle/);
+    assert.equal(el('back-'+group).attrs['aria-label'],'Back to My Vehicle');
+    assert.deepEqual(values(),initial);
+    assert.equal(el('ask').open,false);
+    assert.equal(el('entries').children.length,0);
+    if(i%2) el('back-'+group).click();
+    else key('Escape');
+    assert.equal(document.activeElement,row);
+    assert.equal(el('bmw-features').hidden,false);
+  }
+  el('vehicle-map').onpointermove({pointerType:'touch'});
+  assert.equal(document.activeElement,el('vehicle-codes'));
+  el('vehicle-map').onpointermove({pointerType:'mouse'});
+  el('vehicle-map').onpointermove({pointerType:'mouse'});
+  assert.equal(document.activeElement,el('vehicle-map'));
+  key('Enter');
+  el('choice7').click();
+  assert.equal(el('ask').open,true);
+  events.hashchange();
+  assert.equal(el('bmw-features').hidden,true);
+  assert.equal(el('ask').open,true);
+  el('confirm').click();
+  key('Escape');
+  assert.equal(el('value-map').textContent,'Map 4');
+  assert.equal(document.activeElement,el('vehicle-map'));
+  el('vehicle-codes').click();
+  el('read').click();
+  key('Escape');
+  assert.equal(el('value-codes').textContent,'Review');
+  el('vehicle-codes').click();
+  paste('Engine: 1 code\n123456  status 08\n');
+  key('Escape');
+  assert.equal(el('value-codes').textContent,'Local report');
+  assert(!el('vehicle-description').textContent.includes('123456'));
+  window.location.hash='#waze';
+  events.hashchange();
+  el('view-toggle').click();
+  window.location.hash='#vehicle';
+  events.hashchange();
+  el('vehicle-waze').click();
+  assert.equal(el('route-grid').attrs['data-view'],'driver');
+  assert.equal(writes,0);
+});
+
+test('Read-only mode uses the six descriptor targets with explicit reads, expiry and Back', () => {
+  window.location.hash='#prototype';
+  events.hashchange();
+  assert.equal(el('mode-prototype').attrs['aria-pressed'],'true');
+  assert.match(el('bmw-hint').textContent,/Proposed layout/);
+  el('vehicle-status').click();
+  assert.equal(el('bmw-status').hidden,false);
+  key('Escape');
+  assert.equal(document.activeElement,el('vehicle-status'));
+  el('vehicle-waze').click();
+  assert.equal(document.activeElement,el('bmw-back'));
+  assert.ok(el('entry-refresh').hidden && el('entry-read').hidden);
+  assert.equal(el('entry-model').textContent,'Waze guidance active');
+  key('ArrowDown');
+  assert.equal(document.activeElement,el('bmw-back'));
+  now+=events.expiry.ms;
+  events.expiry.fn();
+  assert.equal(el('entry-model').textContent,'No verified guidance');
+  key('Escape');
+  el('vehicle-waze').click();
+  assert.equal(el('entry-model').textContent,'No verified guidance');
+  assert.equal(events.expiry,undefined);
+  assert.equal(el('sample-source').hidden,false);
+  el('sample-turn').click();
+  assert.equal(el('entry-model').textContent,'Waze guidance active');
+  now+=events.expiry.ms;
+  events.expiry.fn();
+  assert.equal(el('entry-model').textContent,'No verified guidance');
+  key('Escape');
+  for (const [view,label] of [['map','Map 1'],['flap','Auto'],['sound','Off'],['burble','Off']]) {
+    const row=el('vehicle-'+view);
+    assert.equal(row.attrs['aria-controls'],'bmw-entry');
+    assert.equal(el('value-'+view).hidden,true);
+    row.click();
+    assert.equal(el('sample-source').hidden,true);
+    assert.equal(el('bmw-entry').hidden,false);
+    assert.equal(el('menu-title').textContent,el('feature-'+view).textContent);
+    assert.equal(document.activeElement,el('entry-refresh'));
+    assert.equal(el('entry-model').textContent,'Unknown');
+    key('Enter');
+    const previous=events.expiry;
+    assert.equal(el('entry-model').textContent,label);
+    key('Escape');
+    assert.equal(el('entry-model').textContent,'');
+    assert.equal(document.activeElement,row);
+    assert.equal(events.expiry,undefined);
+    key('Enter');
+    assert.equal(el('entry-model').textContent,'Unknown');
+    key('Enter');
+    previous.fn();
+    assert.equal(el('entry-model').textContent,label);
+    now+=events.expiry.ms;
+    events.expiry.fn();
+    assert.equal(el('entry-model').textContent,'Unknown');
+    key('Escape');
+  }
+  el('vehicle-codes').click();
+  assert.ok(el('entry-list').hidden && el('entry-page').disabled);
+  assert.equal(document.activeElement,el('entry-read'));
+  assert.equal(el('entry-model').textContent,'Read engine codes');
+  key('Enter');
+  assert.equal(el('sample-code0').textContent,'A00100 Stored');
+  assert.equal(el('sample-code3').textContent,'A00400 Stored');
+  assert.ok(!el('entry-list').hidden && !el('entry-page').disabled);
+  key('ArrowRight');
+  assert.equal(document.activeElement,el('entry-page'));
+  key('Enter');
+  assert.equal(el('sample-code0').textContent,'A00500 Stored');
+  assert.equal(el('sample-row1').hidden,true);
+  assert.equal(el('sample-text1').textContent,'');
+  select('bmw-language','ru');
+  assert.equal(el('menu-title').textContent,'Ошибки двигателя');
+  assert.equal(el('entry-page').textContent,'Следующая страница');
+  assert.equal(el('sample-code0').textContent,'A00500 Stored');
+  el('bmw-back').click();
+  assert.equal(document.activeElement,el('vehicle-codes'));
+  assert.equal(el('ask').open,false);
+  assert.equal(el('entries').children.length,0);
+  el('mode-demo').click();
+  assert.equal(el('vehicle-codes').attrs['aria-controls'],'faults');
+  el('vehicle-codes').click();
+  assert.equal(el('faults').hidden,false);
+  assert.equal(writes,0);
+});
+
+test('Leaving the read-only page cancels timers, sample results and hidden controls', () => {
+  el('nav-home').click();
+  el('bmw-vehicle').click();
+  el('mode-prototype').click();
+  el('vehicle-map').click();
+  el('entry-refresh').click();
+  scenario(3);
+  assert.equal(events.expiry,undefined);
+  assert.equal(el('bmw-entry').hidden,true);
+  el('vehicle-map').click();
+  el('entry-refresh').click();
+  assert.equal(el('entry-model').textContent,'Unknown');
+  document.hidden=true;
+  events.visibilitychange();
+  document.hidden=false;
+  assert.equal(el('bmw-entry').hidden,true);
+  el('vehicle-codes').click();
+  el('entry-read').click();
+  assert.equal(el('entry-page').disabled,true);
+  assert.equal(el('entry-list').hidden,true);
+  events.pagehide();
+  assert.equal(el('bmw-entry').hidden,true);
+  scenario(0);
+  el('bmw-back').click();
+  el('bmw-next').click();
+  el('bmw-maps').click();
+  el('bmw-guide').click();
+  key('Escape');
+  el('bmw-previous').click();
+  el('bmw-vehicle').click();
+  el('vehicle-waze').click();
+  assert.equal(el('entry-model').textContent,'BMW navigation active');
+  assert.equal(el('sample-turn').disabled,true);
+  el('sample-turn').onclick();
+  assert.equal(el('entry-model').textContent,'BMW navigation active');
+  assert.equal(events.expiry,undefined);
+  el('bmw-carplay').click();
+  assert.equal(el('bmw-entry').hidden,true);
+  assert.equal(writes,0);
+});
+
+test('Favorites inside the prototype never show a previously pasted demo report', () => {
+  el('nav-faults').click();
+  paste('Engine: 1 code\nAABC21  status 08\n');
+  window.location.hash='#prototype';
+  events.hashchange();
+  key('7');
+  assert.equal(el('faults').hidden,true);
+  assert.equal(el('entry-model').textContent,'Read engine codes');
+  el('entry-read').click();
+  assert.equal(el('sample-code0').textContent,'A00100 Stored');
+  key('7');
+  assert.equal(el('entry-list').hidden,true);
+  assert.equal(el('sample-code0').textContent,'');
+  assert.equal(el('entries').children.length,1);
+  for (const [shortcut,row] of [['1','waze'],['2','waze'],['3','map'],['4','flap'],['5','sound'],['6','burble']]) {
+    key(shortcut);
+    assert.equal(el('bmw-entry').hidden,false);
+    assert.equal(el('menu-title').textContent,el('feature-'+row).textContent);
+    assert.equal(el('controls').hidden,true);
+  }
+  key('Escape');
+  assert.equal(document.activeElement,el('vehicle-burble'));
+  assert.equal(writes,0);
+});
+
+test('An unexpected read-only callback rejection fails closed through recovery', () => {
+  window.location.hash='#prototype';
+  events.hashchange();
+  el('vehicle-map').click();
+  now-=1;
+  el('entry-refresh').click();
+  assert.equal(el('recovery').hidden,false);
+  assert.equal(el('deck').hidden,true);
+  assert.equal(writes,1);
+});
+
+test('Menu language covers both pages and detail views without resetting route or focus', () => {
+  el('frame2').click();
+  el('nav-home').click();
+  el('bmw-language').focus();
+  assert.equal(key('ArrowDown'),false);
+  assert.equal(key('8'),false);
+  select('bmw-language','ru');
+  assert.equal(el('home').attrs.lang,'ru');
+  assert.equal(el('cap-vehicle').textContent,'Мой автомобиль');
+  assert.equal(el('cap-maps').textContent,'Навигация');
+  assert.equal(el('cap-phone').textContent,'Коммуникация');
+  assert.equal(el('cap-notices').textContent,'Уведомления');
+  assert.equal(el('cap-media').textContent,'Медиа/Радио');
+  el('bmw-vehicle').click();
+  assert.equal(el('menu-title').textContent,'Мой автомобиль');
+  assert.equal(el('feature-flap').textContent,'Заслонка выхлопа');
+  assert.equal(el('value-flap').textContent,'Авто');
+  assert.equal(el('bmw-waze-state').textContent,'Направо через 50 м');
+  el('vehicle-status').click();
+  scenario(3);
+  assert.equal(el('trip-data').hidden,true);
+  assert.equal(el('trip-missing').hidden,false);
+  assert.equal(el('value-status').textContent,'—');
+  assert.equal(el('bmw-unavailable').hidden,false);
+  select('bmw-language','en');
+  assert.equal(el('menu-title').textContent,'Vehicle status');
+  assert.equal(el('bmw-unavailable').hidden,false);
+  el('nav-home').click();
+  el('bmw-next').click();
+  el('bmw-notices').click();
+  select('bmw-language','ru');
+  assert.equal(el('detail-heading').textContent,'Нет уведомлений');
+  key('Escape');
+  assert.equal(document.activeElement,el('bmw-notices'));
+  el('bmw-shortcuts').click();
+  assert.equal(el('home').attrs.lang,'en');
+  assert.equal(writes,0);
+});
+
+test('Swiping changes pages but taps, vertical movement, cancellation and multiple touches do not', () => {
+  el('nav-home').click();
+  const strip = el('bmw-strip');
+  const a = {clientX:110,clientY:120};
+  const start = (touches=[a])=>strip.ontouchstart({touches});
+  const end = (clientX,clientY,cancelable=true) => {
+    let blocked=false;
+    strip.ontouchend({cancelable,changedTouches:[{clientX,clientY}],preventDefault(){blocked=true;}});
+    return blocked;
+  };
+  start();
+  assert.equal(end(80,125),false);
+  start();
+  assert.equal(end(190,20),false);
+  start([a,a]);
+  assert.equal(end(20,120),false);
+  start();
+  strip.ontouchcancel();
+  assert.equal(end(20,120),false);
+  assert.equal(el('bmw-phone').hidden,true);
+  start();
+  assert.equal(end(10,125,false),false);
+  assert.equal(document.activeElement,el('bmw-phone'));
+  el('bmw-previous').click();
+  start();
+  assert.equal(end(10,125),true);
+  assert.equal(document.activeElement,el('bmw-phone'));
+  start();
+  assert.equal(end(185,118),true);
+  assert.equal(document.activeElement,el('bmw-vehicle'));
+  start();
+  el('bmw-vehicle').click();
+  assert.equal(end(10,120),false);
+  assert.equal(el('bmw-menu').hidden,true);
+  assert.equal(writes,0);
+});
+test('BMW guidance and the Waze screen share one takeover and stop cannot resume old pixels', () => {
+  window.location.hash='#bmw';
+  load();
+  assert.equal(el('home').hidden,false);
+  el('bmw-next').click();
+  el('bmw-maps').click();
+  key('ArrowRight');
+  key('Enter');
+  assert.equal(el('takeover').attrs['aria-checked'],'true');
+  assert.equal(el('projection').hidden,true);
+  assert.equal(el('bmw-route').attrs.visibility,'visible');
+  assert.equal(el('bmw-waze-art').src,frames[4].input);
+  assert.equal(el('bmw-waze-state').textContent,'Waze on standby');
+  assert.equal(el('bmw-guide').textContent,'Stop BMW guidance');
+  key('Escape');
+  assert.equal(el('bmw-guidance').textContent,'Guidance active');
+  el('bmw-carplay').click();
+  assert.equal(el('frame2').disabled,true);
+  assert.equal(el('projection').hidden,true);
+  el('nav-home').click();
+  el('bmw-maps').click();
+  el('bmw-guide').click();
+  assert.equal(el('bmw-waze-state').textContent,'No active route');
+  assert.equal(el('bmw-guide').textContent,'Start BMW guidance');
+  assert.equal(el('bmw-route').attrs.visibility,'hidden');
+  assert.match(el('bmw-info').textContent,/No route/);
+  key('1');
+  assert.equal(el('projection').hidden,true);
+  assert.equal(el('frame2').disabled,false);
+  el('frame2').click();
+  assert.equal(el('projection').src,frames[2].output);
+  el('takeover').click();
+  events.hashchange();
+  assert.equal(el('bmw-route').attrs.visibility,'visible');
+  el('bmw-first').click();
+  el('bmw-vehicle').click();
+  el('vehicle-status').click();
+  scenario(3);
+  assert.equal(el('bmw-samples').hidden,true);
+  assert.equal(el('bmw-unavailable').hidden,false);
+  scenario(0);
+  assert.equal(el('bmw-samples').hidden,false);
+  assert.equal(writes,0);
+});
+
+test('BMW links respect open dialogs and discard local frames before presenting the demo map', async () => {
+  window.location.hash='#bmw';
+  el('nav-bm3').click();
+  el('choice7').click();
+  events.hashchange();
+  assert.equal(el('ask').open,true);
+  assert.equal(el('home').hidden,true);
+  el('cancel').click();
+  el('nav-waze').click();
+  await upload(png(frames[3].input));
+  assert.ok(el('local-source').pixels);
+  events.hashchange();
+  assert.equal(el('bmw-menu').hidden,false);
+  assert.equal(el('local-source').pixels,undefined);
+  assert.equal(el('local-hud').pixels,undefined);
+  assert.equal(el('bmw-waze-art').src,frames[0].input);
+  assert.equal(writes,0);
+});
+
+function select(id, value) {
+  const field = el(id);
+  field.value = String(value);
+  field.onchange();
+}
+
+test('Split screen follows the current turn, hides the next turn on handoff and never uses private images', async () => {
+  const pane = el('split-panel');
+  assert.equal(pane.hidden,true);
+  assert.equal(el('deck').attrs['data-split'],'map');
+  for (let i=0;i<5;i++) {
+    el('frame'+i).click();
+    el(i%2 ? 'nav-faults' : 'nav-bm3').click();
+    assert.equal(pane.hidden,false);
+    assert.equal(el('split-image').src,frames[i].input);
+    assert.equal(el('split-image').hidden,i===4);
+    assert.equal(el('split-next').hidden,i>=3);
+    if (i===4) assert.equal(el('split-state').textContent,'HUD clear');
+    else assert.equal(el('split-street').textContent,i===3?'Żurawia':'Łazienkowska');
+    el('split-turn').click();
+    assert.equal(pane.hidden,true);
+    assert.equal(el('navigation').hidden,false);
+  }
+  el('frame1').click();
+  await upload();
+  el('nav-bm3').click();
+  assert.equal(el('local-source').pixels,undefined);
+  assert.equal(el('split-image').src,frames[1].input);
+  el('split-edit').click();
+  el('split-mode').value='arrow';
+  el('options-save').click();
+  assert.equal(el('split-label').textContent,'Turn arrow');
+  assert.equal(el('split-image').hidden,true);
+  assert.equal(el('split-arrow').hidden,false);
+  assert.equal(el('split-icon').attrs.href,'#right');
+  el('split-turn').click();
+  el('frame3').click();
+  assert.equal(el('split-icon').attrs.href,'#left');
+  el('takeover').click();
+  el('nav-faults').click();
+  assert.equal(el('split-state').textContent,'Factory navigation');
+  assert.equal(el('split-image').hidden,true);
+  assert.equal(el('split-next').hidden,true);
+  assert.equal(el('split-street').textContent,'');
+  assert.equal(el('split-image').src,frames[4].input);
+  assert.equal(el('split-arrow').hidden,true);
+  el('split-turn').click();
+  el('takeover').click();
+  el('nav-faults').click();
+  assert.equal(el('split-image').hidden,true);
+  el('split-edit').click();
+  el('split-mode').value='compact';
+  el('options-save').click();
+  assert.equal(pane.hidden,true);
+  assert.equal(document.activeElement,el('edit-options'));
+  el('reset').click();
+  assert.equal(el('deck').attrs['data-split'],'map');
+  assert.equal(writes,0);
+});
+
+test('A numbered key can only focus a view. No refresh, reading, request or clear is issued', () => {
+  el('nav-bm3').click();
+  el('choice7').click();
+  assert.equal(key('5'),false);
+  assert.equal(el('ask').open,true);
+  el('cancel').click();
+  const status=el('control-status').textContent;
+  for (const [i,row] of ['map','flap','sound','burble'].entries()) {
+    assert.equal(key(String(i+3)),true);
+    assert.equal(document.activeElement,el('row-'+row));
+    assert.equal(el('ask').open,false);
+    assert.equal(el('control-status').textContent,status);
+    assert.equal(el('map').textContent,'Map 1');
+  }
+  assert.equal(key('7'),true);
+  assert.equal(el('faults').hidden,false);
+  assert.equal(el('entries').children.length,0);
+  assert.equal(el('tile-count').textContent,'Not read');
+  assert.equal(key('1',{repeat:true}),true);
+  assert.equal(key('1',{ctrlKey:true}),false);
+  el('read').click();
+  el('repair').click();
+  el('arm').click();
+  assert.equal(key('2'),false);
+  assert.equal(el('ask').open,true);
+  el('cancel').click();
+  assert.equal(el('entries').children.length,3);
+  assert.equal(key('8'),true);
+  assert.equal(el('home').hidden,false);
+  assert.equal(el('bmw-menu').hidden,false);
+  el('bmw-shortcuts').click();
+  el('sort-tiles').click();
+  assert.equal(key('7'),false);
+  assert.equal(el('fav7').disabled,true);
+  assert.equal(el('edit-options').disabled,true);
+  el('sort-tiles').click();
+  el('fav1').click();
+  assert.equal(el('view-label').textContent,'');
+  el('fav2').click();
+  assert.equal(el('route-grid').attrs['data-view'],'compare');
+  key('2');
+  assert.equal(el('route-grid').attrs['data-view'],'compare');
+  key('1');
+  assert.equal(el('route-grid').attrs['data-view'],'driver');
+  key('2');
+  el('reset').click();
+  assert.equal(el('route-grid').attrs['data-view'],'driver');
+  el('scenario').focus();
+  assert.equal(key('3'),false);
+  el('nav-faults').click();
+  paste('Engine: 1 code\n123456  status 08\n');
+  key('3');key('7');
+  assert.equal(el('tile-count').textContent,'Local report');
+  assert.equal(el('review').hidden,true);
+  assert.equal(el('ask').open,false);
+  assert.equal(writes,0);
+});
+
+test('From a recalled row, the first arrow enters that setting or points to Refresh', () => {
+  for (const [digit,left,right] of [['4',3,1],['3',7,4],['5',9,8],['6',13,10]]) {
+    key(digit);
+    key('ArrowLeft');
+    assert.equal(document.activeElement,el('choice'+left));
+    key(digit);
+    key('ArrowRight');
+    assert.equal(document.activeElement,el('choice'+right));
+    assert.equal(el('ask').open,false);
+  }
+  key('4'); key('ArrowLeft'); key('Enter');
+  assert.match(el('question').textContent,/Exhaust flap · Closed/);
+  el('cancel').click();
+  scenario(2);
+  key('5');key('ArrowRight');
+  assert.equal(document.activeElement,el('refresh'));
+  key('4');key('ArrowLeft');
+  assert.equal(document.activeElement,el('choice3'));
+  scenario(0);
+  el('choice7').click(); el('confirm').click();
+  assert.equal(el('map').textContent,'Map 4');
+  key('8');
+  now+=20000;
+  key('4');
+  assert.equal(el('map').textContent,'Unknown');
+  assert.equal(el('control-status').textContent,'Request expired');
+  key('ArrowLeft');
+  assert.equal(document.activeElement,el('refresh'));
+  key('Enter');
+  assert.equal(el('map').textContent,'Map 4');
+});
+
+test('Options stage multiple assignments and discard on cancel, focus loss or reset', () => {
+  const change = () => {
+    el('edit-options').click();
+    assert.equal(el('fav-destination').value,'1');
+    assert.equal(key('Escape'),false);
+    assert.equal(key('7'),false);
+    window.location.hash='#menu';
+    events.hashchange();
+    assert.equal(el('home').hidden,true);
+    el('split-mode').value='compact';
+    select('fav-destination',7);
+    select('fav-slot',2);
+    select('fav-destination',8);
+    select('fav-slot',1);
+    assert.equal(el('fav-destination').value,'7');
+  };
+  change(); escape('options');
+  change(); el('options-cancel').click();
+  change(); events.pagehide();
+  change(); document.hidden=true; events.visibilitychange(); document.hidden=false;
+  change(); el('options-save').click();
+  assert.equal(el('fav1').title,'Engine codes');
+  assert.equal(el('favtext1').textContent,'Engine codes');
+  assert.equal(el('fav2').disabled,true);
+  assert.equal(key('2'),true);
+  assert.equal(el('navigation').hidden,false);
+  key('1');
+  assert.equal(el('faults').hidden,false);
+  assert.equal(el('split-panel').hidden,true);
+  el('edit-options').click();
+  assert.equal(el('split-mode').value,'compact');
+  el('options-save').click();
+  el('reset').click();
+  assert.equal(el('fav2').disabled,false);
+  assert.equal(el('fav1').title,'Waze HUD');
+  assert.equal(writes,0);
+});
+
+test('Tile ordering follows focus and resets without persisting or performing an action', () => {
+  const order = () => el('tiles').children.map(tile=>tile.id);
+  window.location.hash='#menu';
+  load();
+  assert.equal(el('home').hidden,false);
+  el('sort-tiles').click();
+  assert.equal(el('tile-prev').hidden,false);
+  assert.equal(el('sort-tiles').attrs['aria-pressed'],'true');
+  el('tile-2').click();
+  assert.equal(el('home').hidden,false);
+  el('tile-next').click();
+  assert.deepEqual(order(),['tile-2','tile-0','tile-1']);
+  assert.match(el('menu-live').textContent,/position 1 of 3/);
+  el('tile-prev').click();
+  key('ArrowLeft');
+  assert.deepEqual(order(),['tile-0','tile-2','tile-1']);
+  assert.equal(key('Enter'),true);
+  assert.equal(el('tile-next').hidden,true);
+  assert.equal(el('sort-tiles').attrs['aria-pressed'],'false');
+  key('ArrowDown');
+  assert.equal(document.activeElement,el('tile-1'));
+  el('sort-tiles').click();
+  el('sort-tiles').click();
+  assert.equal(el('home').hidden,false);
+  el('sort-tiles').click();
+  assert.equal(key('Escape'),true);
+  assert.equal(el('tile-prev').hidden,true);
+  el('reset').click();
+  assert.deepEqual(order(),['tile-0','tile-1','tile-2']);
+  assert.equal(el('tile-count').textContent,'Not read');
+  assert.equal(el('ask').open,false);
+  assert.equal(writes,0);
+});
+
+test('A menu link in the current tab cannot interrupt a dialog or trigger a request', () => {
+  window.location.hash='#menu';
+  for (const [open,dialog,close] of [
+    ['open-png','photo','close-png'],['paste','reader','discard'],['choice7','ask','cancel']
+  ]) {
+    el(open).click();
+    events.hashchange();
+    assert.equal(el('home').hidden,true);
+    assert.equal(el(dialog).open,true);
+    el(close).click();
+    if (dialog==='photo') el('nav-faults').click();
+    if (dialog==='reader') el('nav-bm3').click();
+  }
+  assert.equal(el('map').textContent,'Map 1');
+  window.location.hash='#other';
+  events.hashchange();
+  assert.equal(el('home').hidden,true);
+  window.location.hash='#menu';
+  events.hashchange();
+  assert.equal(document.activeElement,el('tile-1'));
+  assert.equal(el('home').hidden,false);
+  assert.equal(writes,0);
+});
+
+test('A direct return to the menu disposes of a local frame and remains recoverable', async () => {
+  await upload();
+  el('back-0').click();
+  assert.equal(el('local-source').hidden,true);
+  assert.equal(el('local-source').pixels,undefined);
+  assert.equal(el('tile-map').src,frames[0].input);
+  el('bmw-shortcuts').click();
+  el('tiles').replaceChildren=()=>{throw new Error(privateMarker);};
+  el('sort-tiles').click();
+  key('ArrowRight');
+  const data=JSON.parse(storage.get(reportKey));
+  assert.equal(data.screen,'home');
+  assert.equal(data.operation,'arrange');
+  assert.equal(events.tick,undefined);
+  assert.equal(el('deck').hidden,true);
+  assert(!storage.get(reportKey).includes(privateMarker));
+});
+
 test('The driver illustration and comparison share the current route, priority and scenario', () => {
   const grid=el('route-grid');
   assert.match(html,/id="route-grid" data-view="driver"/);
@@ -254,10 +1088,9 @@ test('The driver illustration and comparison share the current route, priority a
   assert.equal(el('view-icon').attrs.href,'#compare');
   assert.equal(el('view-label').textContent,'Compare');
   assert.equal(el('projection').hidden,true);
-  assert.equal(el('source').src,frames[3].input);
+  assert.equal(el('source').src,frames[4].input);
   el('takeover').click();
-  assert.equal(el('projection').src,frames[3].output);
-  el('frame4').click();
+  assert.equal(el('projection').src,frames[4].output);
   el('view-toggle').click();
   assert.equal(el('projection').hidden,true);
   for (const [i,label] of ['P','D','P','–','P'].entries()) {
@@ -294,9 +1127,18 @@ test('All five steps use the tested source and masked pixels. Factory priority h
   assert.equal(el('projection').hidden,true);
   assert.match(el('handback').textContent,/Factory/);
   el('frame3').click();
-  assert.equal(el('source').src,frames[3].input);
+  key('ArrowLeft');
+  for (let i=0;i<5;i++) {
+    assert.equal(el('frame'+i).disabled,true);
+    assert.equal(el('frame'+i).attrs['aria-pressed'],'false');
+  }
+  assert.equal(el('open-png').disabled,true);
+  assert.equal(el('source').src,frames[4].input);
   assert.equal(el('projection').hidden,true);
   el('takeover').click();
+  view(4);
+  assert.match(el('reason').textContent,/new turn/);
+  el('frame3').click();
   view(3);
   assert.match(el('street').textContent,/Żurawia/);
   el('reset').click();
@@ -572,16 +1414,342 @@ test('The actual WASM mask produces each expected HUD from the local sample PNGs
     } else assert.equal(el('local-hud').pixels,undefined);
     el('takeover').click();
     assert.equal(el('local-hud').hidden,true);
-    assert.equal(el('local-source').hidden,false);
+    assert.equal(el('local-source').hidden,true);
     el('takeover').click();
-    assert.equal(el('local-hud').hidden,i===4);
-    el('open-png').click();
+    assert.equal(el('local-hud').hidden,true);
+    assert.equal(el('projection').hidden,true);
     assert.equal(el('local-source').pixels,undefined);
     assert.equal(el('local-hud').pixels,undefined);
+    el('frame0').click();
     assert.equal(el('projection').hidden,false);
   }
   assert.equal(decodes,5);
   assert.equal(closed,5);
+});
+
+// A clip can come from the five deterministic frames or a private File.
+const oneFrame = 64800;
+function i420(index) {
+  const rgba=fixture(png(frames[index].input));
+  const raw=Buffer.alloc(oneFrame,128);
+  for (let i=0;i<288*150;i++) raw[i]=rgba[4*i+1];
+  return raw;
+}
+function clipFile(...files) {
+  const field=el('clip-picker');
+  field.files=files;
+  field.value=privateMarker;
+  return field.onchange();
+}
+function seekTo(n) {
+  el('frame-slider').value=String(n);
+  return el('frame-slider').oninput();
+}
+function startClip(blind=false) {
+  el('open-png').click();
+  el('blind').checked=blind;
+  return el('demo-clip').click();
+}
+function erased() {
+  assert.equal(el('clip-bar').hidden,true);
+  assert.equal(el('demo-route').hidden,false);
+  assert.equal(el('local-source').pixels,undefined);
+  assert.equal(el('local-hud').pixels,undefined);
+  assert.equal(el('save-labels').href,undefined);
+  assert.equal(el('clip-count').textContent,'');
+  for (const id of ['expect-turn','expect-clear'])
+    assert.equal(el(id).attrs['aria-pressed'],'false');
+}
+
+test('The offline demo clip uses independent crops and exact frame selection without a file', async () => {
+  await startClip();
+  assert.equal(el('photo').open,false);
+  assert.equal(el('clip-bar').hidden,false);
+  assert.equal(el('demo-route').hidden,true);
+  assert.equal(el('review-tools').hidden,true);
+  assert.equal(el('route-grid').attrs['data-view'],'compare');
+  assert.equal(el('prev-frame').disabled,true);
+  assert.equal(el('frame-action').textContent,'Discard clip');
+  for (const i of [1,3,4,0,2]) {
+    await seekTo(i+1);
+    assert.equal(el('clip-count').textContent,'Frame '+(i+1)+' / 5');
+    assert.equal(el('next-frame').disabled,i===4);
+    assert.equal(el('local-hud').hidden,i===4);
+    assert.equal(el('projection').hidden,true);
+    assert.equal(el('street').textContent,'Demo · Grayscale');
+    const raw=i420(i);
+    const image=el('local-source').pixels;
+    for (let j=0;j<288*150;j++) {
+      if (image[j*4]!==raw[j] || image[j*4+1]!==raw[j] || image[j*4+2]!==raw[j])
+        assert.fail('Changed I420 source pixel');
+    }
+    if (i===4) assert.equal(el('local-hud').pixels,undefined);
+    else {
+      const pixels=el('local-hud').pixels;
+      // This is a grayscale clip. Compare it with the native result for
+      // exactly this I420 source, including all alpha and edge pixels.
+      const expected=require('node:child_process').execFileSync('build/card',['i420','pixels'],{
+        input:raw,stdio:['pipe','pipe','pipe']
+      });
+      assert.equal(expected.length,286*150*4);
+      for (let j=0;j<pixels.length;j+=4)
+        if (pixels[j]!==expected[j+2] || pixels[j+1]!==expected[j+1] ||
+            pixels[j+2]!==expected[j] || pixels[j+3]!==expected[j+3])
+          assert.fail('Changed I420 HUD pixel');
+    }
+  }
+  await el('prev-frame').click();
+  assert.equal(el('frame-slider').value,'2');
+  await el('next-frame').click();
+  assert.equal(el('frame-slider').value,'3');
+  assert.equal(key('ArrowRight'),true);
+  assert.equal(el('frame-slider').value,'4');
+  el('frame-slider').focus();
+  assert.equal(key('ArrowRight'),false);
+  el('open-png').click();
+  erased();
+  assert.equal(writes,0);
+});
+
+test('Private files are sized before reading and only the selected 64800 byte slice enters the converter', async () => {
+  el('open-png').click();
+  el('choose-clip').click();
+  assert.equal(el('clip-picker').chosen,true);
+  for (const files of [[],[{},{}],[{size:NaN}],[{size:0}],[{size:64900}],[{size:601*oneFrame}]]) {
+    await clipFile(...files);
+    assert.equal(el('clip-error').hidden,false);
+    assert.equal(el('photo').open,true);
+    assert.equal(el('clip-picker').value,'');
+  }
+  const ranges=[];
+  let latest;
+  const file={size:600*oneFrame,name:privateMarker,slice(a,b) {
+    ranges.push([a,b]);
+    return {arrayBuffer(){
+      latest=Uint8Array.from(i420(a===0 ? 1 : 4));
+      return latest.buffer;
+    }};
+  }};
+  await clipFile(file);
+  assert.equal(el('street').textContent,'Local file · Private');
+  assert.equal(el('frame-slider').max,'600');
+  assert.equal(el('clip-error').hidden,true);
+  assert(latest.every(v=>v===0));
+  await seekTo(600);
+  assert(latest.every(v=>v===0));
+  assert.equal(el('local-hud').hidden,true);
+  assert.deepEqual(ranges,[[0,oneFrame],[599*oneFrame,600*oneFrame]]);
+  el('takeover').click();
+  erased();
+  el('takeover').click();
+  assert.equal(el('projection').hidden,true);
+  assert.equal(writes,0);
+});
+
+test('Blind labels come from the reviewer, survive seeking and export one LF-terminated bit per frame', async () => {
+  await startClip(true);
+  assert.equal(el('review-tools').hidden,false);
+  assert.equal(el('reveal-clip').disabled,true);
+  assert.equal(el('save-labels').hidden,true);
+  for (let i=0;i<5;i++) {
+    assert.equal(el('local-hud').hidden,true);
+    assert.equal(el('local-hud').pixels,undefined);
+    assert.equal(el('handback').textContent,'HUD hidden');
+    assert.equal(el('direction').textContent,'Source frame');
+    assert.equal(el('expect-turn').attrs['aria-pressed'],'false');
+    assert.equal(el('expect-clear').attrs['aria-pressed'],'false');
+    await el(i===4 ? 'expect-clear' : 'expect-turn').click();
+  }
+  assert.equal(el('reveal-clip').disabled,false);
+  await seekTo(4);
+  assert.equal(el('expect-turn').attrs['aria-pressed'],'true');
+  el('expect-clear').click();
+  el('expect-turn').click();
+  await el('reveal-clip').click();
+  assert.equal(el('save-labels').hidden,false);
+  assert.equal(el('label-actions').hidden,true);
+  assert.equal(el('local-hud').hidden,false);
+  assert.equal(el('clip-count').textContent,'Frame 1 / 5');
+  assert.equal(el('label-count').textContent,'0 of 5 differ');
+  assert.equal(el('next-difference').hidden,true);
+  assert.equal(el('clip-status').textContent,'Matches your label');
+  assert.equal(decodeURIComponent(el('save-labels').href.split(',')[1]),'1\n1\n1\n1\n0\n');
+  el('open-png').click();
+  erased();
+  el('open-png').click();
+  el('blind').checked=true;
+  await clipFile(new Blob([i420(3),i420(4)]));
+  await el('expect-clear').click();
+  await el('expect-turn').click();
+  await el('reveal-clip').click();
+  assert.equal(el('clip-status').textContent,'Unexpected turn');
+  assert.equal(el('label-count').textContent,'2 of 2 differ');
+  assert.equal(el('next-difference').hidden,false);
+  assert.equal(decodeURIComponent(el('save-labels').href.split(',')[1]),'0\n1\n');
+  await el('next-difference').click();
+  assert.equal(el('clip-status').textContent,'Turn missing');
+  assert.equal(el('local-hud').hidden,true);
+  await el('next-difference').click();
+  assert.equal(el('clip-status').textContent,'Unexpected turn');
+  el('fav7').click();
+  assert.equal(el('next-difference').hidden,true);
+  el('next-difference').onclick();
+  erased();
+  assert.equal(writes,0);
+});
+
+test('Jumping across matching frames finds the next discrepancy and wraps', async () => {
+  await startClip(true);
+  for (const id of ['turn','clear','turn','turn','turn']) await el('expect-'+id).click();
+  await el('reveal-clip').click();
+  assert.equal(el('clip-count').textContent,'Frame 2 / 5');
+  await el('next-difference').click();
+  assert.equal(el('clip-count').textContent,'Frame 5 / 5');
+  await el('next-difference').click();
+  assert.equal(el('clip-count').textContent,'Frame 2 / 5');
+});
+
+test('Unavailable, partial and over-budget frames immediately retire the last picture', async () => {
+  const noisy=Buffer.alloc(oneFrame);
+  noisy.fill(128,88*288);
+  for (let y=1;y<88;y++) for (let x=60;x<222;x++) noisy[288*y+x]=x;
+  el('open-png').click();
+  await clipFile(new Blob([i420(0),noisy]));
+  assert.equal(el('local-hud').hidden,false);
+  await seekTo(2);
+  assert.match(el('clip-status').textContent,/too large/);
+  assert.equal(el('local-source').pixels,undefined);
+  assert.equal(el('local-hud').pixels,undefined);
+  el('reset').click();erased();
+  for (const bytes of [()=>Promise.reject(new Error(privateMarker)),()=>new ArrayBuffer(23)]) {
+    el('open-png').click();
+    el('blind').checked=true;
+    await clipFile({size:oneFrame,slice(){return {arrayBuffer:bytes};}});
+    assert.equal(el('clip-status').textContent,'Frame unreadable');
+    assert.equal(el('expect-turn').disabled,true);
+    assert.equal(el('reveal-clip').disabled,true);
+    assert.equal(el('local-source').pixels,undefined);
+    assert.equal(el('local-hud').pixels,undefined);
+    events.pagehide();erased();
+  }
+  assert.equal(writes,0);
+});
+
+test('Delayed seek and read errors cannot replace a later frame or cross a screen change', async () => {
+  let done,fail;
+  const file={size:oneFrame*2,slice(start) {
+    if (start) return new Blob([i420(4)]);
+    return {arrayBuffer:()=>new Promise((resolve,reject)=>{done=resolve;fail=reject;})};
+  }};
+  el('open-png').click();
+  const first=clipFile(file);
+  const raw=Uint8Array.from(i420(0));
+  await seekTo(2);
+  done(raw.buffer);await first;
+  assert(raw.every(n=>n===0));
+  assert.equal(el('local-hud').hidden,true);
+  assert.equal(el('frame-slider').value,'2');
+  const second=seekTo(1);
+  el('nav-bm3').click();
+  fail(new TypeError(privateMarker));await second;
+  erased();
+  assert.equal(writes,0);
+});
+
+test('A failed reread invalidates prior evidence and cannot count as a match', async () => {
+  let playable=true;
+  const file={size:2*oneFrame,slice(position) {
+    return new Blob([playable || !position ? i420(0) : new Uint8Array()]);
+  }};
+  el('open-png').click();
+  el('blind').checked=true;
+  await clipFile(file);
+  el('reveal-clip').onclick();
+  assert.equal(el('save-labels').href,undefined);
+  await el('expect-turn').click();
+  await el('expect-turn').click();
+  assert.equal(el('reveal-clip').disabled,false);
+  playable=false;
+  await seekTo(2);
+  el('expect-turn').onclick();
+  await seekTo(1);
+  assert.equal(el('reveal-clip').disabled,true);
+  assert.equal(el('label-count').textContent,'1 of 2 labeled');
+  playable=true;
+  await seekTo(2);
+  await el('expect-turn').click();
+  await el('reveal-clip').click();
+  assert.equal(el('label-count').textContent,'0 of 2 differ');
+  playable=false;
+  await seekTo(2);
+  await seekTo(1);
+  assert.equal(el('label-count').textContent,'Recheck frame 2');
+  assert.equal(el('save-labels').href,undefined);
+  assert.equal(el('save-labels').hidden,true);
+  playable=true;
+  await seekTo(2);
+  assert.equal(el('label-count').textContent,'0 of 2 differ');
+  assert.equal(el('save-labels').hidden,false);
+  assert.equal(writes,0);
+});
+
+test('Invalid seeks and late file, seek and label handlers cannot revive discarded input', async () => {
+  await startClip();
+  for (const pos of [0,6,'bad',1.5]) await seekTo(pos);
+  assert.equal(el('clip-count').textContent,'Frame 1 / 5');
+  el('open-png').click();
+  el('prev-frame').onclick();
+  el('expect-clear').onclick();
+  el('reveal-clip').onclick();
+  await seekTo(2);
+  await pick(new Blob([sample]));
+  await clipFile(new Blob([i420(0)]));
+  erased();
+  assert.equal(writes,0);
+});
+
+test('A missing pointer in any clip path stops before writing or reading address zero', async () => {
+  for (const name of ['clipInput','clipSource','clipHud']) {
+    const {Instance}=saved.WebAssembly;
+    global.WebAssembly = { ...saved.WebAssembly, Module:saved.WebAssembly.Module,
+      Instance:class {
+        constructor(module) {
+          this.exports={...new Instance(module).exports,[name]:()=>0};
+        }
+      }
+    };
+    try { mount(); } finally { global.WebAssembly=saved.WebAssembly; }
+    await startClip();
+    assert.equal(el('local-source').pixels,undefined);
+    assert.equal(el('local-hud').pixels,undefined);
+    assert.equal(report().kind,'range');
+    assert.equal(el('deck').hidden,true);
+  }
+});
+
+test('An unexpected demo rendering failure takes the recovery path', async () => {
+  document.createElement=()=>{throw new TypeError(privateMarker);};
+  await startClip();
+  assert.equal(report().operation,'clip');
+  assert.equal(el('clip-status').textContent,'');
+  assert.equal(writes,1);
+});
+
+test('A rendering fault in a clip erases both canvases, the file and any label download', async () => {
+  await startClip(true);
+  for (let n=0;n<5;n++) await el('expect-turn').click();
+  await el('reveal-clip').click();
+  assert.ok(el('save-labels').href);
+  el('local-source').getContext=()=>{throw new TypeError(privateMarker);};
+  await seekTo(1);
+  assert.equal(el('local-source').pixels,undefined);
+  assert.equal(el('local-hud').pixels,undefined);
+  assert.equal(el('save-labels').href,undefined);
+  assert.equal(report().operation,'clip');
+  assert.equal(el('label-count').textContent,'');
+  assert.equal(el('clip-count').textContent,'');
+  assert.equal(el('expect-turn').attrs['aria-pressed'],'false');
+  assert.equal(writes,1);
 });
 
 test('Local frames leave no canvas data after screen, scenario, route and page changes', async () => {

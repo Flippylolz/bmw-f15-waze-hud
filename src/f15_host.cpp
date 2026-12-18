@@ -199,6 +199,10 @@ struct Instance {
     ui.disconnect();
     wipe(reinterpret_cast<unsigned char*>(&buffer),sizeof buffer);
   }
+  void back() {
+    ui.back();
+    wipe(reinterpret_cast<unsigned char*>(&buffer),sizeof buffer);
+  }
   bool advance(uint64_t now) {
     if (now<last) {
       disconnect();
@@ -308,8 +312,16 @@ int f15_host_disconnect(f15_host *h) {
 int f15_host_back(f15_host *h) {
   Call call(h);
   if (!call.p) return 0;
-  call.p->ui.back();
+  call.p->back();
   return 1;
+}
+int f15_host_show_readonly(f15_host *h,uint32_t app,uint32_t state,uint64_t now) {
+  Call call(h);
+  // Rejected display calls must not age another session's pending confirmation.
+  if (!call.p || !call.p->ui.dedicatedDisplay() || !call.p->advance(now)) return 0;
+  if (call.p->ui.showReadOnly(menu::App(app),state)) return 1;
+  call.p->back();
+  return 0;
 }
 int f15_host_enabled(f15_host *h,uint32_t app,uint32_t state,uint32_t action) {
   Call call(h);

@@ -14,6 +14,7 @@ class PlayerStream final : private BitmapStream {
   using BitmapStream::showing;
   using BitmapStream::step;
   using BitmapStream::encoding_failed;
+  using BitmapStream::expired;
 
  private:
   const pip::HvIo io;

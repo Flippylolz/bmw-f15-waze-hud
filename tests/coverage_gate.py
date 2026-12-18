@@ -19,7 +19,9 @@ ROOT = Path(__file__).resolve().parents[1]
 C_EXTENSIONS = {".c", ".h", ".cc", ".cpp", ".hpp", ".cxx", ".m", ".mm"}
 BINS = ("lab", "most", "profiles", "card", "fixturegen", "card_faults", "fixture_faults",
         "carplay", "controls", "faults", "idrive", "suite", "host", "host98", "host_rescue",
-        "deck_view", "recovery", "recovery_io", "replay", "replay_faults")
+        "deck_view", "vehicle_dispatch", "recovery", "recovery_io", "replay", "replay_faults", "menu_replay",
+        "carplay_host", "carplay_host98", "arbiter_compat", "receiver_reader", "receiver_writer",
+        "mac_decoder", "f15-receiver", "receiver_faults")
 
 
 def require(ok, message):
@@ -158,7 +160,8 @@ def measured_python():
         runpy.run_path(str(Path(source).resolve()))
     execute("audit.py")
     execute("build_id.py")
-    for suite in ("upstream.py", "refresh_pr.py", "scan_cases.py"):
+    for suite in ("upstream.py", "refresh_pr.py", "scan_cases.py", "route_check.py", "backup_check.py",
+                  "bench_install.py", "bench_package.py", "menu_descriptors.py", "menu_profile.py"):
         runpy.run_path(str((Path("tests") / suite).resolve()), run_name="__main__")
     execute("preview.py", error="Run make preview")
     execute("preview.py", "other", "--check", error="Expected a local build")
@@ -265,7 +268,7 @@ def run():
     original = Path.cwd()
     with tempfile.TemporaryDirectory(prefix="f15-coverage-") as tmp:
         stage = Path(tmp).resolve()
-        for directory in ("src","tools","tests","docs","patches","fixtures","vendor"):
+        for directory in ("src","tools","tests","docs","hmi","patches","fixtures","vendor"):
             shutil.copytree(ROOT / directory, stage / directory,
                             ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
         for file in ("Makefile", "SOURCES.md"):
@@ -281,7 +284,22 @@ def run():
                 env.pop(name, None)
             command("make", "-j", "4", "CC=clang", "CXX=clang++", "D=build", "COV=1",
                     "SAN=0", "verify", "build/fixturegen", "build/card_faults", "build/fixture_faults",
-                    "build/replay_faults", "build/cockpit.wasm", env=env)
+                    "build/replay_faults", "build/cockpit.wasm", "receiver", "bench-release", env=env)
+            # Run the live deadline checks without competing with other suites.
+            command("make", "-j", "4", "CC=clang", "CXX=clang++", "D=build", "COV=1",
+                    "SAN=0", "receiver-test", env=env)
+            # Make an obsolete member in this disposable release archive.
+            # Rebuilding must discard it even if the archive looks up to date.
+            archive = stage / "build-release" / "libf15_carplay.a"
+            extra = stage / "obsolete.o"
+            shutil.copyfile(stage / "build-release" / "src" / "f15_recovery_file.o", extra)
+            command("ar", "rcs", str(archive), str(extra))
+            require("obsolete.o" in command("ar", "-t", str(archive), capture=True), "missing test member")
+            command("make", "-j", "4", "bench-release", env=env)
+            members = command("ar", "-t", str(archive), capture=True).splitlines()
+            require([m for m in members if not m.startswith("__.SYMDEF")] ==
+                    ["f15_carplay_host.o", "f15_6wa.o", "f15_receiver_reader.o",
+                     "f15_receiver_writer.o", "f15_mac_decoder.o"], "unexpected SDK member")
             redraw = stage / "build" / "redraw"
             (redraw / "fixtures").mkdir(parents=True)
             command(str(stage / "build" / "fixturegen"), cwd=redraw,

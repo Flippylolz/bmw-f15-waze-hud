@@ -41,13 +41,23 @@ class BitmapStream {
   bool active() const { return live; }
   bool pending() const { return queued; }
   bool showing() const { return visible; }
+  // Only an accepted picture has a deadline. Keep the original capture
+  // time even if a newer submission is waiting for the display.
+  uint64_t shown_until_ms() const noexcept {
+    if (!visible || shown_at>UINT64_MAX-MaxAgeMs) return 0;
+    return shown_at+MaxAgeMs;
+  }
   // Only for the most recent step. Oversized pictures are ordinary rejects.
   bool encoding_failed() const { return encoder_error; }
+  // Distinguish an age deadline from a valid picture with no turn banner.
+  bool expired() const { return timed_out; }
 
-  // nullptr advances the clock between decoded frames. An explicit stop
-  // terminates this particular session, even while the renderer is busy.
-  Delivery step(const Selection& cfg, const Decoded* in, uint64_t now, bool stop=false) {
+  // nullptr advances the clock between decoded frames. A real timer can
+  // retry queued pixels. A discarded input can only advance their age.
+  Delivery step(const Selection& cfg, const Decoded* in, uint64_t now,
+                bool stop=false, bool retry=true) {
     encoder_error=false;
+    timed_out=false;
     if (!live) return Delivery::Ignored;
     if (cfg.state==State::Occupied || cfg.state==State::Incompatible) {
       // The end callback can clear. The arbiter handles a transfer.
@@ -59,27 +69,33 @@ class BitmapStream {
       unlink(true);
       return Delivery::Ended;
     }
-    if (in && (in->session!=id || in->feed!=Feed::Secondary)) return Delivery::Ignored;
     clock=now;
-    if (io.idle) io.idle(io.context);
     // A genuinely new turn can replace an expired one on the same tick.
     // A duplicate, failed or blocked update must never extend the old turn.
-    const bool expired=(visible && now-shown_at>=MaxAgeMs) || (queued && now-pending_at>=MaxAgeMs);
-    if (expired && (!in || in->status!=1 || in->captured_ms<=previous))
-      return expire(cfg,now);
-    if (!in || in->status==0)
-      return deliver(adapter.step(cfg,nullptr,now),0);
-    if (in->status!=1) return fail(cfg,now);
-    if (seen && in->captured_ms<=previous)
-      return deliver(adapter.step(cfg,nullptr,now),0);
+    const bool due=(visible && now-shown_at>=MaxAgeMs) || (queued && now-pending_at>=MaxAgeMs);
+    // The host clock runs independently of the picture source. An unrelated
+    // callback may retire a stale turn but can never publish or retry one.
+    if (in && (in->session!=id || in->feed!=Feed::Secondary))
+      return due ? retire(Delivery::Cleared) : Delivery::Ignored;
+    if (!in && !retry)
+      return due ? retire(Delivery::Cleared) : Delivery::Waiting;
+    if (io.idle) io.idle(io.context);
+    if (due && (!in || in->status!=1 || in->captured_ms<=previous))
+      return retire(Delivery::Cleared);
+    if (!in) return deliver(adapter.step(cfg,nullptr,now),0);
+    // The decoder may need more bytes for this timestamp. Leave the
+    // picture slot open. Only a timer may retry the previous submission.
+    if (in->status==0) return Delivery::Waiting;
+    if (in->status!=1) return retire(Delivery::Rejected);
+    if (seen && in->captured_ms<=previous) return Delivery::Waiting;
     if (in->captured_ms>now || now-in->captured_ms>=MaxAgeMs || !copy(*in))
-      return fail(cfg,now);
+      return retire(Delivery::Rejected);
     previous=in->captured_ms;
     seen=true;
     Frame f{packed,PlanarBytes,SourceW,SourceW,H,previous,Format::I420};
     auto event=adapter.step(cfg,&f,now);
     const auto result=deliver(event,previous);
-    if (expired && result==Delivery::Busy) return expire(cfg,now);
+    if (due && result==Delivery::Busy) return retire(Delivery::Cleared);
     return result;
   }
 
@@ -87,6 +103,7 @@ class BitmapStream {
   const uint64_t id;
   const BitmapSink io;
   bool live, visible=false, touched=false, queued=false, seen=false, encoder_error=false;
+  bool timed_out=false;
   uint64_t previous=0, clock=0, pending_at=0, shown_at=0;
   Adapter adapter;
   uint8_t packed[PlanarBytes]={};
@@ -117,15 +134,15 @@ class BitmapStream {
     memset(packed,0,sizeof packed);
     next={};
   }
-  Delivery expire(const Selection& cfg,uint64_t now) {
-    adapter.step(cfg,nullptr,now,true);
+  Delivery retire(Delivery result) {
+    // At failure or expiry no work captured by this tick can be reused.
+    // A regular blank bypasses this path and retains its own capture time.
+    previous=clock;
+    seen=true;
+    timed_out=result==Delivery::Cleared;
+    adapter.rejected();
     unlink(true);
-    return Delivery::Cleared;
-  }
-  Delivery fail(const Selection& cfg,uint64_t now) {
-    adapter.step(cfg,nullptr,now,true);
-    unlink(true);
-    return Delivery::Rejected;
+    return result;
   }
   Delivery deliver(const Action& event,uint64_t captured) {
     if (event.decision.action==Outcome::Clear) {
@@ -144,11 +161,7 @@ class BitmapStream {
       // A size query returns a negative byte count. Avoid negating INT_MIN.
       const int measured=chs_f15_rle32(&pic,nullptr,0);
       encoder_error=measured>=0;
-      if (encoder_error || measured < -int(MaxPacket)) {
-        adapter.rejected();
-        unlink(true);
-        return Delivery::Rejected;
-      }
+      if (encoder_error || measured < -int(MaxPacket)) return retire(Delivery::Rejected);
       next=event.bitmap;
       pending_at=captured;
       queued=true;
@@ -158,11 +171,7 @@ class BitmapStream {
     int result=io.picture(io.context,next);
     if (result==0) return Delivery::Busy;
     queued=false;
-    if (result!=1) {
-      adapter.rejected();
-      unlink(true);
-      return Delivery::Rejected;
-    }
+    if (result!=1) return retire(Delivery::Rejected);
     visible=true;
     shown_at=pending_at;
     return Delivery::Sent;

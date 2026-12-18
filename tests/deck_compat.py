@@ -1,4 +1,4 @@
-"""Conformance test against pinned public iDriveDeck HMI test doubles only."""
+"""Run a strict C++98 menu and C++14 CarPlay session with offline doubles."""
 from hashlib import sha256
 from pathlib import Path
 import subprocess
@@ -37,15 +37,24 @@ def run(option):
             copy = folder / name
             copy.parent.mkdir(parents=True, exist_ok=True)
             copy.write_bytes(data)
-        # Only the test framework needs access to its own private test storage.
+
         def run_step(args):
             subprocess.run(args, cwd=folder, check=True)
 
+        # Use the same host-only encoder and scripted display as the route tests.
+        hud = ROOT / "vendor/clusterhud"
+        common = ["-DCHS_HOST", "-DCHS_F15_LAB", "-I", hud / "include",
+                  "-I", hud / "src/backend", "-I", hud / "src/render",
+                  "-Wall", "-Wextra", "-Werror", "-pedantic-errors"]
+        run_step(["cc", "-std=c99", *common, "-c", hud / "src/render/f15_6wa.c", "-o", "encoder.o"])
+        run_step(["c++", "-std=c++14", *common, "-DF15_DECK_COMPAT", "-I", ROOT / "src",
+                  "-I", ROOT / "vendor/carplay", "-c", ROOT / "tests/carplay.cpp", "-o", "route.o"])
+        # Only the upstream fake needs access to its own private test storage.
         run_step(["c++", "-std=gnu++98", "-fno-access-control", "-Inative/sdk", "-Inative/tests",
                   "-c", "native/tests/fake_bmw.cpp", "-o", "fake.o"])
         run_step(["c++", "-std=c++98", "-Wall", "-Wextra", "-Werror", "-pedantic-errors",
                   "-I", ROOT / "src", "-isystem", "native/sdk", "-isystem", "native/tests",
-                  ROOT / "tests/deck_compat.cpp", "fake.o", library, "-o", "check"])
+                  ROOT / "tests/deck_compat.cpp", "fake.o", "route.o", "encoder.o", library, "-o", "check"])
         run_step([folder / "check"])
     print("Verified the pinned iDriveDeck test HMI at " + PIN)
 

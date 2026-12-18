@@ -57,7 +57,7 @@ function browser(folder) {
   }
   async function inspect(fn, userGesture = false) {
     const { result, exceptionDetails } = await send('Runtime.evaluate', {
-      expression:'(' + fn.toString() + ')()', returnByValue:true, userGesture
+      expression:'(' + fn.toString() + ')()', returnByValue:true, awaitPromise:true, userGesture
     });
     if (exceptionDetails) throw new Error('Failed to inspect the cockpit');
     return result.value;
@@ -109,26 +109,152 @@ async function verify(c, server, folder) {
   const root = 'http://127.0.0.1:' + server.address().port + prefix;
   console.log('Chrome preview · load the hosted simulator');
   await c.open(root);
-  console.log('Chrome preview · compare layouts across eight widths');
-  for (const width of [320, 390, 690, 691, 895, 896, 1024, 1280]) {
+  assert(await c.inspect(() => document.getElementById('tile-map').naturalWidth===288),
+    'Tile image did not load');
+  assert(await c.inspect(async () => {
+    const get = id=>document.getElementById(id);
+    if (get('bmw-menu').hidden || get('bmw-language').value!=='en' ||
+        document.activeElement!==get('bmw-vehicle')) return false;
+    const car = new Image();
+    car.src=getComputedStyle(get('vehicle-render')).backgroundImage.slice(5,-2);
+    await car.decode();
+    return car.src.startsWith('data:image/webp;') && car.naturalWidth===942 && car.naturalHeight===628;
+  }), 'BMW landing page or embedded vehicle failed');
+  console.log('Chrome preview · compare both menu languages across ten widths');
+  for (const width of [320, 390, 590, 591, 690, 691, 895, 896, 1024, 1280]) {
     await c.send('Emulation.setDeviceMetricsOverride', {
       width, height:896, mobile:width < 691, deviceScaleFactor:1
     });
-    const ok = await c.inspect(() => {
+    const ok = await c.inspect(async () => {
       const get = id => document.getElementById(id);
       const fits = () => document.documentElement.scrollWidth <= innerWidth &&
-        [...document.querySelectorAll('button, a, nav, figure, h1, h2, header')].every(
+        [...document.querySelectorAll('button, a, nav, figure, h1, h2, header, .id6-cap, .id6-body')].every(
           el => !el.clientWidth || el.scrollWidth <= el.clientWidth + 3);
       if (!fits() || get('save-offline').hidden || get('demo-badge').hidden) return false;
+      get('nav-waze').click();
       const glass = document.querySelector('.glass').getBoundingClientRect();
       const source = get('source').getBoundingClientRect();
       if (innerWidth <= 690 ? source.top < glass.bottom : source.right > glass.right) return false;
+      get('nav-home').click();
+      const carousel = ids => {
+        const cards=[...document.querySelectorAll('.id6-tile:not([hidden])')];
+        if (cards.map(card=>card.id.slice(4)).join(',')!==ids || !fits()) return false;
+        const bounds=cards.map(card=>card.getBoundingClientRect());
+        return bounds.every((box,i)=>box.width>0 && box.height>0 && (!i ||
+          (innerWidth<=590 ? box.top>=bounds[i-1].bottom : box.left>=bounds[i-1].right)));
+      };
+      for (const lang of ['ru','en']) {
+        get('bmw-language').value=lang;
+        get('bmw-language').dispatchEvent(new Event('change'));
+        if (get('cap-vehicle').textContent!==(lang==='en'?'My Vehicle':'Мой автомобиль')) return false;
+        if (!carousel('media,vehicle,connected')) return false;
+        get('bmw-next').click();
+        if (!carousel('phone,maps,notices')) return false;
+        for(const view of ['notices','phone','connected','media']) {
+          if(view==='connected') get('bmw-previous').click();
+          get('bmw-'+view).click();
+          if (get('bmw-details').hidden || !fits()) return false;
+          get('bmw-back').click();
+          if (document.activeElement!==get('bmw-'+view)) return false;
+        }
+        get('bmw-vehicle').click();
+        if (!fits() || get('bmw-features').hidden || document.activeElement!==get('vehicle-status')) return false;
+        get('bmw-back').click();
+      }
+      get('bmw-shortcuts').click();
+      const tiles = [...get('tiles').children];
+      if (!fits() || tiles.length!==3 || get('home').hidden || get('tile-map').src!==get('source').src) return false;
+      const bounds = tiles.map(tile=>tile.getBoundingClientRect());
+      if (innerWidth <= 690 ? bounds[2].top < bounds[1].bottom : bounds[2].left < bounds[1].right) return false;
+      const activeTurn = get('projection').src;
+      get('open-bmw').click();
+      if (!fits() || get('bmw-menu').hidden || document.activeElement!==get('bmw-vehicle')) return false;
+      get('bmw-vehicle').click();
+      get('vehicle-status').click();
+      if (!fits() || get('bmw-status').hidden || get('bmw-samples').hidden) return false;
+      get('bmw-back').click();
+      if (document.activeElement!==get('vehicle-status')) return false;
+      for (const [view,target,index] of [
+        ['waze','nav-waze',0],['map','row-map',1],['flap','row-flap',1],
+        ['sound','row-sound',1],['burble','row-burble',1],['codes','nav-faults',2]
+      ]) {
+        get('vehicle-'+view).click();
+        if (!fits() || get('ask').open || get('entries').childElementCount ||
+            document.activeElement!==get(target) || get('entry-'+index).hidden) return false;
+        get('back-'+index).click();
+        if (get('bmw-features').hidden || document.activeElement!==get('vehicle-'+view)) return false;
+      }
+      get('mode-prototype').click();
+      for (const view of ['waze','map','flap','sound','burble','codes']) {
+        get('vehicle-'+view).click();
+        if (!fits() || get('bmw-entry').hidden || !get('value-'+view).hidden ||
+            get('menu-title').textContent!==get('feature-'+view).textContent) return false;
+        if (view==='codes') {
+          if (!get('entry-page').disabled || !get('entry-list').hidden) return false;
+          get('entry-read').click();
+          if (!fits() || get('sample-code3').textContent!=='A00400 Stored') return false;
+          get('entry-page').click();
+          if (get('sample-code0').textContent!=='A00500 Stored' || !get('sample-row1').hidden) return false;
+        } else if (view!=='waze') {
+          if (get('entry-model').textContent!=='Unknown') return false;
+          get('entry-refresh').click();
+          if (!fits() || get('entry-model').textContent==='Unknown') return false;
+        } else {
+          if (!get('entry-refresh').hidden || !get('entry-read').hidden || get('sample-source').hidden) return false;
+          get('sample-turn').click();
+          if (get('entry-model').textContent!=='Waze guidance active') return false;
+        }
+        get('bmw-back').click();
+        if (get('bmw-features').hidden || document.activeElement!==get('vehicle-'+view)) return false;
+      }
+      get('mode-demo').click();
+      get('bmw-back').click();
+      get('bmw-next').click();
+      get('bmw-maps').click();
+      if (!fits() || get('bmw-navigation').hidden || get('projection').src!==activeTurn) return false;
+      if (get('takeover').getAttribute('aria-checked')!=='false') return false;
+      get('bmw-back').click();
+      if (document.activeElement!==get('bmw-maps')) return false;
+      get('bmw-previous').click();
+      get('bmw-shortcuts').click();
+      if (document.activeElement!==get('tile-0') || get('app-menu').hidden) return false;
+      get('tile-0').click();
+      get('reset').click(); // Begin a fresh, parked readback for the row-focus check.
       get('frame3').click();
       const src = get('projection').src;
       get('view-toggle').click();
       if (!fits() || get('route-grid').dataset.view !== 'compare') return false;
+      get('takeover').click();
+      if (!get('open-png').disabled || !get('frame3').disabled || !get('projection').hidden) return false;
+      get('takeover').click();
+      if (!get('projection').hidden || get('frame3').disabled) return false;
+      get('frame3').click();
+      get('fav4').click();
+      const wide = innerWidth >= 981;
+      if (!fits() || document.activeElement!==get('row-flap') || get('ask').open) return false;
+      document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft'}));
+      if (document.activeElement!==get('choice3') || get('ask').open) return false;
+      if ((get('split-turn').offsetWidth>0)!==wide || (get('turn-shortcut').offsetWidth>0)===wide) return false;
+      if (get('split-image').src!==get('source').src || !get('split-next').hidden) return false;
+      get('edit-options').click();
+      if (!get('options').open || !fits()) return false;
+      get('split-mode').value='arrow';
+      get('options-save').click();
+      get('fav7').click();
+      if (get('entries').childElementCount || get('split-icon').getAttribute('href')!=='#left') return false;
+      if (!fits() || get('split-arrow').hidden) return false;
+      get(wide ? 'split-turn' : 'turn-shortcut').click();
       get('view-toggle').click();
-      return get('route-grid').dataset.view === 'driver' && get('projection').src === src;
+      const current = get('route-grid').dataset.view === 'driver' && get('projection').src === src;
+      get('open-png').click();
+      if (!fits() || !get('photo').open) return false;
+      get('blind').click();
+      await get('demo-clip').onclick();
+      if (!fits() || get('clip-bar').hidden || get('local-source').hidden || !get('local-hud').hidden) return false;
+      if (get('reveal-clip').disabled!==true || get('expect-turn').disabled) return false;
+      get('open-png').click();
+      get('reset').click();
+      return current && get('deck').dataset.split==='map';
     });
     assert(ok, 'Preview layout failed at width ' + width);
   }
@@ -152,17 +278,118 @@ async function verify(c, server, folder) {
   await c.send('Network.emulateNetworkConditions', {
     offline:true, latency:0, downloadThroughput:0, uploadThroughput:0
   });
-  await c.open(pathToFileURL(file).href);
+  await c.open(pathToFileURL(file).href+'#menu');
   assert(await c.inspect(() => {
     const get = id => document.getElementById(id);
     if (!get('save-offline').hidden || get('offline-tag').hidden || !get('project-links').hidden) return false;
     if (get('frame0').getAttribute('aria-pressed') !== 'true') return false;
-    for (const id of ['nav-bm3', 'choice7', 'confirm']) get(id).click();
-    if (get('map').textContent !== 'Map 4') return false;
-    get('nav-faults').click();
+    if (get('home').hidden || document.activeElement!==get('tile-0')) return false;
+    get('sort-tiles').click();
+    get('tile-prev').click();
+    if (get('tiles').lastElementChild.id !== 'tile-0') return false;
+    get('sort-tiles').click();
+    get('reset').click();
+    if (get('tiles').firstElementChild.id !== 'tile-0') return false;
+    get('edit-options').click();
+    get('fav-destination').value='7';
+    get('fav-destination').dispatchEvent(new Event('change'));
+    get('options-save').click();
+    document.dispatchEvent(new KeyboardEvent('keydown',{key:'1'}));
+    if (get('faults').hidden || get('entries').childElementCount || get('ask').open) return false;
+    get('reset').click();
+    for (const id of ['bmw-shortcuts', 'tile-1', 'choice7', 'confirm']) get(id).click();
+    if (get('map').textContent !== 'Map 4' || get('tile-slot').textContent!=='Map 4') return false;
+    get('back-1').click();
+    if (document.activeElement!==get('tile-1')) return false;
+    get('tile-2').click();
     get('read').click();
-    return get('entries').childElementCount === 3 && get('recovery').hidden;
+    if (get('entries').childElementCount !== 3 || !get('tile-quality').textContent.includes('3 codes')) return false;
+    get(innerWidth>=981 ? 'split-turn' : 'turn-shortcut').click();
+    return !get('navigation').hidden && get('recovery').hidden;
   }), 'Offline controls failed');
+  assert(await c.inspect(async () => {
+    const get = id => document.getElementById(id);
+    get('open-png').click();
+    get('blind').click();
+    await get('demo-clip').onclick();
+    for (let n=1;n<=5;n++) {
+      if (!get('local-hud').hidden || get('local-source').hidden ||
+          Number(get('frame-slider').value)!==n) return false;
+      await get(n===5 ? 'expect-clear' : 'expect-turn').onclick();
+    }
+    if (get('reveal-clip').disabled) return false;
+    await get('reveal-clip').onclick();
+    const labels = decodeURIComponent(get('save-labels').href.split(',')[1]);
+    if (labels!=='1\n1\n1\n1\n0\n' || get('label-count').textContent!=='0 of 5 differ') return false;
+    if (get('local-hud').hidden || get('local-source').hidden) return false;
+    get('takeover').click();
+    if (get('save-labels').hasAttribute('href') || !get('clip-bar').hidden) return false;
+    get('takeover').click();
+    if (!get('projection').hidden) return false;
+    get('open-png').click();
+    const data = new DataTransfer();
+    data.items.add(new File([new Uint8Array(64800).fill(128)],'blank.i420'));
+    get('clip-picker').files=data.files;
+    await get('clip-picker').onchange();
+    if (!get('local-hud').hidden || get('local-source').hidden || get('frame-slider').max!=='1') return false;
+    if (get('local-source').getContext('2d').getImageData(0,0,1,1).data[0]!==128) return false;
+    get('open-png').click();
+    return ['local-source','local-hud'].every(id=>{
+      const el=get(id);
+      return el.hidden && el.getContext('2d').getImageData(0,0,el.width,el.height).data.every(n=>n===0);
+    });
+  }), 'Offline clip review failed');
+  assert(await c.inspect(async () => {
+    const get = id => document.getElementById(id);
+    await new Promise(resolve => {
+      window.addEventListener('hashchange',resolve,{once:true});
+      window.location.hash='#bmw';
+    });
+    if (get('bmw-menu').hidden || document.activeElement!==get('bmw-vehicle')) return false;
+    get('bmw-next').click();
+    get('bmw-maps').click();
+    get('bmw-guide').click();
+    if (!get('projection').hidden || !get('frame0').disabled) return false;
+    get('bmw-guide').click();
+    document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
+    if (get('bmw-menu').hidden || document.activeElement!==get('bmw-maps')) return false;
+    get('bmw-carplay').click();
+    if (get('navigation').hidden || !get('projection').hidden || get('frame0').disabled) return false;
+    get('frame3').click();
+    return !get('projection').hidden && get('recovery').hidden;
+  }), 'Offline BMW menu handoff failed');
+  await c.open(pathToFileURL(file).href);
+  assert(await c.inspect(() => !document.getElementById('bmw-menu').hidden &&
+    document.activeElement.id==='bmw-vehicle'), 'Offline launch lost the BMW menu');
+  assert(await c.inspect(async () => {
+    const get=id=>document.getElementById(id);
+    await new Promise(resolve=>{
+      window.addEventListener('hashchange',resolve,{once:true});
+      window.location.hash='#vehicle';
+    });
+    if (get('bmw-features').hidden || document.activeElement!==get('vehicle-status')) return false;
+    get('vehicle-codes').click();
+    if (get('faults').hidden || get('ask').open || get('entries').childElementCount) return false;
+    get('back-2').click();
+    return document.activeElement===get('vehicle-codes') && !get('bmw-features').hidden;
+  }), 'Offline My Vehicle link failed');
+  assert(await c.inspect(async () => {
+    const get=id=>document.getElementById(id);
+    await new Promise(resolve=>{
+      window.addEventListener('hashchange',resolve,{once:true});
+      window.location.hash='#prototype';
+    });
+    if (get('mode-prototype').getAttribute('aria-pressed')!=='true') return false;
+    get('vehicle-flap').click();
+    get('entry-refresh').click();
+    if (get('entry-model').textContent!=='Auto') return false;
+    await new Promise(resolve=>setTimeout(resolve,2200));
+    if (get('entry-model').textContent!=='Unknown') return false;
+    get('bmw-back').click();
+    get('vehicle-flap').click();
+    get('entry-refresh').click();
+    return get('entry-model').textContent==='Auto' && !get('ask').open;
+  }), 'Offline read-only entry did not refresh, expire and reopen');
   assert.equal(c.errors(), 0);
   assert(c.requests.every(url => url === root || url === root + 'cockpit.html'), 'Unexpected web request');
 }

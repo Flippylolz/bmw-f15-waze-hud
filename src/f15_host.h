@@ -127,6 +127,12 @@ int f15_host_incident(f15_host *, f15_incident *out, uint32_t *saved);
 int f15_host_tick(f15_host *, uint64_t now_ms);
 int f15_host_disconnect(f15_host *);
 int f15_host_back(f15_host *);
+/* Dedicated display host. Allow only zero access or the selected app's read
+   bit. First successful show binds the host to that app until close. Valid
+   pages are 111/100,102,103,104 and 102/101. Visibility never reads data.
+   Back drops displayed data but retains sample high-water marks. A new
+   show is required before any explicit read. Disconnect retires settings. */
+int f15_host_show_readonly(f15_host *, uint32_t app, uint32_t state, uint64_t now_ms);
 int f15_host_enabled(f15_host *, uint32_t app, uint32_t state, uint32_t action);
 int f15_host_action(f15_host *, uint32_t app, uint32_t state, uint32_t action,
                     uint64_t now_ms, uint32_t captured_clear_ticket);

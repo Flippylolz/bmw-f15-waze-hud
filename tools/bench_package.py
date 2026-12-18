@@ -1,0 +1,122 @@
+"""Package the host build and its public SDK. Run on a reviewed Mac checkout."""
+from hashlib import sha256
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import runpy
+import struct
+import sys
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOLS = ROOT / "tools"
+INSTALLER = TOOLS / "bench_install.py"
+CHECKER = TOOLS / "bench_check.py"
+RULES = runpy.run_path(str(INSTALLER))
+require = RULES["require"]
+
+
+def inputs():
+    """Only these checkout paths may be distributed. Never walk a build folder."""
+    where = {}
+    for folder, names in (
+        ("build-release", ("f15-receiver", "libf15_carplay.a")),
+        ("src", ("f15_carplay_host.h", "f15_rescue.h", "f15_mac_decoder.h",
+                 "f15_receiver_reader.h", "f15_receiver_writer.h")),
+        ("tests", ("receiver_check.c",)),
+        ("vendor/clusterhud/include", ("clusterhud.h",)),
+        ("docs", ("BENCH_INSTALL.md", "CARPLAY_HOST.md", "MAC_DECODER.md", "RECEIVER.md",
+                  "PIPE_SDK.md", "cockpit.html")),
+        (".", ("SOURCES.md",)),
+    ):
+        for name in names:
+            where[name] = ROOT / folder / name
+    for dependency in ("carplay", "clusterhud", "hudplus"):
+        for name in (("LICENSE",) if dependency == "clusterhud" else ("LICENSE", "NOTICE")):
+            where[dependency.upper() + "-" + name] = ROOT / "vendor" / dependency / name
+    return where
+
+
+def read(path):
+    require(path.resolve(strict=True) == path and path.is_file())
+    require(path.stat().st_nlink == 1 and path.stat().st_size <= RULES["MAX_FILE"])
+    return path.read_bytes()
+
+
+def assemble():
+    require(sys.platform == "darwin")
+    arch = platform.machine()
+    cpu = {"arm64": 0x0100000c, "x86_64": 0x01000007}
+    require(arch in cpu)
+    files = inputs()
+    data = {name: read(path) for name, path in files.items()}
+    # Markdown is installed in one directory. Keep bundled licenses and
+    # headers reachable offline, link other source references to the repo.
+    by_path = {path.relative_to(ROOT).as_posix(): name for name, path in files.items()}
+    origin = "https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/"
+    for doc in ("SOURCES.md", "MAC_DECODER.md"):
+        def link(match):
+            target = match.group(1)
+            return "](" + by_path.get(target, origin + target) + ")"
+        data[doc] = re.sub(r"\]\((?:\.\./)?((?:vendor|patches|src|tests|tools|docs)/[^)]+)\)",
+                           link, data[doc].decode()).encode()
+    exe = data["f15-receiver"]
+    library = data["libf15_carplay.a"]
+    require(exe[:8] == struct.pack("<II", 0xfeedfacf, cpu[arch]))
+    require(library.startswith(b"!<arch>\n"))
+    build = runpy.run_path(str(TOOLS / "build_id.py"))["build_id"]()
+    require(build.encode() in exe and ("const build = '" + build + "';").encode() in data["cockpit.html"])
+    for body in (exe, library):
+        for marker in (os.fsencode(ROOT), b"/Users/", b"/private/var/", b"__llvm_prf", b"__asan_"):
+            require(marker not in body)
+    script = read(INSTALLER)
+    checker = read(CHECKER)
+    origins = read(ROOT / "vendor" / "origins.json")
+    metadata = {"arch": arch, "build": build, "format": 2, "host": "macOS", "minimum": "14.0",
+                "vendor_inventory_sha256": sha256(origins).hexdigest(),
+                "checker_sha256": sha256(checker).hexdigest(),
+                "installer_sha256": sha256(script).hexdigest(), "target": "local-bench", "vehicle": False}
+    data["build.json"] = (json.dumps(metadata, sort_keys=True, indent=2) + "\n").encode()
+    manifest = RULES["manifest"](data)
+    data["manifest.json"] = manifest
+    files = {"payload/" + name: body for name, body in data.items()}
+    files[INSTALLER.name] = script
+    files[CHECKER.name] = checker
+    stream = BytesIO()
+    with zipfile.ZipFile(stream, "w") as archive:
+        for name in sorted(files):
+            record = zipfile.ZipInfo("f15-bench/" + name)
+            record.create_system = 3
+            # Extract as data. Only the verified private install gets an executable.
+            record.external_attr = 0o100600 << 16
+            archive.writestr(record, files[name])
+    return arch, sha256(manifest).hexdigest(), stream.getvalue()
+
+
+def package():
+    arch, digest, body = assemble()
+    checksum = sha256(body).hexdigest()
+    directory = ROOT / "build"
+    directory.mkdir(exist_ok=True)
+    require(directory.resolve() == directory)
+    dest = directory / f"f15-bench-macos-{arch}-{checksum[:16]}.zip"
+    # Never overwrite an unexpected file or reuse a modified archive.
+    try:
+        with dest.open("xb") as output:
+            require(output.write(body) == len(body))
+    except FileExistsError:
+        require(read(dest) == body)
+    print(f"Mac bench package  build/{dest.name}")
+    print(f"ZIP SHA-256        {checksum}")
+    print(f"Manifest SHA-256   {digest}")
+    return dest
+
+
+if __name__ == "__main__":
+    try:
+        package()
+    except (OSError, ValueError):
+        raise SystemExit("Package refused. Check the Mac build and regenerate the matching cockpit.")

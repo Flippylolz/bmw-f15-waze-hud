@@ -6,22 +6,25 @@
 <meta name="color-scheme" content="dark">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <title>BMW X5 F15 · Waze HUD and iDrive simulator</title>
-<meta name="description" content="Preview the Waze turn card above an illustrated X5 F15 cluster. Explore simulated bootmod3 settings and engine codes, or download the cockpit for offline use.">
-<meta name="theme-color" content="#0d1015">
+<meta name="description" content="Explore six BMW X5 F15 tiles in English or Russian. Open My Vehicle for simulated Waze HUD guidance, bootmod3, exhaust settings and engine codes.">
+<meta name="theme-color" content="#08090a">
 <meta name="referrer" content="no-referrer">
 <meta property="og:title" content="BMW X5 F15 · Waze HUD and iDrive simulator">
-<meta property="og:description" content="Try five route steps, bootmod3 controls and engine diagnostics. Everything runs in your browser.">
+<meta property="og:description" content="Open My Vehicle for Waze HUD, bootmod3 and diagnostics. Try the BMW menus in English or Russian, online or offline.">
 <meta property="og:image" content="https://flippylolz.github.io/bmw-f15-waze-hud/cockpit.png">
-<meta property="og:image:alt" content="Illustrated F15 windshield with a Waze turn above the instrument cluster">
+<meta property="og:image:alt" content="F15 simulator home page with Media/Radio, My Vehicle and ConnectedDrive">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23141820'/%3E%3Cpath d='M8 25V12h16m-6-6 6 6-6 6' fill='none' stroke='%23ffb561' stroke-width='3' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
 *{box-sizing:border-box}
 :root{
-  --base:#0d1015;--pane:#141820;--line:#303640;--ink:#f3f5f8;--soft:#aab3c1;
-  --gold:#ffb561;--warm:#32261e;--shadow:#090b0f;
+  --base:#060709;--pane:#131416;--line:#353739;--ink:#f6f7f8;--soft:#b8bdc4;
+  --gold:#ff8c65;--warm:#461a18;--shadow:#070709;
+  --accent:#ff4d33;--redline:linear-gradient(90deg,transparent 0%,#fc4022 18%,#ff8162 50%,#f82d0f 82%,transparent);
+  --silver:linear-gradient(90deg,#69696924,#e9e9e9 24%,#cecece 52%,#69696924);
+  --selected:linear-gradient(180deg,#be2324 0%,#941316 17%,#721012 77%,#990f14);
   --mono:ui-monospace,"SFMono-Regular",Consolas,monospace;
 }
-body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 30% -10%,#1d222b,transparent 58%),var(--base);
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 32% -10%,#25272a,transparent 58%),var(--base);
   color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
 [hidden]{display:none!important}
 main{width:min(1200px,92%);margin:auto;padding:0 0 25px}
@@ -31,7 +34,7 @@ header,.title,.readout,.bar,.row,.notice,.item,footer{justify-content:space-betw
 button,a,select,textarea,input{font:inherit;color:inherit}
 button,a,select,label[for=repair],input{cursor:pointer}
 button,a,select{background:transparent;text-decoration:none;font-weight:550;font-size:15px;line-height:1.2;
-  justify-content:center;gap:8px;min-height:43px;padding:10px 15px;border:1px solid var(--line);border-radius:8px}
+  justify-content:center;gap:8px;min-height:43px;padding:10px 15px;border:1px solid var(--line);border-radius:3px}
 button:disabled,select:disabled{opacity:.42;cursor:default}
 button:hover:enabled,a:hover,select:hover{border-color:var(--gold);background:#ffffff08}
 :focus-visible{outline:2px solid #fff;outline-offset:3px}
@@ -48,7 +51,7 @@ strong{font-weight:600}
 header{height:84px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:1fr auto 1fr}
 @media(min-height:530px){
   header{position:sticky;top:0;z-index:2}
-  header::before{content:"";position:absolute;inset:0;z-index:-1;background:#11151bea;backdrop-filter:blur(15px)}
+  header::before{content:"";position:absolute;inset:0;z-index:-1;background:#070809ed;backdrop-filter:blur(15px)}
   html{scroll-padding-top:135px}
 }
 .brand{gap:14px;white-space:nowrap;line-height:1}
@@ -58,19 +61,19 @@ header{height:84px;border-bottom:1px solid var(--line);display:grid;grid-templat
 nav{height:100%;gap:12px}
 nav button{height:100%;font-size:16px;font-weight:500;gap:11px;position:relative;padding-inline:20px;
   color:var(--soft);border:0;border-radius:0}
-nav button[aria-current=page]{color:var(--gold);background:linear-gradient(transparent 46%,#ee913508)}
-nav button[aria-current=page]::after{content:"";position:absolute;inset:auto 0 -1px;background:var(--gold);height:2px;
-  box-shadow:0 -1px 14px #fca6525c}
+nav button[aria-current=page]{color:white;background:linear-gradient(transparent 40%,#dc270f33)}
+nav button[aria-current=page]::after{content:"";position:absolute;inset:auto 0 -1px;background:var(--redline);height:3px;
+  box-shadow:0 -3px 22px #dc260f4f}
 nav .icon{width:23px;height:23px}
 .tag{justify-self:end;gap:10px}
 .tag::before,.signal::before{content:"";background:var(--gold);width:7px;height:7px;border-radius:50%;
   box-shadow:0 0 10px #f3a44866;display:inline-block}
 .tag span{font-size:14px;font-weight:520}
 .tag small{font-size:12px}
-#save-offline{justify-self:end;font-size:14px;padding:8px 12px;color:var(--gold);border-color:#776042}
+#save-offline{justify-self:end;font-size:14px;padding:8px 12px;color:var(--ink);border-color:#55585b}
 #save-offline .icon{width:18px;height:18px}
-#demo-badge{color:var(--gold);border:1px solid #6f4f32;font:580 11px/1.1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-  letter-spacing:.04em;border-radius:4px;padding:4px 6px;background:#30241d}
+#demo-badge{color:#d8dce2;border:1px solid #585e62;font:550 11px/1.1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  letter-spacing:.04em;border-radius:3px;padding:4px 6px;background:#171819}
 .resources{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-top:8px}
 .resources a{padding:0;min-height:32px;font-size:13px;border:0;color:var(--soft);font-weight:500;gap:4px}
 .resources a:hover{color:var(--gold);background:none;text-decoration:underline}
@@ -351,6 +354,515 @@ dialog pre{max-height:min(230px,32vh)}
   [data-view=driver] .glass .eyebrow{font-size:9px;letter-spacing:.085em}
   .glass .size{font-size:10px}
 }
+/* ID6 uses a single red focus band. A selected value also retains its own tick. */
+h1,h2,h3{font-weight:440;letter-spacing:-.016em}
+.brand svg{color:#f3f4f6}
+.page-title{display:flex;align-items:center;gap:8px;min-width:0}
+.page-title .back{border:0;width:36px;padding:0;flex:none;color:var(--accent)}
+.back .icon{width:26px;height:29px;filter:drop-shadow(0 1px 5px #ed260c59)}
+:is(.pane,.glass,.source,.route button,.choices button,dialog,#incident){border-radius:3px}
+#navigation .title,.management,.menu-head{position:relative}
+.management,.menu-head{border-top:0}
+.menu-head::after,.management::before,.glass::after{content:"";position:absolute;height:1px;left:0;right:0;
+  top:-1px;background:var(--silver);pointer-events:none}
+.glass::after{top:0}
+.menu-head::after{top:auto;bottom:0}
+.controls,#report{background:linear-gradient(112deg,#222326,#101113 73%);border-color:#343638}
+.side{background:linear-gradient(120deg,#1c1d21,#0c0d0e);border-color:#303234}
+#view-toggle{color:var(--ink)}
+.route button,.choices button{background:linear-gradient(180deg,#252628,#101113);border-color:#3e4043}
+.route button[aria-pressed=true],.choices button[aria-pressed=true],.primary,.primary:hover:enabled{
+  color:#fff;background:var(--selected);border-color:#f54532;box-shadow:inset 0 0 7px #fb150727}
+.choices button[aria-pressed=true]::before{content:"✓";font-size:.85em}
+.choices button[aria-pressed=true]{gap:.32em}
+.route button[aria-pressed=true] span{color:white}
+.route button:focus-visible,.choices button:focus-visible{outline:2px solid #fff;outline-offset:1px}
+.row:focus-within{background:linear-gradient(90deg,#ae1b1c50,#b1121211 46%,transparent 100%);box-shadow:-4px 0 #f43d21}
+#turn-shortcut{width:100%;margin-top:13px;border:0;border-bottom:1px solid #62676b;
+  justify-content:flex-start;background:linear-gradient(90deg,#292a2d,transparent);color:white;gap:13px}
+#turn-shortcut .return-text{margin-left:auto;color:var(--soft)}
+#shortcut-street{color:#dadee5;font-weight:410}
+#turn-shortcut:hover{background:linear-gradient(90deg,#8b1217,transparent)}
+#home{margin-top:22px;background:radial-gradient(ellipse at 38% -25%,#292b2e,transparent 58%),#040506;
+  padding:0 clamp(14px,2.4vw,36px) 15px;border:1px solid #252627}
+.menu-head,.menu-status,.menu-tools,.tile-cap{display:flex;align-items:center}
+.menu-head,.menu-tools{justify-content:space-between}
+.menu-head{min-height:73px;padding:12px 0}
+#menu-title{font-size:clamp(25px,3vw,34px);font-weight:410;letter-spacing:.015em}
+.menu-status{font-size:clamp(17px,2vw,24px);gap:14px;color:#e5e7ea}
+#clock{font-variant-numeric:tabular-nums}
+#menu-mode{font-size:.84em;color:#c1c4c9}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(9px,1.3vw,20px);padding:24px 0 6px}
+button.tile{display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr);
+  text-align:left;padding:0;gap:0;position:relative;border:1px solid #3f4246;overflow:hidden;
+  background:radial-gradient(ellipse at 50% 40%,#2a2e36,transparent 72%),linear-gradient(160deg,#17191c,#050506 65%);
+  border-radius:1px;align-items:stretch}
+.tile::after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 1px #ffffff42}
+.tile-cap{line-height:1.15;padding:12px 15px;gap:12px;min-height:53px;border-bottom:1px solid #565657;
+  font-size:clamp(18px,2.1vw,26px);font-weight:440;letter-spacing:-.015em;color:#f8f8fa;
+  background:linear-gradient(164deg,#343639 6%,#202225 42%,#111214)}
+.tile-cap .icon{width:1.14em;height:1.14em}
+.tile[data-active=true],.tile:focus-visible{border-color:#ff452d;box-shadow:0 0 16px #fa26121a}
+.tile[data-active=true] .tile-cap,.tile:focus-visible .tile-cap{background:var(--selected);border-color:#fc4e34}
+.tile[data-active=true]::after{box-shadow:inset 0 0 0 1px #f51e1577,inset 0 -12px 28px #bb110c23}
+button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
+.art{display:block;width:100%;overflow:hidden;position:relative;align-self:center;aspect-ratio:360/204}
+.art svg,.art img{width:100%;height:100%;display:block}
+.nav-art img{object-fit:cover;object-position:50% 100%}
+.map-edge{position:absolute;inset:0;background:linear-gradient(180deg,transparent 73%,#08090ae6)}
+.slot-art{mask-image:linear-gradient(#000 84%,transparent)}
+.tile-copy{display:grid;align-content:center;min-height:91px;gap:6px;line-height:1.22;
+  padding:12px clamp(13px,1.6vw,22px) 18px;background:linear-gradient(175deg,transparent,#161719)}
+.tile-copy strong{font-weight:460;letter-spacing:-.01em;font-size:clamp(18px,2vw,26px)}
+.tile-copy small{color:#c3c6cd;font-weight:400;font-size:clamp(14px,1.6vw,20px)}
+.menu-tools{gap:12px;margin:12px 0 3px}
+.menu-tools .actions{flex-wrap:nowrap;gap:8px}
+#menu-hint{font-size:15px}
+#open-bmw{border-color:#686a70}
+#bmw-back{width:36px;min-height:40px}
+.menu-head .page-title{gap:9px}
+#sort-tiles{color:#ebecf0}
+#tile-next .icon{transform:rotate(180deg)}
+#tile-next,#tile-prev{padding:9px}
+#sort-tiles[aria-pressed=true]{border-color:#ff6041;background:#521016}
+#highlights{font-size:14px;max-width:76ch;padding:5px 0}
+#highlights p{margin-top:8px}
+.bmw-note{margin-top:14px}
+.bmw-detail{display:grid;grid-template-columns:42% minmax(0,1fr);align-items:center;gap:4%;padding:22px 0}
+.bmw-detail svg{width:100%;height:auto}
+.bmw-detail h2{margin-bottom:15px;font-weight:470}
+.bmw-detail .eyebrow{margin-bottom:8px}
+.bmw-detail dl{display:grid;grid-template-columns:1fr auto;margin-top:12px;padding:0}
+.bmw-detail dt,.bmw-detail dd{border-top:1px solid #494b4e;padding:12px 0;font-size:clamp(14px,1.52vw,20px)}
+.bmw-detail dd{padding-left:12px;text-align:right}
+#bmw-guide{margin-top:22px;border-color:#ef452e;background:var(--selected)}
+#bmw-guide:hover{border-color:#ffb39e}
+#bmw-info{max-width:42ch}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
+  clip-path:inset(50%);white-space:nowrap;border:0}
+@media(min-width:896px) and (max-width:1130px){
+  nav{gap:0}nav button{padding-inline:11px;font-size:15px;gap:7px}
+}
+@media(max-width:980px){
+  .tile-cap{gap:9px;padding:10px 12px;min-height:48px}
+  .tile-copy{min-height:80px;padding:12px 11px 15px}
+}
+@media(max-width:895px){
+  .menu-head{min-height:60px}
+  .tile-cap{font-size:17px}
+  .tile-copy strong{font-size:17px}
+  .tiles{gap:9px;padding-top:18px}
+  .menu-status{gap:10px}
+  .page-title .back{width:28px}
+}
+@media(max-width:690px){
+  nav button{gap:3px;font-size:13px;flex-direction:column;padding:4px 0}
+  .page-title{gap:3px}.page-title .back{width:24px;min-height:37px}
+  .back .icon{width:21px;height:24px}
+  #home{padding:0 12px 12px;margin-top:13px}
+  .menu-head{min-height:49px;gap:8px}
+  #menu-title{font-size:21px}
+  .menu-status{font-size:15px;gap:8px}
+  .menu-status .icon{width:18px}
+  .tiles{grid-template-columns:1fr;padding:14px 0 4px;gap:10px}
+  button.tile{grid-template-columns:minmax(0,1fr) 39%;grid-template-rows:auto 1fr;min-height:120px}
+  .tile-cap{grid-column:1/-1;min-height:38px;gap:9px;padding:8px 11px;font-size:17px}
+  .art{grid-column:2;grid-row:2;align-self:center}
+  .tile-copy{grid-column:1;grid-row:2;min-height:75px;gap:4px;padding:9px 10px 12px}
+  .tile-copy small{font-size:13px}.tile-copy strong{font-size:16px}
+  .menu-tools{flex-wrap:wrap;gap:9px}
+  #menu-hint{font-size:13px}#sort-tiles,#open-bmw{font-size:14px}
+  .bmw-detail{grid-template-columns:1fr;gap:20px;padding:15px 0 0}
+  .bmw-detail h2{font-size:21px;margin-bottom:9px}
+  .bmw-detail svg{max-width:430px;justify-self:center}
+  .bmw-detail dt,.bmw-detail dd{padding-block:9px}
+  #bmw-guide{margin-top:13px}
+  .bmw-note{font-size:13px}
+  #turn-shortcut{font-size:14px;padding-inline:8px;gap:9px}
+  .menu-tools .actions{gap:6px}#menu-mode{font-size:13px}
+  #turn-shortcut .return-text{display:none}
+}
+@media(max-width:470px){
+  .menu-status .icon{display:none}
+  #menu-mode{font-size:12px;max-width:9ch}
+  nav button{font-size:clamp(11px,3.15vw,13px)}
+  .page-title .back{width:20px}
+  .menu-status{gap:7px}
+  .choices button[aria-pressed=true]{gap:3px}
+}
+@media(max-width:376px){
+  #home{padding-inline:9px}
+  #menu-title{font-size:18px}
+  .menu-status{font-size:14px}
+  .tile-copy strong{font-size:15px}
+  .tile-copy small{font-size:12px}
+  #turn-shortcut{font-size:13px}
+  .choices button{padding-inline:1px}
+}
+
+/* Keep the right pane at roughly a third of a wide centre display. */
+#split-panel{display:none}
+@media(min-width:981px){
+  #deck:not([data-split=compact]) #turn-shortcut{display:none}
+  #deck:not([data-split=compact]) #split-area{
+    display:grid;grid-template-columns:minmax(0,2fr) minmax(298px,1fr);gap:24px;align-items:start}
+  #deck:not([data-split=compact]) .management{grid-template-columns:minmax(0,1fr);gap:10px}
+  #deck:not([data-split=compact]) .row{min-height:77px;padding-block:12px}
+  #deck:not([data-split=compact]) .side{padding:17px 24px;display:grid;align-items:center;
+    grid-template-columns:minmax(0,1fr) minmax(184px,.76fr);gap:24px}
+  #deck:not([data-split=compact]) .side h2{margin:8px 0 4px;font-size:21px}
+  #deck:not([data-split=compact]) .side p{font-size:14px}
+  #deck:not([data-split=compact]) .side :is(dl,#review){padding:0;margin:0}
+  #deck:not([data-split=compact]) .readout{padding-block:4px}
+  #deck:not([data-split=compact]) #faults .title{flex-wrap:wrap}
+  #deck:not([data-split=compact]) #faults .actions{margin-left:auto}
+  #deck:not([data-split=compact]) #report{min-height:296px}
+  #deck:not([data-split=compact]) .empty{min-height:188px}
+  #split-panel{display:block;position:sticky;top:98px;margin-top:27px;border-left:1px solid #47494c;
+    padding-left:22px;min-width:0}
+  .split-title,.split-go,#split-next{display:flex;align-items:center;gap:12px}
+  .split-title{padding:0 0 18px}
+  .split-title>.icon{width:28px;height:28px}
+  .split-title h2{font-size:26px}
+  #split-edit{margin-left:auto}
+  #split-turn{width:100%;display:block;padding:0;text-align:left;background:linear-gradient(123deg,#202124,#0c0d0e);
+    border-color:#4c4e51;border-radius:2px;box-shadow:0 -1px #999b9d;overflow:hidden;font-weight:450}
+  #split-turn:hover,#split-turn:focus-visible{border-color:var(--accent)}
+  #split-image,#split-empty,#split-arrow{width:100%;height:auto;aspect-ratio:288/150;background:#090a0c;display:block}
+  #split-arrow{display:grid;place-items:center;position:relative;
+    background:radial-gradient(ellipse at 50% 70%,#2b2d32,#090a0c 72%)}
+  #split-arrow .icon{width:46%;height:auto;stroke-width:2.6;filter:drop-shadow(0 2px 6px #000b)}
+  #split-empty{display:grid;place-content:center;justify-items:center;gap:12px;font-size:19px;color:var(--soft)}
+  #split-empty .icon{width:57px;height:57px;stroke-width:1}
+  .split-copy{display:grid;gap:7px;padding:20px}
+  #split-hint{color:var(--gold)}
+  #split-direction{font-size:clamp(20px,2vw,26px);font-weight:460}
+  #split-street{color:#d7d9de;font-size:18px}
+  #split-next,.split-go{border-top:1px solid #383a3c;margin:0 20px;min-height:54px}
+  #split-next{font-size:17px}
+  .split-go{color:var(--soft);justify-content:space-between}
+  .split-go .icon{color:var(--accent);transform:rotate(180deg);width:16px}
+}
+@media(min-width:981px) and (max-width:1130px){
+  #deck:not([data-split=compact]) .controls{padding-inline:16px}
+  #deck:not([data-split=compact]) .choices{width:55%}
+  #deck:not([data-split=compact]) .row{gap:10px}
+  #deck:not([data-split=compact]) .row small{font-size:12px}
+  #split-panel{padding-left:15px}
+  #split-edit{padding-inline:9px}
+}
+@media(max-height:679px){#split-panel{position:static}}
+/* Eight separate keys, echoing the F15 centre stack. */
+#presets{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;margin:20px 0 0}
+#favorites{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));
+  background:linear-gradient(#2c2d2f,#17181a 30%,#0b0c0e 84%,#151619);
+  border-block:1px solid #6f7174;border-radius:3px}
+#favorites button{border:0;border-left:1px solid #393b3e;font-weight:550;min-height:46px;
+  border-radius:0;padding:5px 2px;font-size:17px;gap:8px}
+#favorites button:last-child{border-right:1px solid #393b3e}
+#favorites button:is(:hover:enabled,:focus-visible){background:var(--selected);color:white;position:relative}
+#favorites button span{font-size:13px;font-weight:400;color:#d4d7db}
+#favorites button:focus-visible{outline-offset:0}
+#edit-options{letter-spacing:.065em;text-transform:uppercase;font-size:13px;padding:8px 14px}
+#deck>.bar{margin-top:17px;padding-top:16px}
+#options{background:linear-gradient(141deg,#25262a,#0c0d0f 74%);border-top-color:#bdc0c6}
+#options label{display:block;font-size:17px;margin:16px 0 7px}
+#options select{width:100%;background:#101113;border-color:#616367;font-size:16px;color:#fff}
+#options .assign{display:grid;grid-template-columns:78px minmax(0,1fr);gap:14px;border-top:1px solid #505258;margin-top:18px}
+#options p{margin-top:10px;color:#c9cdd2}
+@media(max-width:1130px){
+  #favorites button{flex-direction:column;gap:3px}
+  #favorites button span{font-size:12px}
+}
+@media(max-width:895px){
+  #presets{gap:8px;margin-top:14px}
+  #favorites button span{display:none}
+  #favorites button{font-size:15px;min-height:50px}
+  #favorites button::after{content:attr(data-caption);font-size:11px;font-weight:410;color:#d4d7db}
+  #edit-options{font-size:11px;padding-inline:9px}
+}
+@media(max-width:690px){
+  #favorites{grid-template-columns:repeat(4,minmax(0,1fr))}
+  #favorites button:nth-child(-n+4){border-bottom:1px solid #47494c}
+  #presets{grid-template-columns:minmax(0,1fr) minmax(68px,19%)}
+  #edit-options{padding:4px}
+}
+@media(max-width:470px){
+  #presets{grid-template-columns:1fr;gap:6px}
+  #edit-options{min-height:36px}
+  #options{padding:18px}
+  #options select{padding-inline:6px}
+}
+/* Private frame review. Keep file operations separate from vehicle settings. */
+#photo{width:min(528px,93vw);max-height:92dvh;overflow-y:auto}
+#photo .file-actions,#review-tools,#label-actions,.clip-track,.clip-info,.blind-label{
+  display:flex;align-items:center;gap:12px}
+#photo .file-actions{margin-top:13px;flex-wrap:wrap}
+#photo .file-actions>*{margin:0;flex:1}
+#photo .file-group{border-top:1px solid #47494c;margin-top:18px;padding-top:16px}
+#photo .file-group h3{margin-bottom:5px}
+#photo .file-group p,#photo-info{font-size:14px}
+#photo .actions{margin-top:18px}
+#photo #credit{margin-top:15px}
+.blind-label{margin-top:11px;font-size:15px;cursor:pointer}
+#clip-error{color:#ffb697;padding-top:12px}
+#clip-bar{margin-top:18px;border-block:1px solid #515359;padding:12px 0}
+.clip-track>input{flex:1;min-width:0;accent-color:var(--accent)}
+.clip-track button{font-size:15px;padding-inline:12px}
+.clip-track button:last-child .icon{transform:rotate(180deg)}
+.clip-info{justify-content:space-between;margin-top:10px;font-size:14px}
+#clip-count{white-space:nowrap}
+#clip-status{text-align:right}
+#review-tools{justify-content:space-between;flex-wrap:wrap;border-top:1px solid #373a40;
+  margin-top:12px;padding-top:12px}
+#label-actions{flex-wrap:wrap}
+#label-actions button[aria-pressed=true]{background:var(--selected);color:white;border-color:var(--accent)}
+#review-tools a{color:var(--gold)}
+@media(max-width:690px){
+  #clip-bar{order:4;padding:10px 0;margin-top:14px}
+  .clip-track,.clip-info,#review-tools,#label-actions{gap:7px}
+  .clip-track button,#review-tools button,#review-tools a{padding:7px;font-size:13px}
+  .clip-track .icon{width:14px;height:14px}
+  #clip-status,#clip-count,#label-count{font-size:13px}
+  #photo{padding:17px}
+  #photo .file-actions{gap:8px}
+  #photo .file-actions>*{padding:7px;font-size:13px}
+  #photo h2{font-size:24px}
+}
+/* The BMW carousel has a separate, illuminated heading above each square face. */
+#home:not([data-panel=app-menu]){
+  --x5:url("data:image/webp;base64,@@VEHICLE@@");
+  --focus-band:linear-gradient(180deg,#59000a 0%,#9f0012 16%,#c90818 46%,#99000d 58%,#670007 100%);
+  background:linear-gradient(#05060d,#030308 47%,#08090e);border-color:#272a31;
+  font-family:"Helvetica Neue",Arial,sans-serif;container-type:inline-size}
+#home:not([data-panel=app-menu]) .menu-head{min-height:60px;padding:8px 0}
+#home:not([data-panel=app-menu]) .menu-status{gap:9px;color:#fff}
+#home:not([data-panel=app-menu]) #menu-mode,#home:not([data-panel=app-menu]) .menu-status>.icon{display:none}
+#home[data-panel=bmw-menu]{padding:0 0 12px}
+#home[data-panel=bmw-menu] .menu-head{padding:5px 2.45%;min-height:50px}
+#home[data-panel=bmw-menu] .menu-head::after{display:none}
+#home[data-panel=bmw-menu] #menu-title{font-size:clamp(17px,2.1cqw,26px);color:#e0e1e4;font-weight:450}
+#home[data-panel=bmw-menu] #bmw-tools{margin-inline:2.45%}
+#home:not([data-panel=app-menu]) #clock{font-size:clamp(18px,2.3cqw,28px);font-weight:550;letter-spacing:-.03em}
+#bmw-signal{width:clamp(20px,2.7cqw,34px);color:#e0e4ea}
+#bmw-carplay{border:0;padding:3px;color:#c5eafb;min-height:39px;width:clamp(33px,3.55cqw,43px)}
+#bmw-carplay:hover{color:#fff;background:#223340}
+#bmw-carplay svg{width:100%}
+#bmw-strip{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;
+  gap:3.1%;padding:0 6% 1.8% 2.55%;touch-action:pan-y pinch-zoom;
+  background:linear-gradient(180deg,#030308 10%,#07090e 60.7%,#bbbbbc 61%,#414651 61.35%,#252832 83%,#51555e 98%,#292e36)}
+#bmw-strip[data-end=true]{padding-inline:6% 2.55%}
+button.id6-tile{width:100%;min-width:0;align-self:start;padding:0;gap:1.55%;border:none;border-radius:0;
+  appearance:none;display:grid;grid-template-columns:minmax(0,1fr);
+  grid-template-rows:16% minmax(0,1fr);aspect-ratio:.835;align-items:stretch;justify-items:stretch;position:relative;
+  text-shadow:0 1px 2px #0009;text-align:left;color:#fff;font-size:2.34cqw;font-weight:400;line-height:1.27}
+.id6-tile .icon{width:1.09em;height:1.09em;filter:drop-shadow(0 1px 2px #030306c9);stroke-width:1.85}
+.id6-cap,.id6-body{display:flex;position:relative;border:1px solid #96989b;box-shadow:inset 0 1px 1px #ffffff57;
+  background:linear-gradient(113deg,#55575a 0%,#49494b 45%,#36383b 100%)}
+.id6-cap{align-items:center;padding:0 5.2%;gap:.45em;font-size:2.53cqw;letter-spacing:-.032em;font-weight:600;white-space:nowrap;
+  background:linear-gradient(160deg,#555659 0%,#414145 63%,#505157)}
+.id6-body{display:block;overflow:hidden;padding:7% 7.5%;
+  background:radial-gradient(ellipse at 38% 36%,#ffffff15,transparent 71%),
+    linear-gradient(165deg,#515255 4%,#424447 48%,#36373b 71%,#414348 100%)}
+.id6-tile[data-active=true] .id6-cap,.id6-tile:focus-visible .id6-cap{
+  border-color:#ff4550;background:var(--focus-band);box-shadow:inset 0 0 7px #f50019aa,inset 0 2px 0 #ffc1b07a,0 0 9px #dc000a3b}
+.id6-tile:focus-visible{outline:0}
+.id6-tile:focus-visible .id6-body{border-color:#ececee}
+.id6-tile:hover:enabled .id6-body{border-color:#fff;box-shadow:inset 0 0 22px #ffffff20}
+@media(forced-colors:active){.id6-tile:focus-visible{outline:2px solid Highlight}}
+.media-body{line-height:1.27}
+#media-state{display:block;text-wrap:balance;letter-spacing:-.024em}
+.cover{position:absolute;width:69%;bottom:4%;left:15.5%;filter:drop-shadow(0 .75cqw .48cqw #0b0a0dae)}
+.connected-body .cover{width:76%;left:12%;bottom:12%;filter:drop-shadow(0 1.6cqw .55cqw #101114c9)}
+.connected-body::before{content:"";position:absolute;inset:auto 16% 6%;height:13%;background:radial-gradient(ellipse,#0c1016aa,transparent 70%)}
+.notice-body .cover{width:68%;left:16%;bottom:28%}
+#notice-state,.device{position:absolute;bottom:7%;left:7%;right:7%;white-space:nowrap;letter-spacing:-.04em}
+#notice-state{text-align:center}
+.device,.calendar,#trip-data span{display:flex;align-items:center;gap:.45em}
+.device{justify-content:space-between;font-size:1.02em}
+.device svg{width:1.32em}
+.calendar{margin-top:8%;line-height:1.15;gap:.48em;font-size:1.028em}
+.calendar b{font-size:3.36em;font-weight:500;letter-spacing:-.035em}
+.vehicle-body{padding-top:5.7%}
+#trip-data span{margin-bottom:3%;gap:.54em;letter-spacing:-.025em}
+#trip-data .icon{width:1.04em;height:1em}
+.silver-x5{display:block;position:relative;aspect-ratio:3/2;
+  background:var(--x5) center/contain no-repeat;filter:drop-shadow(0 .62cqw .45cqw #0009)}
+.silver-x5::before{content:"";position:absolute;inset:79% 4% 1% 5%;transform:rotate(-5deg);z-index:-1;
+  background:radial-gradient(ellipse,#030406c9 20%,#12121677 50%,transparent 72%)}
+.vehicle-body .silver-x5{position:absolute;width:86%;left:7%;bottom:5%}
+.id6-map,.compact-map{position:absolute;inset:0;width:100%;height:100%}
+.compact-map{display:none}
+#bmw-maps .id6-body{background:transparent;box-shadow:0 -.52cqw 0 #030405ee}
+#bmw-maps .id6-cap{background:linear-gradient(110deg,#22363dda,#142a3070)}
+#bmw-maps:is([data-active=true],:focus-visible) .id6-cap{background:var(--focus-band)}
+#bmw-guidance:not(:empty){position:absolute;bottom:4%;left:5%;right:5%;font-size:.77em;padding:.35em .6em;
+  background:#080e19e6;border-left:3px solid #ffbc57}
+.page-edge{position:absolute;top:0;bottom:5.1%;width:5.7%;border:none;border-radius:0;color:#ff3a27;padding:0;
+  background:linear-gradient(90deg,transparent 40%,#0004 80%);isolation:isolate}
+.page-edge::before{content:"";position:absolute;inset:0 0 0 56%;z-index:-1;
+  background:linear-gradient(#47474a,#313336 15.6%,transparent 15.7% 17.45%,#626366 17.6%,#34363b);
+  border-left:1px solid #85888a;box-shadow:inset 0 1px #b5b7ba,inset 0 -1px #838888}
+.page-edge>.icon{width:3.5cqw;height:5.6cqw;filter:drop-shadow(0 0 4px #b51215);transform:rotate(180deg)}
+.tile-peek{display:flex;align-items:center;position:absolute;inset:0 0 auto 61%;height:16%;overflow:hidden;color:#f8f8fb}
+.tile-peek .icon{margin-left:24%;width:2.7cqw;height:2.7cqw}
+#bmw-next{right:0}
+#bmw-previous{left:0;transform:scaleX(-1)}
+.page-edge:hover:enabled{color:#ffb093;background-color:#f344251f}
+.page-edge:focus-visible{outline-offset:-3px}
+.id6-paging{height:30px;display:flex;justify-content:center;align-items:stretch}
+.id6-paging button{border:0;padding:0 4px;width:48px;min-height:28px}
+.id6-paging button::before{content:"";width:100%;height:3px;background:#58595d}
+.id6-paging [aria-pressed=true]::before{background:#ff4e3c;box-shadow:0 0 9px #ee36157a}
+.id6-paging button:hover:enabled::before{background:#fff}
+#bmw-tools,.bmw-help,.locale{display:flex;align-items:center;gap:15px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+#bmw-tools{justify-content:space-between;color:#c8cbd0;font-size:14px}
+#home:not([data-panel=bmw-menu]) #bmw-tools{padding-top:12px;border-top:1px solid var(--line)}
+#bmw-hint{line-height:1.38}
+.locale{gap:8px;white-space:nowrap;font-size:13px}
+#bmw-language,#bmw-shortcuts{min-height:38px;border-color:#494c53;font-size:14px;background:#13151a;color:#eee;padding:7px 10px}
+#bmw-shortcuts:hover,#bmw-language:hover{border-color:#bbb}
+#bmw-shortcuts .icon,.locale .icon{width:18px;height:18px}
+#bmw-language{padding-left:9px}
+#bmw-features{display:grid;grid-template-columns:54% minmax(0,1fr);min-height:360px;align-items:center;
+  gap:4.5%;padding:18px 0 20px}
+.feature-section{display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:15px 3px 9px .55em;flex-wrap:wrap}
+#features-heading{font-size:clamp(14px,1.52cqw,19px);color:#c3c6cc}
+.vehicle-mode{display:flex;gap:2px}
+.vehicle-mode button{min-height:34px;padding:6px 11px;font-size:14px;color:#c6c8ce;
+  border:1px solid #474c52;background-color:#13151a}
+.vehicle-mode button[aria-pressed=true]{color:white;border-color:#985047;background:#381d1c;
+  box-shadow:inset 0 -2px #ef5c41}
+.vehicle-mode button:hover:enabled{border-color:var(--gold)}
+.vehicle-mode button:focus-visible{outline-offset:0}
+#bmw-entry{padding:clamp(19px,2.7cqw,35px) 2% 26px;min-height:clamp(342px,36cqw,453px);
+  display:flex;flex-direction:column;justify-content:space-between;gap:22px}
+#entry-meta{display:flex;align-items:center;gap:12px;color:#ffac8b;font-size:clamp(14px,1.6cqw,18px)}
+#entry-meta .icon{width:1.55em;height:1.55em}
+#entry-model{font-size:clamp(29px,4.35cqw,54px);line-height:1.15;letter-spacing:-.03em;
+  font-weight:420;color:#fff;padding:6px 0 11px}
+#entry-explanation{font-size:clamp(16px,1.83cqw,21px);line-height:1.4;max-width:48em}
+#entry-list{max-width:955px}
+.entry-code{display:grid;grid-template-columns:42% 1fr;gap:12px;padding:9px .6em;
+  background:linear-gradient(95deg,#24272e,#11131b);border-bottom:1px solid #535862;
+  font-size:clamp(16px,2.1cqw,24px)}
+.entry-code span:last-child{color:#c6cbd3}
+#entry-actions{display:flex;gap:18px}
+#entry-actions button{width:46%;justify-content:start;padding:.65em .92em;border-radius:0;
+  background:linear-gradient(#35393e,#272a30);border-color:#767982;font-size:clamp(17px,2.18cqw,24px)}
+#entry-actions button:focus,#entry-actions button:hover:enabled{
+  background:var(--focus-band);border-color:#ff6750}
+#sample-source{display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+  padding:12px 0;border-top:1px solid var(--line);font-size:14px;color:#c7cbd0}
+#sample-source button{font-size:15px;min-height:40px;padding:8px 13px;background:#1a1d24;border-color:#6a6d74}
+#sample-source button:hover:enabled{border-color:var(--gold)}
+#sample-source button .icon{width:18px;height:18px}
+.vehicle-row{width:100%;display:grid;grid-template-columns:1.3em 1fr auto 1em;text-align:left;min-height:clamp(50px,5.25cqw,63px);
+  align-items:center;gap:.65em;padding:.34em .68em;white-space:normal;
+  font-size:clamp(18px,2.16cqw,26px);font-weight:420;border:0;border-bottom:1px solid #656972;border-radius:0;
+  background:linear-gradient(95deg,#1d2027,#0b0e13);line-height:1.19}
+.vehicle-row .icon{width:1.13em;height:1.13em}
+.vehicle-row small{color:#cbd2da;white-space:nowrap;font-size:.77em}
+.vehicle-row .arrow{grid-column:4;transform:rotate(180deg);height:.76em;opacity:.72}
+.vehicle-row[data-active=true],.vehicle-row:focus-visible{
+  background:var(--focus-band);box-shadow:inset 0 0 0 1px #ef2e30,inset 0 0 5px #fa273c50;border-color:#ff7855}
+.vehicle-row[data-active=true] small{color:#fff}
+.vehicle-row:focus-visible{outline-offset:1px}
+.entry-path{font-size:14px;color:#ffab91;margin-bottom:4px;line-height:1.28}
+.vehicle-preview{margin-right:5%;min-width:0}
+.vehicle-image{display:grid;place-items:center;aspect-ratio:1.7;background:radial-gradient(ellipse at center,#383d4780,transparent 72%)}
+.vehicle-image .silver-x5{width:95%}
+#bmw-waze-art{width:92%;border:1px solid #697586}
+.vehicle-caption{margin-top:18px;min-height:142px}
+.vehicle-caption h2,.bmw-detail h2{font-size:clamp(23px,2.48cqw,30px);margin:7px 0 9px}
+.vehicle-caption p,.bmw-detail p:not(.eyebrow){font-size:clamp(16px,1.62cqw,20px);line-height:1.35}
+#vehicle-kind{font-size:14px;color:#fd9e7a}
+#bmw-waze-state{margin-top:6px;color:white}
+#bmw-status,#bmw-details,#bmw-navigation{min-height:clamp(340px,38cqw,472px)}
+#bmw-status .silver-x5,.map-detail{width:94%;justify-self:center}
+.map-detail{border:1px solid #767c84}
+.detail-illustration{display:grid;place-items:center}
+.detail-illustration .detail-cover{aspect-ratio:1;width:52%;height:auto;filter:drop-shadow(0 15px 9px #000a)}
+#bmw-details[data-phone=true] .detail-cover{color:#b4d7e9;width:31%;fill:none;stroke:currentColor;stroke-width:1.75}
+#phone-carplay{margin-top:20px;border-color:#686a70}
+#phone-carplay svg{width:23px}
+#bmw-guide,#phone-carplay{font-size:18px;font-weight:500}
+@media(max-width:980px){
+  #language-name{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .bmw-help,#bmw-tools{gap:10px;font-size:13px}
+  .vehicle-row{font-size:clamp(16px,2.08cqw,19px);padding-inline:.4em;gap:.4em}
+  #home[data-panel=bmw-menu] .menu-head{min-height:44px;padding-block:2px}
+}
+@media(max-width:690px){
+  #home:not([data-panel=app-menu]) .menu-head{min-height:48px;padding-block:4px}
+  .menu-head .page-title{gap:4px}
+  #home:not([data-panel=app-menu]) .menu-status{gap:5px}
+  #home:not([data-panel=app-menu]) #menu-title{font-size:clamp(16px,4.7vw,21px)}
+  #bmw-back{width:25px;min-height:39px}
+  #bmw-tools{display:grid;grid-template-columns:auto 1fr;gap:10px}
+  .bmw-help{display:contents}
+  #bmw-hint{grid-area:1/1/2/-1}
+  #bmw-shortcuts{justify-self:start}
+  .locale{justify-self:end}
+  #bmw-language,#bmw-shortcuts{font-size:13px;padding:6px 8px;min-height:38px}
+  #bmw-features{grid-template-columns:minmax(0,1fr);gap:10px;padding:12px 0}
+  .vehicle-row{min-height:47px;font-size:clamp(15px,4.38vw,19px)}
+  .feature-section{padding:9px 0 7px;gap:5px}
+  .vehicle-mode button{font-size:13px;padding:6px 8px;min-height:37px}
+  #bmw-entry{min-height:320px;padding-inline:0}
+  #entry-actions{gap:8px;flex-wrap:wrap}
+  #entry-actions button{flex:1 1 152px;font-size:16px;justify-content:center;padding:.7em}
+  .entry-code{font-size:15px;grid-template-columns:52% 1fr;gap:5px;padding:9px .4em}
+  .vehicle-preview{margin:0;display:flex;align-items:center;gap:12px;min-height:88px}
+  .vehicle-image{width:28%;flex:none}
+  .vehicle-caption{margin:0;min-height:0}
+  .vehicle-caption h2,#vehicle-kind{display:none}
+  .vehicle-caption p{font-size:14px}
+  #bmw-status,#bmw-details,#bmw-navigation{min-height:0;padding:18px 0}
+  #bmw-status .silver-x5{width:min(70%,275px)}
+  .detail-illustration .detail-cover{max-width:170px}
+  .map-detail{max-width:345px}
+  #bmw-details[data-phone=true] .detail-cover{width:87px}
+  #bmw-guide,#phone-carplay{font-size:16px}
+}
+@media(max-width:590px){
+  #bmw-strip,#bmw-strip[data-end=true]{grid-template-columns:1fr;gap:11px;padding:0 11.6% 3% 3%}
+  #bmw-strip[data-end=true]{padding-inline:11.6% 3%}
+  button.id6-tile{aspect-ratio:auto;gap:3px;grid-template-rows:36px 94px;font-size:17px}
+  .id6-cap{padding:0 12px;gap:9px;font-size:19px;letter-spacing:-.015em}
+  .id6-body{padding:10px 12px}
+  #media-state{max-width:59%}
+  .media-body .cover,.notice-body .cover,.connected-body .cover{left:auto;right:6%;bottom:3px;width:87px}
+  .connected-body .cover{left:50%;right:auto;transform:translateX(-50%)}
+  .connected-body::before{inset:auto 31% 1%;height:10%}
+  .vehicle-body{display:flex;align-items:center;font-size:clamp(14px,3.65vw,17px)}
+  .vehicle-body .silver-x5{left:auto;right:3%;bottom:7%;height:86%;width:44%}
+  #trip-data span{margin-bottom:6px;gap:.3em}
+  #trip-missing{max-width:45%}
+  .calendar{margin:0;font-size:16px;gap:8px}
+  .calendar b{font-size:2.25em}
+  .device{font-size:16px;justify-content:start;left:12px}
+  #notice-state{left:12px;right:41%;top:33%;white-space:normal;text-align:left;letter-spacing:0}
+  .page-edge{width:11%;bottom:2.9%}
+  .page-edge::before,.tile-peek{display:none}
+  .page-edge .icon{height:46px;width:27px}
+  #bmw-guidance:not(:empty){left:10px;width:max-content;font-size:14px}
+  #bmw-maps .id6-body{box-shadow:0 -3px 0 #030405}
+  .id6-map{display:none}
+  .compact-map{display:block}
+  #bmw-maps .id6-cap{background:#2b4c53}
+  #bmw-guidance:not(:empty){z-index:2}
+}
+@media(max-width:400px){
+  #bmw-signal{display:none}
+  #bmw-carplay{width:27px}
+  #bmw-strip button.id6-tile{font-size:15px}
+  .vehicle-row{font-size:15px}
+  .locale .icon{display:none}
+  .vehicle-image{width:24%}
+  .calendar{font-size:16px}
+}
 </style>
 </head>
 <body>
@@ -370,6 +882,171 @@ dialog pre{max-height:min(230px,32vh)}
   <symbol id="compare" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M14 5v14"/></symbol>
   <symbol id="wheel" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="m3 10 7 2m4 0 7-2m-9 4v7"/></symbol>
   <symbol id="out" viewBox="0 0 24 24"><path d="M6 18 18 6M8 6h10v10"/></symbol>
+  <symbol id="home-icon" viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v10h-6v-7H9v7H3z"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24"><path d="m16 2-7 10 7 10" stroke-width="3.5"/></symbol>
+  <symbol id="move" viewBox="0 0 24 24"><path d="M2 12h20m-5-5 5 5-5 5M7 7l-5 5 5 5"/></symbol>
+  <symbol id="panel" viewBox="0 0 24 24"><path d="M3 6h18v13H3zM9 6v13m6-13v13"/></symbol>
+  <defs>
+    <linearGradient id="slot-rim" x1="0" y1="0" x2="0.74" y2="1">
+      <stop stop-color="#292e36"/><stop offset=".22" stop-color="#fcfaf4"/><stop offset=".51" stop-color="#595e67"/>
+      <stop offset=".68" stop-color="#e0e0e4"/><stop offset=".86" stop-color="#3e444d"/><stop offset="1" stop-color="#969ea9"/>
+    </linearGradient>
+    <linearGradient id="paint" x1="0" y1="0" x2=".12" y2="1">
+      <stop stop-color="#e3e5e9"/><stop offset=".12" stop-color="#808893"/><stop offset=".4" stop-color="#333942"/>
+      <stop offset=".46" stop-color="#e3e7ed"/><stop offset=".53" stop-color="#a1abb9"/><stop offset=".7" stop-color="#606b7a"/>
+      <stop offset=".77" stop-color="#363e49"/><stop offset=".88" stop-color="#8493a6"/><stop offset="1" stop-color="#181c21"/>
+    </linearGradient>
+    <linearGradient id="windshield" x1="0" y1="0" x2=".4" y2="1">
+      <stop stop-color="#4f5c69"/><stop offset=".06" stop-color="#242b33"/><stop offset=".65" stop-color="#10151b"/>
+      <stop offset="1" stop-color="#222b34"/>
+    </linearGradient>
+    <radialGradient id="road-light">
+      <stop stop-color="#9ca6b7" stop-opacity=".45"/><stop offset="1" stop-color="#717781" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="light-beam">
+      <stop stop-color="#edfaff" stop-opacity=".84"/><stop offset=".33" stop-color="#92dbff" stop-opacity=".32"/><stop offset="1" stop-color="#72adf2" stop-opacity="0"/>
+    </radialGradient>
+    <g id="car-side">
+      <rect x="76" y="140" width="32" height="42" rx="8" fill="#07090e" stroke="#353942"/>
+      <path d="M94 82l-6-12-17-2q-8 3-5 11l20 5 5 5" fill="url(#paint)" stroke="#262c32" stroke-width="2"/>
+      <path d="M73 109l-2 13 7 11 3 19 56-3 7-25-7-13Z" fill="#141921"/>
+      <path d="M74 98l8-5 44 6 14 8-7 12-36-2-12-5Z" fill="#02070d" stroke="#8f9dad" stroke-width="1.5"/>
+      <path d="M84 101l20 1 26 4 4 5m-44-9 4 8 8 1 4-7m4 0 4 8 10 1 4-6" fill="none" stroke="#f6fbff" stroke-width="2.1"/>
+      <path d="M75 100l4 9 5 2-3-10Z" fill="#faa643"/>
+      <path d="M129 100q1-3 7-3l36 1q5 1 5 9l-3 15-6 3-28-1-6-4Z" fill="#020508" stroke="url(#slot-rim)" stroke-width="3.3"/>
+      <path d="M136 100l4 20m1-20 4 22m1-22 3 22m2-22 2 22m3-22 1 22m4-22v22m5-22-1 22m6-22-2 22" stroke="#56606a" stroke-width="1.3"/>
+      <path d="M74 115l18 11 35 1 10-4m-57 24h36l9-10-37-4" stroke="#c6d3e2" fill="none" stroke-width="1.5"/>
+      <path d="M81 135l42 3-8 13-27 4-4-10Z" fill="#0a0d11"/>
+      <path d="M88 141h27" stroke="#71787f" stroke-width="2"/>
+      <circle cx="92" cy="140" r="5" fill="#1e262e" stroke="#939ca3"/>
+      <path d="M119 155l16-18 17-2-19 24H95" stroke="#c1cbd4" fill="none" stroke-width="2"/>
+      <path d="M97 84l25-3 22 13-40-7Z" fill="#e3ebf7" opacity=".8"/>
+      <path d="M106 80l41 2 22 12-36-4Z" fill="#4a545f" opacity=".75"/>
+      <ellipse cx="106" cy="108" rx="47" ry="15" fill="url(#light-beam)"/>
+    </g>
+    <g id="vehicle-front">
+      <ellipse cx="180" cy="175" rx="182" ry="26" fill="url(#road-light)"/>
+      <ellipse cx="180" cy="174" rx="117" ry="11" fill="#050607"/>
+      <path d="M88 84l22-44 9-5q61-7 122 0l9 5 22 44 14 9 4 13-4 38-4 16-9 7-93 2-93-2-9-7-4-16-4-38 4-13Z" stroke="#717982" fill="url(#paint)"/>
+      <path d="M95 81l20-38 5-4q60-5 120 0l5 4 20 38q-85-7-170 0Z" fill="url(#windshield)" stroke="#151a20" stroke-width="2"/>
+      <path d="M100 78l18-33q60-6 120-3l-75 7Z" fill="#9db0c0" opacity=".17"/>
+      <path d="M125 154l19-20h72l19 20-6 5h-98Z" fill="#05070c" stroke="#a9b5c3"/>
+      <path d="M136 151h88m-84-5h80m-76-5h72" stroke="#333a43" stroke-width="2"/>
+      <use href="#car-side"/><use href="#car-side" transform="translate(360 0) scale(-1 1)"/>
+      <path d="M84 162l96 3 96-3" stroke="#a4abb3" stroke-width="2" fill="none"/>
+      <circle cx="180" cy="94" r="4" fill="#2b3846" stroke="#e4ecf7" stroke-width="1.5"/>
+    </g>
+  </defs>
+  <symbol id="car-icon" viewBox="0 0 24 24"><path d="M3 10 5 5h14l2 5 1 1v8h-3v-2H5v2H2v-8l1-1ZM3 10h18M5 13h3m8 0h3"/></symbol>
+  <symbol id="nav-icon" viewBox="0 0 24 24"><path d="m3 20 9-17 9 17-9-5Z"/></symbol>
+  <symbol id="music-icon" viewBox="0 0 24 24"><path d="M8 17V5l13-3v13M8 9l13-3"/><g fill="currentColor"><ellipse cx="5" cy="18.5" rx="3" ry="2.5"/><ellipse cx="18" cy="16" rx="3" ry="2.5"/></g></symbol>
+  <symbol id="globe-icon" viewBox="0 0 24 24"><g transform="rotate(-32 12 12)"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.3" ry="10"/><path d="M2 12h20M4 6q8 6.5 16 0M4 18q8-6.5 16 0"/></g></symbol>
+  <symbol id="call-icon" viewBox="0 0 24 24"><path d="m3 8 3 3 2-1q4 2 6 6l-1 2 3 3q2 2 5 0l1-2Q19 7 6 2l-3 1q-2 2 0 5Z" fill="currentColor" fill-opacity=".26"/></symbol>
+  <symbol id="flag-icon" viewBox="0 0 24 24"><g transform="rotate(-18 12 12)"><path d="M5 22V2h16v12H5"/><path fill="currentColor" stroke="none" d="M5 2h4v4H5zm8 0h4v4h-4zM9 6h4v4H9zm8 0h4v4h-4zM5 10h4v4H5zm8 0h4v4h-4z"/></g></symbol>
+  <symbol id="notes-icon" viewBox="0 0 24 24"><rect x="2" y="6" width="15" height="16" rx="2"/><path d="M6 3h12q3 0 3 3v11M5 11h9M5 15h9"/></symbol>
+  <symbol id="fuel-icon" viewBox="0 0 24 24"><path d="M3 21V4q0-2 2-2h7q2 0 2 2v17M2 21h14M4 9h9m1 3q4 0 4 3v2q0 3 2 3t2-3V8l-5-5m3 4v3h2"/></symbol>
+  <symbol id="speed-icon" viewBox="0 0 24 24"><path d="M6 20a10 10 0 1 1 12 0M3 12h2m2-6 1 1m4-4v2m7 7h2M12 14l5-7"/><circle cx="12" cy="14" r="1.5"/></symbol>
+  <symbol id="audio-icon" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8m3-11q6 7 0 14"/></symbol>
+  <symbol id="flap-icon" viewBox="0 0 24 24"><ellipse cx="8" cy="14" rx="5" ry="7"/><path d="m5 8 11-5c6-2 8 10 3 12l-9 5M5 10l6 8"/></symbol>
+  <symbol id="pulse-icon" viewBox="0 0 24 24"><path d="M1 13h4l3-7 4 13 3-16 3 12 2-4h3"/></symbol>
+  <symbol id="phone-status" viewBox="0 0 32 22"><path fill="currentColor" d="M0 16h6v5H0zm8-4h6v9H8zm8-5h6v14h-6zm8-6h6v20h-6Z"/></symbol>
+  <symbol id="cp-mark" viewBox="0 0 32 32"><path d="M28 10a13 13 0 1 0 0 12" stroke="currentColor" stroke-width="3.3" fill="none"/><path d="M12 7l14 9-14 9Z" fill="currentColor"/></symbol>
+  <defs>
+    <linearGradient id="glass-square" x2=".45" y2="1">
+      <stop stop-color="#000408"/><stop offset=".62" stop-color="#030609"/><stop offset="1" stop-color="#1b1c22"/>
+    </linearGradient>
+    <linearGradient id="glass-square-shine" x1="0" x2=".78" y1="0" y2=".43">
+      <stop stop-color="#929eab"/><stop offset=".22" stop-color="#384046"/><stop offset=".53" stop-color="#17212c"/>
+      <stop offset="1" stop-color="#0b1017"/>
+    </linearGradient>
+    <linearGradient id="silver-rim" x1=".2" y1="0" x2=".47" y2="1">
+      <stop stop-color="#f8ffff"/><stop offset=".2" stop-color="#8f9ba3"/><stop offset=".62" stop-color="#414449"/><stop offset="1" stop-color="#c1bdbb"/>
+    </linearGradient>
+    <linearGradient id="steel-note" x1="0" x2=".8" y1="0" y2=".7">
+      <stop stop-color="#f6f7fc"/><stop offset=".31" stop-color="#606b7a"/><stop offset=".48" stop-color="#d8e1e9"/>
+      <stop offset=".67" stop-color="#a8afb7"/><stop offset=".75" stop-color="#656772"/><stop offset="1" stop-color="#f6fafd"/>
+    </linearGradient>
+    <radialGradient id="ocean" cx=".59" cy=".35" r=".66">
+      <stop stop-color="#45616b"/><stop offset=".55" stop-color="#183440"/><stop offset=".82" stop-color="#0a222e"/><stop offset="1" stop-color="#000509"/>
+    </radialGradient>
+    <linearGradient id="titanium" x1=".6" y1=".04" x2=".22" y2=".94">
+      <stop stop-color="#616d75"/><stop offset=".16" stop-color="#c7dae3"/><stop offset=".34" stop-color="#fbffff"/>
+      <stop offset=".54" stop-color="#9cabb2"/><stop offset=".76" stop-color="#d1dcdd"/><stop offset="1" stop-color="#4f5c69"/>
+    </linearGradient>
+    <g id="disc-cover">
+      <path d="M0 0h160v160H0z" fill="url(#glass-square)" stroke="url(#silver-rim)" stroke-width="3"/>
+      <path d="M1 1h158Q19 35 1 153Z" fill="url(#glass-square-shine)" opacity=".86"/>
+      <path d="M0 160V0h160" fill="none" stroke="#f8feff" stroke-width="1.35"/>
+    </g>
+    <path id="quavers" d="M53 109V36l67-10v71c1 16-22 26-32 19-9-6-4-20 8-24 5-2 10-2 14-1V54L63 61v49c1 17-22 25-32 19-9-6-4-20 7-24 5-2 10-2 15-1Z"/>
+    <g id="latitude" fill="none" stroke-linecap="round">
+      <path d="M118 10Q58 47 69 145q6 55 49 81M118 10q56 33 49 118-3 63-49 98"/>
+      <path d="M10 118q109 65 216 0M31 54q83 65 174 0M31 182q91 49 174 0"/>
+      <circle cx="118" cy="118" r="108"/>
+    </g>
+  </defs>
+  <symbol id="media-art" viewBox="0 0 200 200">
+    <g transform="translate(20 20)">
+      <use href="#disc-cover"/>
+      <use href="#quavers" transform="translate(2 2)" fill="#404853" stroke="#14181d" stroke-width="2"/>
+      <use href="#quavers" fill="url(#steel-note)" stroke="#d3d9df" stroke-width="1.6"/>
+    </g>
+  </symbol>
+  <symbol id="connected-art" viewBox="0 0 236 236">
+    <g transform="rotate(-34 118 118)">
+      <circle cx="118" cy="118" r="108" fill="url(#ocean)"/>
+      <path d="M24 72Q103-38 208 61Q139 19 24 72Z" fill="#d0edff" opacity=".18"/>
+      <use href="#latitude" stroke-width="9.5" stroke="#101c29" transform="translate(0 3)"/>
+      <use href="#latitude" stroke-width="7" stroke="url(#titanium)"/>
+      <use href="#latitude" stroke-width=".92" transform="translate(0 -2.4)" stroke="#fff" opacity=".76"/>
+    </g>
+  </symbol>
+  <symbol id="messages-art" viewBox="0 0 230 220">
+    <use href="#disc-cover" x="48" y="10"/>
+    <use href="#disc-cover" x="19" y="43"/>
+    <text x="99" y="171" text-anchor="middle" fill="#f3f5f8" stroke="#90969b" stroke-width="2" font-size="134" font-weight="570">0</text>
+  </symbol>
+  <defs>
+    <pattern id="district" width="70" height="48" patternUnits="userSpaceOnUse" patternTransform="rotate(-27)">
+      <rect width="70" height="48" fill="#38636b"/>
+      <path d="M0 0H70V48H0ZM0 25H70M15 0V25M42 25V48" fill="none" stroke="#59858d" stroke-width="2"/>
+    </pattern>
+    <path id="river" d="M-56 72C69 188 152 165 176 225S201 326 427 336"/>
+    <path id="avenue" d="M-10 237L140 153 94 62 232-6M11 96l71 90 104 131 166-82M256 0l44 118-97 46-33 47 122 73M93 404l-24-69 126-63 66-101 114-46M354 330l-65-110 16-150M-32 299l198-89"/>
+    <path id="artery" d="M-5 379l90-90 127-59c36-16 20-73 63-112L385-15M-15 33C102 99 97 147 142 201s99 110 259 90"/>
+    <linearGradient id="nav-pointer"><stop stop-color="#ffe29a"/><stop offset=".42" stop-color="#ff6c24"/><stop offset="1" stop-color="#cb160b"/></linearGradient>
+  </defs>
+  <symbol id="bmw-map-art" viewBox="0 0 360 400" preserveAspectRatio="xMidYMid slice">
+    <rect width="360" height="400" fill="url(#district)"/>
+    <path fill="#407d71" d="M0 270l75-32 34 31-96 88H0zM183 0l77 122-61 30-45-83 10-69ZM267 308l93 8v84H243l23-46Z"/>
+    <path fill="#2f5c69" d="M44 145l-44-11V53l39 44 31 24ZM168 384l45-17 19 33h-44Z"/>
+    <g fill="none">
+      <use href="#river" stroke="#283b49" stroke-width="54"/>
+      <use href="#river" stroke="#67a6aa" stroke-width="49"/>
+      <use href="#river" stroke="#529da9" stroke-width="39"/>
+      <use href="#avenue" stroke="#172f40" stroke-width="7.5"/>
+      <use href="#avenue" stroke="#93b9b6" stroke-width="4.3"/>
+      <use href="#artery" stroke="#19303a" stroke-width="15"/>
+      <use href="#artery" stroke="#a9c8b7" stroke-width="11"/>
+      <use href="#artery" stroke="#3b6468" stroke-width="2"/>
+      <path d="M230 218c-10-14 3-23 13-27s14 21 5 26-9 5-6 28M112 255c22-14 65-10 76 1" stroke="#b3d2c4" stroke-width="3"/>
+    </g>
+    <g fill="#e1ece9" stroke="#315158" stroke-width="4" paint-order="stroke" font-size="17" font-weight="570" letter-spacing="-.15">
+      <text x="24" y="106">Northbank</text><text x="202" y="129">Riverside Park</text>
+      <text x="51" y="235">Old Town</text><text x="241" y="363">Marina</text>
+    </g>
+    <g id="bmw-route" fill="none" stroke-linejoin="round" visibility="hidden">
+      <path stroke="#563725" stroke-width="13" d="M180 246l32-16c36-16 20-73 63-112"/>
+      <path stroke="#ffaf35" stroke-width="8" d="M180 246l32-16c36-16 20-73 63-112"/>
+      <path d="M275 118V90l22 4-5 6 4 7-21-4" stroke="#1b222c" stroke-width="2" fill="#ef442c"/>
+    </g>
+    <g transform="translate(180 246) rotate(-32)">
+      <circle r="30" fill="#1b334d" fill-opacity=".72" stroke="#25383d" stroke-width="5"/>
+      <circle r="30" fill="none" stroke="#e0e5e9" stroke-width="2.7"/>
+      <path d="M0-22L14 17 0 10-14 17Z" fill="url(#nav-pointer)" stroke="#652f1a" stroke-width="2"/>
+      <path d="M0-19L1 8l-11 5Z" fill="#ffb448"/>
+    </g>
+  </symbol>
 </svg>
 <main>
 <header>
@@ -381,6 +1058,7 @@ dialog pre{max-height:min(230px,32vh)}
     <strong>X5</strong><span>F15</span><span id="demo-badge" hidden>Demo</span>
   </div>
   <nav id="cockpit-nav" aria-label="Cockpit screens">
+    <button id="nav-home" aria-controls="home" aria-current="false"><svg class="icon" aria-hidden="true"><use href="#home-icon"/></svg>Menu</button>
     <button id="nav-waze" aria-controls="navigation" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#hud"/></svg>Waze HUD</button>
     <button id="nav-bm3" aria-controls="controls"><svg class="icon" aria-hidden="true"><use href="#tune"/></svg>bootmod3</button>
     <button id="nav-faults" aria-controls="faults"><svg class="icon" aria-hidden="true"><use href="#engine"/></svg>Engine codes</button>
@@ -413,14 +1091,292 @@ dialog pre{max-height:min(230px,32vh)}
   <p id="report-message" role="status"></p>
 </section>
 <div id="deck" hidden>
+<section id="home" aria-labelledby="menu-title" hidden>
+  <div class="menu-head">
+    <div class="page-title">
+      <button id="bmw-back" class="back" aria-label="Back to main menu" hidden><svg class="icon" aria-hidden="true"><use href="#back"/></svg></button>
+      <h1 id="menu-title">Main menu</h1>
+    </div>
+    <div class="menu-status">
+      <span id="menu-mode"></span><svg class="icon" aria-hidden="true"><use href="#panel"/></svg>
+      <span id="bmw-signal" hidden><svg aria-hidden="true" viewBox="0 0 32 22"><use href="#phone-status"/></svg></span>
+      <button id="bmw-carplay" aria-controls="navigation" aria-label="Return to Apple CarPlay" title="Apple CarPlay" hidden>
+        <svg aria-hidden="true" viewBox="0 0 32 32"><use href="#cp-mark"/></svg>
+      </button>
+      <time id="clock"></time>
+    </div>
+  </div>
+<div id="app-menu">
+  <div class="tiles" id="tiles" role="group" aria-label="Live tiles">
+    <button class="tile" id="tile-0" aria-controls="navigation">
+      <span class="tile-cap"><svg class="icon" aria-hidden="true"><use href="#hud"/></svg>Waze HUD</span>
+      <span class="art nav-art"><img id="tile-map" alt=""><span class="map-edge"></span></span>
+      <span class="tile-copy"><strong id="tile-guide"></strong><small id="tile-street"></small></span>
+    </button>
+    <button class="tile" id="tile-1" aria-controls="controls">
+      <span class="tile-cap"><svg class="icon" aria-hidden="true"><use href="#tune"/></svg>bootmod3</span>
+      <span class="art slot-art">
+        <svg viewBox="0 0 360 204" aria-hidden="true">
+          <defs>
+            <radialGradient id="slot-face">
+              <stop stop-color="#292c36"/><stop offset=".58" stop-color="#191a1f"/><stop offset=".88" stop-color="#050506"/><stop offset="1" stop-color="#191d23"/>
+            </radialGradient>
+            <linearGradient id="needle-red"><stop stop-color="#fc3b27"/><stop offset=".5" stop-color="#ffd793"/><stop offset="1" stop-color="#ee1d05"/></linearGradient>
+          </defs>
+          <circle cx="180" cy="143" r="127" fill="#060608" stroke="#525762"/>
+          <circle cx="180" cy="143" r="122" fill="url(#slot-face)" stroke="url(#slot-rim)" stroke-width="6"/>
+          <path d="M66 143a114 114 0 0 1 228 0" fill="none" stroke="#99a1aa" stroke-width="2"/>
+          <path d="M71 143a109 109 0 0 1 218 0" fill="none" stroke="#ddd" stroke-width="8" pathLength="48" stroke-dasharray=".22 .78"/>
+          <path d="M77 143a103 103 0 0 1 206 0" fill="none" stroke="white" stroke-width="15" pathLength="48" stroke-dasharray=".38 7.62" stroke-dashoffset="4.19"/>
+          <path d="M273 85a108 108 0 0 1 15 58" stroke="#e32418" stroke-width="5" fill="none"/>
+          <g fill="#e9ebed" text-anchor="middle" font-size="24" font-weight="550">
+            <text x="101" y="130">1</text><text x="139" y="80">2</text><text x="221" y="80">3</text><text x="259" y="130">4</text>
+          </g>
+          <g id="slot-hand">
+            <path d="M178 37h4l4 115-6 10-6-10Z" fill="#9b1300" stroke="#481202" stroke-width="2"/>
+            <path d="M179 37h2l3 115h-8Z" fill="url(#needle-red)"/>
+          </g>
+          <circle cx="180" cy="143" r="15" fill="#0b0e13" stroke="url(#slot-rim)" stroke-width="3"/>
+          <circle cx="180" cy="143" r="10" fill="#25272d"/>
+          <text x="180" y="183" fill="#aab1bb" text-anchor="middle" font-size="12" letter-spacing="3">MAP SLOT</text>
+        </svg>
+      </span>
+      <span class="tile-copy"><strong id="tile-slot"></strong><small id="tile-flap"></small></span>
+    </button>
+    <button class="tile" id="tile-2" aria-controls="faults">
+      <span class="tile-cap"><svg class="icon" aria-hidden="true"><use href="#engine"/></svg>Engine codes</span>
+      <span class="art car-art">
+        <svg viewBox="0 0 360 204" aria-hidden="true">
+          <use href="#vehicle-front"/>
+        </svg>
+      </span>
+      <span class="tile-copy"><strong id="tile-count"></strong><small id="tile-quality"></small></span>
+    </button>
+  </div>
+  <div class="menu-tools">
+    <p id="menu-hint">Choose a tile to open it.</p>
+    <div class="actions">
+      <button id="open-bmw" aria-controls="bmw-menu"><svg class="icon" aria-hidden="true"><use href="#car-icon"/></svg>BMW menu</button>
+      <button id="tile-prev" aria-label="Move selected tile earlier" hidden><svg class="icon" aria-hidden="true"><use href="#back"/></svg></button>
+      <button id="tile-next" aria-label="Move selected tile later" hidden><svg class="icon" aria-hidden="true"><use href="#back"/></svg></button>
+      <button id="sort-tiles" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#move"/></svg><span id="sort-label">Arrange tiles</span></button>
+    </div>
+  </div>
+  <div class="sr-only" id="menu-live" role="status"></div>
+  <details id="highlights">
+    <summary>What’s new</summary>
+    <p>Arrange the tiles, choose a split screen or assign a favorite in Options. Number keys 1–8 open views without applying a setting. Esc returns to the menu.</p>
+    <p>Tap the demo turn beside bootmod3 or Engine codes to return to Waze. Starting factory navigation ends the demo trip. Local images stay off the menu.</p>
+  </details>
+</div>
+  <div id="bmw-menu" hidden>
+    <div id="bmw-strip" role="group" aria-labelledby="menu-title">
+      <button id="bmw-previous" class="page-edge" aria-label="Previous three tiles" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#back"/></svg>
+      </button>
+      <button id="bmw-media" class="id6-tile" aria-controls="bmw-details">
+        <span class="id6-cap"><svg class="icon" aria-hidden="true"><use href="#music-icon"/></svg><span id="cap-media"></span></span>
+        <span class="id6-body media-body">
+          <span id="media-state"></span>
+          <svg class="cover" viewBox="0 0 200 200" aria-hidden="true"><use href="#media-art"/></svg>
+        </span>
+      </button>
+      <button id="bmw-vehicle" class="id6-tile" aria-controls="bmw-features">
+        <span class="id6-cap"><svg class="icon" aria-hidden="true"><use href="#car-icon"/></svg><span id="cap-vehicle"></span></span>
+        <span class="id6-body vehicle-body">
+          <span id="trip-data">
+            <span><svg class="icon" aria-hidden="true"><use href="#fuel-icon"/></svg>12.4 l/100 km</span>
+            <span><svg class="icon" aria-hidden="true"><use href="#speed-icon"/></svg>38.5 km/h</span>
+          </span>
+          <span id="trip-missing" hidden></span>
+          <span class="silver-x5"></span>
+        </span>
+      </button>
+      <button id="bmw-connected" class="id6-tile" aria-controls="bmw-details">
+        <span class="id6-cap"><svg class="icon" aria-hidden="true"><use href="#globe-icon"/></svg>ConnectedDrive</span>
+        <span class="id6-body connected-body"><svg class="cover" viewBox="0 0 236 236" aria-hidden="true"><use href="#connected-art"/></svg></span>
+      </button>
+      <button id="bmw-phone" class="id6-tile" aria-controls="bmw-details" hidden>
+        <span class="id6-cap"><svg class="icon" aria-hidden="true"><use href="#call-icon"/></svg><span id="cap-phone"></span></span>
+        <span class="id6-body phone-body">
+          <span class="calendar"><b id="bmw-day"></b><span><span id="bmw-month"></span><br><span id="bmw-year"></span></span></span>
+          <span class="device"><span id="phone-name"></span><svg viewBox="0 0 40 20" aria-hidden="true"><rect x="1" y="1" width="34" height="18" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path fill="currentColor" d="M4 4h23v12H4zm33 2h3v8h-3z"/></svg></span>
+        </span>
+      </button>
+      <button id="bmw-maps" class="id6-tile" aria-controls="bmw-navigation" hidden>
+        <svg class="id6-map" viewBox="0 0 360 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use href="#bmw-map-art"/></svg>
+        <span class="id6-cap"><svg class="icon" aria-hidden="true"><use href="#flag-icon"/></svg><span id="cap-maps"></span></span>
+        <span class="id6-body">
+          <svg class="compact-map" viewBox="0 186 360 120" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+            <use href="#bmw-map-art" width="360" height="400"/>
+          </svg>
+          <span id="bmw-guidance"></span>
+        </span>
+      </button>
+      <button id="bmw-notices" class="id6-tile" aria-controls="bmw-details" hidden>
+        <span class="id6-cap"><svg class="icon" aria-hidden="true"><use href="#notes-icon"/></svg><span id="cap-notices"></span></span>
+        <span class="id6-body notice-body">
+          <svg class="cover" viewBox="0 0 230 220" aria-hidden="true"><use href="#messages-art"/></svg>
+          <span id="notice-state"></span>
+        </span>
+      </button>
+      <button id="bmw-next" class="page-edge" aria-label="Next three tiles">
+        <span class="tile-peek" aria-hidden="true"><svg class="icon"><use href="#call-icon"/></svg></span>
+        <svg class="icon" aria-hidden="true"><use href="#back"/></svg>
+      </button>
+    </div>
+    <div class="id6-paging" role="group" aria-label="BMW menu pages">
+      <button id="bmw-first" aria-label="Tiles 1 to 3" aria-pressed="true"></button>
+      <button id="bmw-last" aria-label="Tiles 4 to 6" aria-pressed="false"></button>
+    </div>
+  </div>
+  <div id="bmw-features" hidden>
+    <div id="vehicle-list" role="group" aria-labelledby="menu-title">
+      <button class="vehicle-row" id="vehicle-status" aria-controls="bmw-status">
+        <svg class="icon" aria-hidden="true"><use href="#car-icon"/></svg>
+        <span id="feature-status"></span><small id="value-status"></small>
+        <svg class="icon arrow" aria-hidden="true"><use href="#back"/></svg>
+      </button>
+      <div class="feature-section">
+        <div id="features-heading"></div>
+        <div class="vehicle-mode" role="group" aria-labelledby="features-heading">
+          <button id="mode-demo" aria-pressed="true"></button>
+          <button id="mode-prototype" aria-pressed="false"></button>
+        </div>
+      </div>
+      <button class="vehicle-row" id="vehicle-waze" aria-controls="navigation">
+        <svg class="icon" aria-hidden="true"><use href="#hud"/></svg>
+        <span id="feature-waze"></span><small id="value-waze"></small>
+        <svg class="icon arrow" aria-hidden="true"><use href="#back"/></svg>
+      </button>
+      <button class="vehicle-row" id="vehicle-map" aria-controls="controls">
+        <svg class="icon" aria-hidden="true"><use href="#tune"/></svg>
+        <span id="feature-map"></span><small id="value-map"></small>
+        <svg class="icon arrow" aria-hidden="true"><use href="#back"/></svg>
+      </button>
+      <button class="vehicle-row" id="vehicle-flap" aria-controls="controls">
+        <svg class="icon" aria-hidden="true"><use href="#flap-icon"/></svg>
+        <span id="feature-flap"></span><small id="value-flap"></small>
+        <svg class="icon arrow" aria-hidden="true"><use href="#back"/></svg>
+      </button>
+      <button class="vehicle-row" id="vehicle-sound" aria-controls="controls">
+        <svg class="icon" aria-hidden="true"><use href="#audio-icon"/></svg>
+        <span id="feature-sound"></span><small id="value-sound"></small>
+        <svg class="icon arrow" aria-hidden="true"><use href="#back"/></svg>
+      </button>
+      <button class="vehicle-row" id="vehicle-burble" aria-controls="controls">
+        <svg class="icon" aria-hidden="true"><use href="#pulse-icon"/></svg>
+        <span id="feature-burble"></span><small id="value-burble"></small>
+        <svg class="icon arrow" aria-hidden="true"><use href="#back"/></svg>
+      </button>
+      <button class="vehicle-row" id="vehicle-codes" aria-controls="faults">
+        <svg class="icon" aria-hidden="true"><use href="#engine"/></svg>
+        <span id="feature-codes"></span><small id="value-codes"></small>
+        <svg class="icon arrow" aria-hidden="true"><use href="#back"/></svg>
+      </button>
+    </div>
+    <div class="vehicle-preview">
+      <div class="vehicle-image">
+        <span class="silver-x5" id="vehicle-render" aria-hidden="true"></span>
+        <img id="bmw-waze-art" alt="" hidden>
+      </div>
+      <div class="vehicle-caption">
+        <p id="vehicle-kind"></p>
+        <h2 id="vehicle-title"></h2>
+        <p id="vehicle-description"></p>
+        <p id="bmw-waze-state" hidden></p>
+      </div>
+    </div>
+  </div>
+  <div id="bmw-entry" hidden>
+    <div id="entry-meta">
+      <svg class="icon" aria-hidden="true"><use id="entry-symbol" href="#hud"/></svg>
+      <span id="entry-kind"></span>
+    </div>
+    <div aria-live="polite" aria-atomic="true">
+      <h2 id="entry-model" lang="en"></h2>
+      <p id="entry-explanation"></p>
+      <div id="entry-list" lang="en" hidden>
+        <div class="entry-code" id="sample-row0"><span id="sample-code0"></span><span id="sample-text0"></span></div>
+        <div class="entry-code" id="sample-row1"><span id="sample-code1"></span><span id="sample-text1"></span></div>
+        <div class="entry-code" id="sample-row2"><span id="sample-code2"></span><span id="sample-text2"></span></div>
+        <div class="entry-code" id="sample-row3"><span id="sample-code3"></span><span id="sample-text3"></span></div>
+      </div>
+    </div>
+    <div id="entry-actions">
+      <button id="entry-refresh"></button>
+      <button id="entry-read"></button>
+      <button id="entry-page"></button>
+    </div>
+  </div>
+  <div class="bmw-detail" id="bmw-status" hidden>
+    <div>
+      <p class="eyebrow" id="status-tag"></p>
+      <h2 id="status-title"></h2>
+      <dl id="bmw-samples">
+        <dt id="status-range"></dt><dd>430 km</dd>
+        <dt id="status-oil"></dt><dd id="status-level"></dd>
+        <dt id="status-check"></dt><dd id="status-due"></dd>
+      </dl>
+      <p id="bmw-unavailable" hidden></p>
+    </div>
+    <span class="silver-x5" aria-hidden="true"></span>
+  </div>
+  <div class="bmw-detail" id="bmw-navigation" hidden>
+    <div>
+      <p class="eyebrow" id="map-tag"></p>
+      <h2>Riverside Park</h2>
+      <p id="bmw-info" role="status"></p>
+      <button id="bmw-guide" aria-describedby="bmw-info"></button>
+    </div>
+    <svg class="map-detail" viewBox="0 0 360 260" role="img" aria-label="Riverside Park"><use href="#bmw-map-art"/></svg>
+  </div>
+  <div class="bmw-detail" id="bmw-details" hidden>
+    <div>
+      <p class="eyebrow" id="detail-tag"></p>
+      <h2 id="detail-heading"></h2>
+      <p class="bmw-note" id="detail-description"></p>
+      <button id="phone-carplay" aria-controls="navigation" hidden><svg viewBox="0 0 32 32" aria-hidden="true"><use href="#cp-mark"/></svg>Apple CarPlay</button>
+    </div>
+    <div class="detail-illustration">
+      <svg class="detail-cover" aria-hidden="true"><use id="detail-art" href="#media-art"/></svg>
+    </div>
+  </div>
+  <div id="sample-source" hidden>
+    <button id="sample-turn" aria-describedby="sample-source-info">
+      <svg class="icon" aria-hidden="true"><use href="#right"/></svg>
+      <span id="sample-turn-label"></span>
+    </button>
+    <span id="sample-source-info"></span>
+  </div>
+  <div id="bmw-tools" hidden>
+    <div class="bmw-help">
+      <button id="bmw-shortcuts" aria-controls="app-menu"><svg class="icon" aria-hidden="true"><use href="#panel"/></svg><span id="shortcut-name"></span></button>
+      <span id="bmw-hint"></span>
+    </div>
+    <label class="locale">
+      <svg class="icon" aria-hidden="true"><use href="#globe-icon"/></svg>
+      <span id="language-name">Menu language</span>
+      <select id="bmw-language" aria-describedby="locale-note">
+        <option value="en" lang="en">English</option>
+        <option value="ru" lang="ru">Русский</option>
+      </select>
+    </label>
+    <span class="sr-only" id="locale-note"></span>
+  </div>
+</section>
+<button id="turn-shortcut" hidden aria-controls="navigation">
+  <svg class="icon" aria-hidden="true"><use id="shortcut-icon" href="#right"/></svg>
+  <span id="shortcut-direction"></span><span id="shortcut-street"></span><span class="return-text">Waze HUD</span>
+</button>
 <section id="navigation" aria-labelledby="waze-title">
   <div class="title">
-    <div><h1 id="waze-title">Waze via CarPlay</h1><p>Choose a turn to preview it on the windshield.</p></div>
+    <div class="page-title"><button id="back-0" class="back" aria-label="Back to main menu"><svg class="icon" aria-hidden="true"><use href="#back"/></svg></button><div><small class="entry-path" id="entry-0" hidden></small><h1 id="waze-title">Waze via CarPlay</h1><p>Choose a turn to preview it on the windshield.</p></div></div>
     <button id="view-toggle" aria-controls="route-grid">
       <svg class="icon" aria-hidden="true"><use id="view-icon" href="#compare"/></svg><span id="view-label">Compare</span>
     </button>
     <div class="frame-tools">
-      <button id="open-png"><svg class="icon" aria-hidden="true"><use id="frame-icon" href="#image"/></svg><span id="frame-action">Open PNG</span></button>
+      <button id="open-png"><svg class="icon" aria-hidden="true"><use id="frame-icon" href="#image"/></svg><span id="frame-action">Open file</span></button>
       <button id="takeover" class="switch" role="switch" aria-checked="false">Factory navigation<span aria-hidden="true"></span></button>
     </div>
   </div>
@@ -623,11 +1579,29 @@ dialog pre{max-height:min(230px,32vh)}
         <span class="size" id="period"><svg class="icon" aria-hidden="true"><use id="light" href="#day"/></svg><span id="time"></span></span>
       </div>
       <img id="source" width="288" height="150" alt="">
-      <canvas id="local-source" width="288" height="150" role="img" aria-label="Private local PNG" hidden></canvas>
+      <canvas id="local-source" width="288" height="150" role="img" aria-label="Local CarPlay frame" hidden></canvas>
       <figcaption aria-live="polite"><h2 id="direction"></h2><p id="street"></p></figcaption>
     </figure>
   </div>
-  <div class="route" role="group" aria-label="Route steps">
+  <div id="clip-bar" hidden>
+    <div class="clip-track">
+      <button id="prev-frame"><svg class="icon" aria-hidden="true"><use href="#back"/></svg>Previous</button>
+      <input id="frame-slider" type="range" min="1" step="1" aria-label="Frame" aria-describedby="clip-count">
+      <button id="next-frame">Next<svg class="icon" aria-hidden="true"><use href="#back"/></svg></button>
+    </div>
+    <div class="clip-info"><strong id="clip-count"></strong><p id="clip-status" role="status"></p></div>
+    <div id="review-tools" hidden>
+      <div id="label-actions" role="group" aria-label="Expected HUD">
+        <button id="expect-turn" aria-pressed="false">Expect turn</button>
+        <button id="expect-clear" aria-pressed="false">Expect clear</button>
+      </div>
+      <p id="label-count"></p>
+      <button id="reveal-clip" class="primary" disabled>See results</button>
+      <button id="next-difference" hidden>Next difference</button>
+      <a id="save-labels" download="F15-labels.txt" hidden><svg class="icon" aria-hidden="true"><use href="#down"/></svg>Save labels</a>
+    </div>
+  </div>
+  <div id="demo-route" class="route" role="group" aria-label="Route steps">
     <button id="frame0" aria-label="Step 1, right in 450 metres"><span>01</span><svg class="icon" aria-hidden="true"><use href="#right"/></svg>450 m</button>
     <button id="frame1" aria-label="Step 2, right in 250 metres"><span>02</span><svg class="icon" aria-hidden="true"><use href="#right"/></svg>250 m</button>
     <button id="frame2" aria-label="Step 3, right in 50 metres"><span>03</span><svg class="icon" aria-hidden="true"><use href="#right"/></svg>50 m</button>
@@ -635,29 +1609,30 @@ dialog pre{max-height:min(230px,32vh)}
     <button id="frame4" aria-label="Step 5, turn clears"><span>05</span><svg class="icon" aria-hidden="true"><use href="#finish"/></svg>Clear</button>
   </div>
 </section>
+<div id="split-area">
 <section id="controls" aria-labelledby="controls-title" hidden>
   <div class="title">
-    <div><h1 id="controls-title">bootmod3 controls</h1><p>Choose a supported setting, then review the request.</p></div>
+    <div class="page-title"><button id="back-1" class="back" aria-label="Back to main menu"><svg class="icon" aria-hidden="true"><use href="#back"/></svg></button><div><small class="entry-path" id="entry-1" hidden></small><h1 id="controls-title">bootmod3 controls</h1><p>Choose a supported setting, then review the request.</p></div></div>
     <button id="refresh"><svg class="icon" aria-hidden="true"><use href="#restart"/></svg>Refresh</button>
   </div>
   <div class="grid management">
     <div class="pane controls">
-      <div class="row"><div><h3>Map slot</h3><small>Switch a configured map</small></div>
+      <div class="row" id="row-map" tabindex="-1"><div><h3>Map slot</h3><small>Switch a configured map</small></div>
         <div class="choices" role="group" aria-label="Map slot">
           <button id="choice4">1</button><button id="choice5">2</button><button id="choice6">3</button><button id="choice7">4</button>
         </div>
       </div>
-      <div class="row"><div><h3>Exhaust flap</h3><small>Auto returns control to BMW</small></div>
+      <div class="row" id="row-flap" tabindex="-1"><div><h3>Exhaust flap</h3><small>Auto returns control to BMW</small></div>
         <div class="choices" role="group" aria-label="Exhaust flap mode">
           <button id="choice1">Auto</button><button id="choice2">Open</button><button id="choice3">Closed</button>
         </div>
       </div>
-      <div class="row"><div><h3>Active Sound</h3><small>Cabin audio</small></div>
+      <div class="row" id="row-sound" tabindex="-1"><div><h3>Active Sound</h3><small>Cabin audio</small></div>
         <div class="choices" role="group" aria-label="Active Sound">
           <button id="choice8">Off</button><button id="choice9">On</button>
         </div>
       </div>
-      <div class="row"><div><h3>Burble</h3><small>Calibration setting</small></div>
+      <div class="row" id="row-burble" tabindex="-1"><div><h3>Burble</h3><small>Calibration setting</small></div>
         <div class="choices" role="group" aria-label="Burble">
           <button id="choice10">Off</button><button id="choice11">4</button><button id="choice12">8</button><button id="choice13">12</button>
         </div>
@@ -680,7 +1655,7 @@ dialog pre{max-height:min(230px,32vh)}
 </section>
 <section id="faults" aria-labelledby="faults-title" hidden>
   <div class="title">
-    <div><h1 id="faults-title">Engine codes</h1><p>Read the engine control unit (DME) or inspect a local report.</p></div>
+    <div class="page-title"><button id="back-2" class="back" aria-label="Back to main menu"><svg class="icon" aria-hidden="true"><use href="#back"/></svg></button><div><small class="entry-path" id="entry-2" hidden></small><h1 id="faults-title">Engine codes</h1><p>Read the engine control unit (DME) or inspect a local report.</p></div></div>
     <div class="actions">
       <button id="paste">Paste report</button>
       <button class="primary" id="read"><svg class="icon" aria-hidden="true"><use href="#engine"/></svg>Read demo codes</button>
@@ -711,6 +1686,38 @@ dialog pre{max-height:min(230px,32vh)}
     <pre id="archive"></pre>
   </section>
 </section>
+<aside id="split-panel" hidden aria-label="Split screen">
+  <div class="split-title"><svg class="icon" aria-hidden="true"><use href="#hud"/></svg><h2>Waze</h2>
+    <button id="split-edit" aria-haspopup="dialog" aria-controls="options"><svg class="icon" aria-hidden="true"><use href="#compare"/></svg><span id="split-label">Map</span></button>
+  </div>
+  <button id="split-turn" aria-controls="navigation">
+    <img id="split-image" width="288" height="150" alt="">
+    <span id="split-arrow" hidden><svg class="icon" aria-hidden="true"><use id="split-icon" href="#right"/></svg></span>
+    <span id="split-empty" hidden><svg class="icon" aria-hidden="true"><use href="#hud"/></svg><span id="split-state"></span></span>
+    <span class="split-copy">
+      <span class="eyebrow" id="split-hint"></span>
+      <strong id="split-direction"></strong>
+      <span id="split-street"></span>
+    </span>
+    <span id="split-next"><svg class="icon" aria-hidden="true"><use href="#left"/></svg>Then left onto Żurawia</span>
+    <span class="split-go">Open Waze HUD<svg class="icon" aria-hidden="true"><use href="#back"/></svg></span>
+  </button>
+</aside>
+</div>
+<div id="presets">
+  <div id="favorites" role="group" aria-label="Favorites. Use number keys 1 to 8.">
+    <button id="fav1">1<span id="favtext1"></span></button>
+    <button id="fav2">2<span id="favtext2"></span></button>
+    <button id="fav3">3<span id="favtext3"></span></button>
+    <button id="fav4">4<span id="favtext4"></span></button>
+    <button id="fav5">5<span id="favtext5"></span></button>
+    <button id="fav6">6<span id="favtext6"></span></button>
+    <button id="fav7">7<span id="favtext7"></span></button>
+    <button id="fav8">8<span id="favtext8"></span></button>
+  </div>
+  <button id="edit-options" aria-haspopup="dialog" aria-controls="options">Options</button>
+</div>
+<div id="favorite-live" role="status" class="sr-only"></div>
 <div class="bar">
   <div class="scenario">
     <label class="eyebrow" for="scenario">Test scenario</label>
@@ -725,7 +1732,7 @@ dialog pre{max-height:min(230px,32vh)}
 </div>
 <footer>
   <span>Simulator only. No settings or faults on a real vehicle can change.</span>
-  <div class="key"><kbd>↑</kbd><kbd>↓</kbd> Screens &nbsp; <kbd>←</kbd><kbd>→</kbd> Options &nbsp; <kbd>Enter</kbd> Select</div>
+  <div class="key"><kbd>↑</kbd><kbd>↓</kbd> Screens &nbsp; <kbd>←</kbd><kbd>→</kbd> Options &nbsp; <kbd>Enter</kbd> Select &nbsp; <kbd>Esc</kbd> Back</div>
 </footer>
 </div>
 <div class="resources" id="project-links" hidden>
@@ -734,17 +1741,58 @@ dialog pre{max-height:min(230px,32vh)}
 </div>
 <details><summary>Component notices and licenses</summary><pre>@@NOTICES@@</pre></details>
 </main>
-<dialog id="photo" aria-labelledby="photo-title" aria-describedby="photo-info">
-  <div class="eyebrow">Local only · Single frame</div>
-  <h2 id="photo-title">Try a CarPlay image</h2>
-  <p id="photo-info">Choose a 288 × 150 PNG up to 1 MiB from a decoded secondary display. It stays in this tab. Changing screens or selecting a route step discards it.</p>
-  <input type="file" id="picker" accept="image/png" aria-label="CarPlay PNG" hidden>
-  <a id="sample" download="F15-sample-288x150.png"><svg class="icon" aria-hidden="true"><use href="#down"/></svg>Download sample PNG</a>
-  <small id="credit">Turn mask by nbtevo-carplay-advanced · PolyForm Noncommercial 1.0.0</small>
-  <p id="image-error" role="alert" hidden>Couldn’t open this image. Choose a single 288 × 150 PNG up to 1 MiB.</p>
-  <div class="actions">
-    <button id="close-png" autofocus>Cancel</button><button id="choose" class="primary">Choose PNG</button>
+<dialog id="options" aria-labelledby="options-title" aria-describedby="options-info">
+  <div class="eyebrow">Display · This session</div>
+  <h2 id="options-title">Options</h2>
+  <label for="split-mode">Split screen</label>
+  <select id="split-mode" autofocus>
+    <option value="map">Map</option><option value="arrow">Turn arrow</option><option value="compact">Compact</option>
+  </select>
+  <p id="options-info">Keep the demo turn beside settings and engine codes. Narrow screens use a compact shortcut.</p>
+  <div class="assign">
+    <div><label for="fav-slot">Key</label><select id="fav-slot">
+      <option>1</option><option>2</option><option>3</option><option>4</option>
+      <option>5</option><option>6</option><option>7</option><option>8</option>
+    </select></div>
+    <div><label for="fav-destination">Favorite</label>
+      <select id="fav-destination">
+        <option value="0">Main menu</option><option value="1">Waze HUD</option>
+        <option value="2">Compare</option><option value="3">Map slot</option>
+        <option value="4">Exhaust flap</option><option value="5">Active Sound</option>
+        <option value="6">Burble</option><option value="7">Engine codes</option>
+        <option value="8">Unassigned</option>
+      </select>
+    </div>
   </div>
+  <p>Keys 1–8 only open views. Reset restores the defaults.</p>
+  <div class="actions"><button id="options-cancel">Cancel</button><button id="options-save" class="primary">Save</button></div>
+</dialog>
+<dialog id="photo" aria-labelledby="photo-title" aria-describedby="photo-info">
+  <div class="eyebrow">Local only · 288 × 150</div>
+  <h2 id="photo-title">Inspect a CarPlay frame</h2>
+  <p id="photo-info">Files stay in this tab. Leaving Waze or switching to factory navigation drops the file.</p>
+  <input type="file" id="picker" accept="image/png" aria-label="CarPlay PNG" hidden>
+  <input type="file" id="clip-picker" accept=".i420,.yuv" aria-label="Decoded I420 clip" hidden>
+  <div class="file-group">
+    <h3>Single image</h3><p>One PNG up to 1 MiB.</p>
+    <div class="file-actions">
+      <button id="choose">Choose PNG</button>
+      <a id="sample" download="F15-sample-288x150.png"><svg class="icon" aria-hidden="true"><use href="#down"/></svg>Sample PNG</a>
+    </div>
+  </div>
+  <p id="image-error" role="alert" hidden>Couldn’t open this image. Choose a single 288 × 150 PNG up to 1 MiB.</p>
+  <div class="file-group">
+    <h3>Frame sequence</h3>
+    <p>1–600 decoded I420 frames, 64,800 bytes each. The demo uses five synthetic frames in grayscale.</p>
+    <label class="blind-label" for="blind"><input id="blind" type="checkbox">Label frames before revealing the HUD</label>
+    <div class="file-actions">
+      <button id="choose-clip">Choose I420</button>
+      <button id="demo-clip" class="primary">Try demo clip</button>
+    </div>
+  </div>
+  <p id="clip-error" role="alert" hidden>Choose one raw 288 × 150 I420 clip with 1–600 complete frames.</p>
+  <div class="actions"><button id="close-png" autofocus>Cancel</button></div>
+  <small id="credit">Turn mask by nbtevo-carplay-advanced · PolyForm Noncommercial 1.0.0</small>
 </dialog>
 <dialog id="ask" aria-labelledby="question" aria-describedby="warning">
   <div class="eyebrow">Offline confirmation</div>
@@ -773,12 +1821,12 @@ const byId = id => document.getElementById(id);
 // stops the session, even if cleanup or browser storage also fails.
 const reportKey = 'f15.cockpit.recovery.v1';
 const build = '@@BUILD@@';
-const screens = ['hud','controls','diagnostics','startup'];
+const screens = ['hud','controls','diagnostics','home','startup'];
 const sources = ['startup','event','window','promise'];
 const kinds = ['wasm-unavailable','wasm-load','wasm-trap','type','range','syntax','unexpected'];
 const commands = ['start','refresh','propose','apply','cancel','read','archive','clear','keep',
                   'reset','import','step','factory'];
-const tags = commands.concat('screen','image','mask','editor','review','view');
+const tags = commands.concat('screen','image','mask','editor','review','view','arrange','favorite','options','clip','label');
 const recent = ['start'];
 let screenName = 'startup', stopped = false, report = '', disposeCockpit;
 function record(tag) {
@@ -858,6 +1906,14 @@ function deleteReport() {
   reportMessage('Local report deleted.');
   byId(stopped ? 'restart-app' : 'nav-waze').focus();
 }
+function clearClipUi() {
+  byId('save-labels').removeAttribute('href');
+    byId('next-difference').hidden = true;
+  byId('save-labels').hidden = byId('clip-bar').hidden = true;
+  for (const id of ['expect-turn','expect-clear']) byId(id).setAttribute('aria-pressed','false');
+  byId('clip-status').textContent = byId('clip-count').textContent = byId('label-count').textContent = '';
+  byId('frame-slider').value = byId('frame-slider').max = '1';
+}
 function recover(error,source,line=0) {
   if (stopped) return;
   stopped = true;
@@ -871,15 +1927,17 @@ function recover(error,source,line=0) {
   byId('deck').hidden = byId('deck').inert = true;
   byId('cockpit-nav').hidden = byId('cockpit-nav').inert = true;
   if (disposeCockpit) attempt(disposeCockpit);
-  for (const id of ['photo','ask','reader']) attempt(() => {
+  for (const id of ['photo','ask','reader','options']) attempt(() => {
     const dialog = byId(id);
     if (dialog.open) dialog.close();
   });
   // Keep the remaining cleanup independent if one browser API fails.
-  for (const id of ['input','picker']) attempt(() => { byId(id).value = ''; });
-  for (const id of ['entries','archive','before','count']) attempt(() => { byId(id).replaceChildren(); });
+  for (const id of ['input','picker','clip-picker']) attempt(() => { byId(id).value = ''; });
+  for (const id of ['entries','archive','before','count','tile-count','tile-quality']) attempt(() => { byId(id).replaceChildren(); });
   for (const id of ['local-source','local-hud']) attempt(() => { byId(id).width = 0; });
   attempt(() => { byId('download').removeAttribute('href'); });
+  attempt(clearClipUi);
+  for (const id of ['direction','street','reason','handback']) attempt(() => { byId(id).textContent = ''; });
   byId('unavailable').hidden = false;
   byId('recovery').className = 'stopped';
   if (kind==='wasm-unavailable' || kind==='wasm-load') {
@@ -924,6 +1982,10 @@ function cockpit() {
   const bytes = Uint8Array.from(atob('@@WASM@@'), c => c.charCodeAt(0));
   const core = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
   const decoder = new TextDecoder();
+  function readJSON(ptr) {
+    const memory = new Uint8Array(core.memory.buffer);
+    return JSON.parse(decoder.decode(memory.subarray(ptr,memory.indexOf(0,ptr))));
+  }
   const frames = [
     ['@@MAP0@@','@@HUD0@@','Turn right in 450 m','Łazienkowska','Day'],
     ['@@MAP1@@','@@HUD1@@','Turn right in 250 m','Łazienkowska','Day'],
@@ -976,18 +2038,523 @@ function cockpit() {
     Verified: ['No codes on reread','The post-clear demo read returned no codes. Clearing cannot repair a fault.']
   };
   const pages = [['nav-waze','navigation'],['nav-bm3','controls'],['nav-faults','faults']];
-  const choices = [4,5,6,7,1,2,3,8,9,10,11,12,13];
+  const home = pages.length;
+  const tiles = pages.map((_,i) => byId('tile-'+i));
+  const menuPanels = ['app-menu','bmw-menu','bmw-features','bmw-status','bmw-navigation','bmw-details','bmw-entry'];
+  const bmwTiles = ['media','vehicle','connected','phone','maps','notices'].map(k => byId('bmw-'+k));
+  // The XML generator supplies the same ordered names and targets to both hosts.
+  const routes = readJSON(core.vehicleRoutes());
+  const featureKeys = ['status',...routes.map(item => item.key)];
+  const vehicleRows = featureKeys.map(k => byId('vehicle-'+k));
+  const language = byId('bmw-language');
+  let panel = 'app-menu', returnPanel = 'bmw-menu', bmwCursor = 1, featureCursor = 0;
+  let locale = 0, touch = null;
+  let prototype = false, entry = null, expiry = null;
+  const text = pair => pair[locale];
+  const write = (id,value) => { byId(id).textContent = value; };
+  const labels = {
+    'cap-media':['Media/Radio','Медиа/Радио'],
+    'cap-vehicle':['My Vehicle','Мой автомобиль'],
+    'cap-phone':['Communication','Коммуникация'],
+    'cap-maps':['Navigation','Навигация'],
+    'cap-notices':['Notifications','Уведомления'],
+    'media-state':['No active media source.','Нет активного источника.'],
+    'trip-missing':['Trip data unavailable','Нет данных о поездке'],
+    'phone-name':['Demo iPhone','Тестовый iPhone'],
+    'notice-state':['No notifications','Нет уведомлений'],
+    'shortcut-name':['Shortcuts','Ярлыки'],
+    'features-heading':['F15 features','Функции F15'],
+    'mode-demo':['Demo','Демо'],
+    'mode-prototype':['Read-only','Только чтение'],
+    'entry-kind':['Read-only prototype · Sample data','Только чтение · Пример данных'],
+    'entry-refresh':['Refresh','Обновить'],
+    'entry-read':['Read engine codes','Считать коды'],
+    'entry-page':['Next page','Следующая страница'],
+    'sample-turn-label':['Play a sample turn','Пример поворота'],
+    'status-tag':['BMW X5 · Sample data','BMW X5 · Пример данных'],
+    'status-title':['Vehicle status','Состояние автомобиля'],
+    'status-range':['Range','Запас хода'],
+    'status-oil':['Engine oil level','Уровень масла'],
+    'status-level':['Not measured','Нет данных'],
+    'status-check':['Vehicle check','Техосмотр'],
+    'status-due':['In 6,400 km','Через 6 400 км'],
+    'bmw-unavailable':['Vehicle status unavailable in this scenario.','В этом режиме нет данных об автомобиле.'],
+    'map-tag':['BMW map · Demo route','Карта BMW · Демо-маршрут'],
+    'language-name':['Menu language','Язык меню'],
+    'locale-note':['English and Russian apply to the BMW menus. Feature screens use English.',
+                   'На русском доступно меню BMW. Экраны функций открываются на английском.']
+  };
+  const features = [labels['status-title'],...routes.map(item => item.title)];
+  const descriptions = {
+    status:['Check range, engine oil and the next service.','Запас хода, уровень масла и следующее ТО.'],
+    waze:['Preview a CarPlay turn on the windshield.','Посмотрите подсказку CarPlay на лобовом стекле.'],
+    map:['View the four map slots and compare the selected map.','Выбор одной из четырёх карт.'],
+    flap:['Choose Auto, Open or Closed.','Режим заслонки — авто, открыта или закрыта.'],
+    sound:['Switch simulated cabin sound on or off.','Включение и отключение звука в салоне.'],
+    burble:['Choose the exhaust burble setting.','Настройка звука выхлопа при сбросе газа.'],
+    codes:['Read sample codes or review a local report. Clearing requires confirmation.',
+           'Просмотр кодов и отчётов. Для сброса требуется подтверждение.']
+  };
+  const displayHints = {
+    0:['Start Waze in CarPlay. This page only shows guidance status.',
+       'Запустите Waze в CarPlay. На этом экране виден только статус навигации.'],
+    111:['Refresh to read a sample value. It expires after two seconds.',
+         'Обновите данные для просмотра примера. Значение доступно две секунды.'],
+    102:['Read a separate sample report. This page cannot clear codes.',
+         'Пример отчёта об ошибках. Удаление кодов недоступно.']
+  };
+  // Fixed examples. No account, phone, current location or notification data is used.
+  const info = {
+    0:['cap-media','media-art','media-state',
+       ['Radio, Bluetooth audio and USB appear here when available. This preview has no audio source.',
+        'Здесь доступны радио, Bluetooth и USB. В демо источник звука не подключён.']],
+    2:[null,'connected-art',null,
+       ['This preview shows the menu only. Available services depend on the vehicle and account.',
+        'Это пример меню. Доступные сервисы зависят от автомобиля и учётной записи.']],
+    3:['cap-phone','call-icon','phone-name',
+       ['Open Apple CarPlay to return to the Waze demonstration. No phone is connected.',
+        'Чтобы вернуться к демо Waze, откройте Apple CarPlay. Телефон не подключён.']],
+    5:['cap-notices','messages-art','notice-state',
+       ['This sample inbox is empty. Engine codes are available under My Vehicle.',
+        'Нет новых сообщений. Ошибки двигателя находятся в разделе «Мой автомобиль».']]
+  };
+  const titles = ['Waze HUD','bootmod3','Engine codes'];
+  const modes = ['Parked','Moving','Limited support','No response','Failed readback'];
+  let order = [0,1,2], cursor = 0, editing = false;
+  const rowChoices = [[4,5,6,7],[1,2,3],[8,9],[10,11,12,13]];
+  const choices = rowChoices.flat();
   const steps = frames.map((_,i) => byId('frame'+i));
   const ask = byId('ask');
   const reader = byId('reader');
   const repair = byId('repair');
+  const options = byId('options');
+  const slot = byId('fav-slot');
+  const destination = byId('fav-destination');
+  // This closed list contains display destinations only. Never store a
+  // provider request, a pending confirmation or a local file in a favorite.
+  const destinations = ['Main menu','Waze HUD','Compare','Map slot','Exhaust flap',
+                        'Active Sound','Burble','Engine codes','Unassigned'];
+  const captions = ['Menu','HUD','Compare','Map slot','Flap','Sound','Burble','Codes','–'];
+  const rows = routes.filter(item => item.app===111).map(item => 'row-'+item.key);
+  const defaults = [1,2,3,4,5,6,7,0];
+  let favorites = defaults.slice(), draft, split = 'map';
   let page = 0, state, activePrompt;
   const photo = byId('photo');
   const picker = byId('picker');
+  const clipPicker = byId('clip-picker');
+  const slider = byId('frame-slider');
+  const clipBytes = 64800;
+  let clip = null;
   const source = byId('local-source');
   const target = byId('local-hud');
   let loading = null, local = false, presented = false;
   let driver = true;
+
+  function showTime() {
+    const now = new Date();
+    byId('clock').textContent = String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
+    write('bmw-day',String(now.getDate()));
+    const month = now.toLocaleString(text(['en','ru']),{month:'long'});
+    write('bmw-month',month[0].toUpperCase()+month.slice(1));
+    write('bmw-year',String(now.getFullYear()));
+  }
+  const clockTimer = window.setInterval(guard(showTime),15000);
+
+  function highlight(index) {
+    cursor = index;
+    tiles.forEach((tile,i) => tile.setAttribute('data-active',String(i===index)));
+  }
+  function arrange(on) {
+    editing = on;
+    byId('open-bmw').hidden = on;
+    byId('edit-options').disabled = on;
+    drawFavorites();
+    byId('sort-tiles').setAttribute('aria-pressed',String(on));
+    byId('sort-label').textContent = on ? 'Done' : 'Arrange tiles';
+    byId('tile-prev').hidden = byId('tile-next').hidden = !on;
+    byId('menu-live').textContent = '';
+    byId('menu-hint').textContent = on
+      ? 'Select a tile, then move it with the arrows. Changes last for this session.'
+      : 'Choose a tile to open it.';
+  }
+  function applyOrder() {
+    byId('tiles').replaceChildren(...order.map(i => tiles[i]));
+  }
+  function turnMenu(move) {
+    const from = order.indexOf(cursor);
+    const to = (from+move+order.length)%order.length;
+    if (editing) {
+      record('arrange');
+      order.splice(from,1);
+      order.splice(to,0,cursor);
+      applyOrder();
+      byId('menu-live').textContent = titles[cursor]+', position '+(to+1)+' of '+order.length;
+    } else highlight(order[to]);
+    tiles[cursor].focus();
+  }
+  function openTile(index) {
+    highlight(index);
+    if (editing) {
+      tiles[index].focus();
+      return;
+    }
+    navigate(index,true,'app-menu');
+    byId(pages[index][0]).focus();
+  }
+  function openShortcuts() {
+    if (page!==home) highlight(page);
+    navigate(home);
+    showTime();
+    tiles[cursor].focus();
+  }
+  // BMW menu pages contain only the six factory tiles. The CarPlay icon
+  // and the customizable shortcuts stay separate from the carousel.
+  function showPanel(id) {
+    if (entry && id!=='bmw-entry') closeEntry();
+    panel = id;
+    byId('home').setAttribute('data-panel',panel);
+    menuPanels.forEach(key => { byId(key).hidden = key!==panel; });
+    const shortcuts = panel==='app-menu';
+    byId('bmw-back').hidden = shortcuts || panel==='bmw-menu';
+    byId('bmw-tools').hidden = byId('bmw-carplay').hidden = byId('bmw-signal').hidden = shortcuts;
+    drawMenuText();
+  }
+  function drawMenuText() {
+    const titlesByPanel = {
+      'app-menu':'Shortcuts',
+      'bmw-menu':text(['Main menu','Главное меню']),
+      'bmw-features':text(labels['cap-vehicle']),
+      'bmw-entry':text(features[featureCursor]),
+      'bmw-status':text(labels['status-title']),
+      'bmw-navigation':text(labels['cap-maps'])
+    };
+    if (panel==='bmw-details') {
+      const [name,art,headline,description] = info[bmwCursor];
+      titlesByPanel[panel] = name ? text(labels[name]) : 'ConnectedDrive';
+      write('detail-tag',text(['BMW X5 · Preview','BMW X5 · Демо']));
+      write('detail-heading',headline ? text(labels[headline]) : 'ConnectedDrive');
+      write('detail-description',text(description));
+      byId('detail-art').setAttribute('href','#'+art);
+      byId('bmw-details').setAttribute('data-phone',String(bmwCursor===3));
+      byId('phone-carplay').hidden = bmwCursor!==3;
+    }
+    write('menu-title',titlesByPanel[panel]);
+    byId('home').setAttribute('lang',panel==='app-menu' ? 'en' : text(['en','ru']));
+    byId('bmw-back').setAttribute('aria-label',panel==='bmw-status' || panel==='bmw-entry'
+      ? text(['Back to My Vehicle','Назад в «Мой автомобиль»']) : text(['Back to BMW menu','Назад в меню BMW']));
+    write('bmw-hint',panel==='bmw-menu'
+      ? text(['Open My Vehicle for Waze HUD, bootmod3 and diagnostics.',
+              'Откройте «Мой автомобиль» для доступа к Waze HUD, bootmod3 и диагностике.'])
+      : panel==='bmw-features'
+        ? text(['Proposed layout. Your BMW may show more factory rows in a different order.',
+                'Пример меню. В вашем BMW состав и порядок штатных пунктов могут отличаться.'])
+        : text(labels['locale-note']));
+    if (entry) write('entry-explanation',text(displayHints[entry.app]));
+    byId('sample-source').hidden = !entry || entry.app!==0;
+    byId('sample-turn').disabled = !!state && state.factory;
+    write('sample-source-info',text(byId('sample-turn').disabled ?
+      ['Stop BMW guidance in Navigation to play a sample.','Завершите ведение BMW в разделе «Навигация».'] :
+      ['Simulator only. One sample lasts 1.2 seconds.','Только для демо. Подсказка исчезнет через 1,2 секунды.']));
+  }
+  function localize() {
+    language.value = text(['en','ru']);
+    for (const [id,pair] of Object.entries(labels)) write(id,text(pair));
+    featureKeys.forEach((key,i) => write('feature-'+key,text(features[i])));
+    for (const [key,label] of Object.entries({
+      previous:['Previous three tiles','Предыдущие три плитки'],
+      next:['Next three tiles','Следующие три плитки'],
+      first:['Tiles 1 to 3','Плитки с 1 по 3'],
+      last:['Tiles 4 to 6','Плитки с 4 по 6'],
+      carplay:['Return to Apple CarPlay','Вернуться в Apple CarPlay']
+    })) byId('bmw-'+key).setAttribute('aria-label',text(label));
+    drawMenuText();
+    showTime();
+  }
+  function selectTile(index) {
+    bmwCursor = index;
+    const end = index>=3;
+    byId('bmw-strip').setAttribute('data-end',String(end));
+    byId('bmw-next').hidden = end;
+    byId('bmw-previous').hidden = !end;
+    byId('bmw-first').setAttribute('aria-pressed',String(!end));
+    byId('bmw-last').setAttribute('aria-pressed',String(end));
+    bmwTiles.forEach((tile,i) => {
+      tile.hidden = (i>=3)!==end;
+      tile.setAttribute('data-active',String(i===index));
+    });
+  }
+  function focusTile(index) {
+    selectTile(index);
+    bmwTiles[index].focus();
+  }
+  function openBMW() {
+    navigate(home);
+    showTime();
+    showPanel('bmw-menu');
+    focusTile(bmwCursor);
+  }
+  function selectFeature(i) {
+    featureCursor = i;
+    vehicleRows.forEach((row,n) => row.setAttribute('data-active',String(i===n)));
+    const readOnly = prototype && i>0;
+    const waze = featureKeys[i]==='waze' && !prototype;
+    write('vehicle-kind',text(i===0 ? labels['status-tag'] : readOnly ? labels['entry-kind'] :
+      ['F15 feature · Preview','Функция F15 · Демо']));
+    write('vehicle-title',text(features[i]));
+    write('vehicle-description',text(readOnly ? displayHints[routes[i-1].app] : descriptions[featureKeys[i]]));
+    byId('vehicle-render').hidden = waze;
+    byId('bmw-waze-art').hidden = byId('bmw-waze-state').hidden = !waze;
+  }
+  function openVehicle(index) {
+    showPanel('bmw-features');
+    vehicleRows[index].focus();
+  }
+  function chooseMode(readOnly) {
+    prototype = readOnly;
+    byId('mode-demo').setAttribute('aria-pressed',String(!prototype));
+    byId('mode-prototype').setAttribute('aria-pressed',String(prototype));
+    for (const route of routes) {
+      byId('value-'+route.key).hidden = prototype;
+      byId('vehicle-'+route.key).setAttribute('aria-controls',prototype ? 'bmw-entry' :
+        {0:'navigation',111:'controls',102:'faults'}[route.app]);
+    }
+    selectFeature(featureCursor);
+  }
+  function cancelExpiry() {
+    if (expiry!==null) window.clearTimeout(expiry);
+    expiry = null;
+  }
+  function closeEntry() {
+    cancelExpiry();
+    core.vehicleEvent(entry.feature,0,Math.floor(performance.now()));
+    entry = null;
+    write('entry-model','');
+    byId('entry-list').hidden = true;
+    for (let i=0;i<4;i++) {
+      write('sample-code'+i,'');
+      write('sample-text'+i,'');
+    }
+  }
+  function drawEntry(action) {
+    cancelExpiry();
+    const ptr = core.vehicleEvent(entry.feature,action,Math.floor(performance.now()));
+    if (!ptr) throw new Error('Rejected display event');
+    const result = readJSON(ptr);
+    const label = result[entry.model];
+    write('entry-model',label);
+    byId('entry-list').hidden = !result[81];
+    byId('entry-page').disabled = !result[81];
+    for (let i=0;i<4;i++) {
+      byId('sample-row'+i).hidden = !result[81+i];
+      write('sample-code'+i,result[81+i] || '');
+      write('sample-text'+i,result[91+i] || '');
+    }
+    // A timer can request a repaint only. Replacing the token invalidates a
+    // delayed callback even when the user has left and reopened the same row.
+    if (result.remaining) {
+      const token = window.setTimeout(guard(() => {
+        if (expiry===token) drawEntry(11);
+      }),result.remaining+10);
+      expiry = token;
+    }
+  }
+  function openEntry(route) {
+    entry = route;
+    showPanel('bmw-entry');
+    const symbol = {waze:'hud',map:'tune',flap:'flap-icon',sound:'audio-icon',burble:'pulse-icon',codes:'engine'};
+    byId('entry-symbol').setAttribute('href','#'+symbol[route.key]);
+    byId('entry-refresh').hidden = route.app!==111;
+    byId('entry-read').hidden = byId('entry-page').hidden = route.app!==102;
+    drawEntry(10);
+    byId({0:'bmw-back',111:'entry-refresh',102:'entry-read'}[route.app]).focus();
+  }
+  function enterTile(i) {
+    // Safari can dispatch a pointer click without first focusing the tile.
+    selectTile(i);
+    if (i===1) return openVehicle(0);
+    showPanel(i===4 ? 'bmw-navigation' : 'bmw-details');
+    byId('bmw-back').focus();
+  }
+  function enterFeature(i) {
+    selectFeature(i);
+    if (i===0) {
+      showPanel('bmw-status');
+      byId('bmw-back').focus();
+    } else if (prototype) {
+      openEntry(routes[i-1]);
+    } else {
+      // Only a view can open here. No read, change or confirmation is sent.
+      const route = routes[i-1];
+      const target = {0:0,111:1,102:2}[route.app];
+      navigate(target,false,'bmw-features');
+      if (target===0 && !driver) changeView();
+      byId(target===1 ? 'row-'+route.key : pages[target][0]).focus();
+    }
+  }
+  function returnToCarPlay() {
+    navigate(0,false,'bmw-menu');
+    byId('nav-waze').focus();
+  }
+  function back() {
+    if (page!==home) {
+      if (returnPanel==='bmw-features') {
+        navigate(home);
+        return openVehicle(featureCursor);
+      }
+      if (returnPanel==='bmw-menu') return openBMW();
+      return openShortcuts();
+    }
+    if (panel==='app-menu') return editing ? openShortcuts() : openBMW();
+    if (panel==='bmw-status') return openVehicle(0);
+    if (panel==='bmw-entry') return openVehicle(featureCursor);
+    if (panel==='bmw-menu') {
+      focusTile(bmwCursor);
+    } else {
+      showPanel('bmw-menu');
+      focusTile(bmwCursor);
+    }
+  }
+  function moveBMW(move) {
+    if (panel==='bmw-menu') return focusTile((bmwCursor+move+bmwTiles.length)%bmwTiles.length);
+    if (panel==='bmw-features') return vehicleRows[(featureCursor+move+vehicleRows.length)%vehicleRows.length].focus();
+    if (panel==='bmw-entry') {
+      const list = ['bmw-back','entry-refresh','entry-read','entry-page'].map(byId)
+        .filter(button => !button.hidden && !button.disabled);
+      return list[(list.indexOf(document.activeElement)+move+list.length)%list.length].focus();
+    }
+    const action = panel==='bmw-navigation' ? 'bmw-guide' : 'phone-carplay';
+    if ((panel==='bmw-navigation' || (panel==='bmw-details' && bmwCursor===3))
+        && document.activeElement!==byId(action)) byId(action).focus();
+    else byId('bmw-back').focus();
+  }
+  function drawBMW() {
+    const unavailable = state.scenario>=3;
+    byId('trip-data').hidden = byId('bmw-samples').hidden = unavailable;
+    byId('trip-missing').hidden = byId('bmw-unavailable').hidden = !unavailable;
+    byId('bmw-route').setAttribute('visibility',state.factory ? 'visible' : 'hidden');
+    write('bmw-guidance',state.factory ? text(['Guidance active','Ведение активно']) : '');
+    write('bmw-guide',state.factory ? text(['Stop BMW guidance','Завершить ведение BMW'])
+                                    : text(['Start BMW guidance','Начать ведение BMW']));
+    write('bmw-info',state.factory
+      ? text(['BMW guidance is active. Stopping it leaves Waze off until you choose a new turn.',
+              'Ведение BMW активно. После завершения выберите новый поворот в Waze.'])
+      : (state.frame===4 ? text(['No route is active. Choose a new turn in Waze or start BMW guidance.',
+                                 'Маршрут не выбран. Выберите поворот в Waze или начните ведение BMW.'])
+         : text(['Viewing this map keeps your Waze turn. Starting BMW guidance ends the Waze route.',
+                 'Просмотр карты сохраняет подсказку Waze. Ведение BMW завершает маршрут Waze.'])));
+    byId('bmw-waze-art').src = byId('tile-map').src;
+    const guidance = state.factory ? text(['Waze on standby','Waze в ожидании']) :
+      (state.frame===4 ? text(['No active route','Нет маршрута']) :
+       text([frames[state.frame][2],['Направо через 450 м','Направо через 250 м','Направо через 50 м','Налево через 180 м'][state.frame]]));
+    write('bmw-waze-state',guidance);
+    write('value-status',unavailable ? '—' : text(['430 km','430 км']));
+    write('value-waze',state.factory ? 'BMW' : 'CarPlay');
+    const russian = ['—','Авто','Открыта','Закрыта','Карта 1','Карта 2','Карта 3','Карта 4','Выкл.','Вкл.','Выкл.','4','8','12'];
+    for (const key of ['map','flap','sound','burble']) {
+      const value = state[key];
+      write('value-'+key,value ? text([names[value],russian[value]]) : '—');
+    }
+    // A real report may contain names, codes and identifying text. Only
+    // show its source here, exactly as on the configurable shortcuts.
+    write('value-codes',state.imported ? text(['Local report','Из файла']) :
+      (state.fault==='Idle' ? text(['Not read','Нет данных']) : text(['Review','Просмотр'])));
+    selectFeature(featureCursor);
+  }
+  function drawTiles() {
+    // The menu always uses the built-in route and aggregate demo state. No
+    // private frame, imported code, description or archive goes into a tile.
+    const [image,,direction,street] = frames[state.frame];
+    byId('tile-map').src = state.factory ? frames[4][0] : image;
+    byId('tile-guide').textContent = state.factory ? 'Factory navigation' : direction;
+    byId('tile-street').textContent = state.factory ? 'Waze on standby' : street;
+    byId('menu-mode').textContent = modes[state.scenario];
+    byId('tile-slot').textContent = state.map ? names[state.map] : 'Map unknown';
+    byId('tile-flap').textContent = 'Exhaust flap · '+names[state.flap];
+    byId('slot-hand').setAttribute('visibility',state.map ? 'visible' : 'hidden');
+    byId('slot-hand').setAttribute('transform','rotate('+(-75+(state.map-4)*50)+' 180 143)');
+    byId('tile-count').textContent = state.imported ? 'Local report' :
+      (state.fault==='Idle' ? 'Not read' : faults[state.fault][0]);
+    byId('tile-quality').textContent = state.imported ? 'Read-only' :
+      (state.fault==='Idle' ? 'Engine diagnostics' : byId('count').textContent+' · '+state.quality);
+    byId('turn-shortcut').hidden = page===home || page===0 || state.factory || state.frame===4;
+    byId('shortcut-icon').setAttribute('href',state.frame===3 ? '#left' : '#right');
+    byId('shortcut-direction').textContent = direction;
+    byId('shortcut-street').textContent = street;
+    drawBMW();
+    drawSplit();
+  }
+  function drawSplit() {
+    const [image,,direction,street] = frames[state.frame];
+    const active = !state.factory && state.frame!==4;
+    const arrow = split==='arrow';
+    byId('deck').setAttribute('data-split',split);
+    byId('split-panel').hidden = split==='compact' || page===home || page===0;
+    byId('split-label').textContent = arrow ? 'Turn arrow' : 'Map';
+    byId('split-image').hidden = !active || arrow;
+    byId('split-image').src = image;
+    byId('split-arrow').hidden = !active || !arrow;
+    byId('split-icon').setAttribute('href',state.frame===3 ? '#left' : '#right');
+    byId('split-empty').hidden = active;
+    byId('split-state').textContent = state.factory ? 'Factory navigation' : 'HUD clear';
+    byId('split-hint').textContent = active ? 'Current turn' : 'No active Waze route';
+    byId('split-direction').textContent = active ? direction :
+      (state.factory ? 'BMW guidance active' : 'Choose a new turn');
+    byId('split-street').textContent = active ? street : '';
+    // The first three demo frames are distances to ONE junction.
+    byId('split-next').hidden = !active || state.frame>=3;
+  }
+  function drawFavorites() {
+    favorites.forEach((value,i) => {
+      const key = byId('fav'+(i+1));
+      const label = destinations[value];
+      byId('favtext'+(i+1)).textContent = label;
+      key.setAttribute('aria-label','Favorite '+(i+1)+' · '+label);
+      key.setAttribute('data-caption',captions[value]);
+      key.title = label;
+      key.disabled = editing || value===8;
+    });
+  }
+  function recall(index) {
+    const view = favorites[index];
+    if (view===8) return;
+    record('favorite');
+    if (view===0) openBMW();
+    else if (prototype && ['bmw-features','bmw-entry','bmw-status'].includes(panel)) {
+      // Keep favorites inside the selected mode. A shortcut to diagnostics
+      // must never reveal the other simulator's imported report here.
+      if (entry) closeEntry();
+      enterFeature(view<=2 ? 1 : view-1);
+    }
+    else {
+      const targetPage = view<=2 ? 0 : (view===7 ? 2 : 1);
+      navigate(targetPage,false);
+      if (targetPage===0 && driver!==(view===1)) changeView();
+      byId(targetPage===1 ? rows[view-3] : pages[targetPage][0]).focus();
+    }
+    byId('favorite-live').textContent = 'Key '+(index+1)+' · '+destinations[view];
+  }
+  function showSlot() {
+    destination.value = String(draft[Number(slot.value)-1]);
+  }
+  function showOptions() {
+    record('options');
+    draft = favorites.slice();
+    byId('split-mode').value = split;
+    slot.value = '1';
+    showSlot();
+    options.showModal();
+  }
+  function saveOptions() {
+    favorites = draft;
+    split = byId('split-mode').value;
+    options.close();
+    drawFavorites();
+    drawSplit();
+    // A compact layout removes the button that opened the dialog.
+    if (byId('split-panel').hidden && document.activeElement===byId('split-edit'))
+      byId('edit-options').focus();
+    byId('favorite-live').textContent = 'Display options saved for this session';
+  }
 
   function changeView() {
     record('view');
@@ -999,11 +2566,13 @@ function cockpit() {
   }
 
   disposeCockpit = () => {
-    loading = activePrompt = state = null;
+    cancelExpiry();
+    loading = activePrompt = state = clip = null;
     repair.checked = false;
     new Uint8Array(core.memory.buffer).fill(0);
+    window.clearInterval(clockTimer);
   };
-  function navigate(index) {
+  function navigate(index,refresh=true,origin='bmw-menu') {
     record('screen');
     screenName = screens[index];
     if (page!==index && local) {
@@ -1011,19 +2580,31 @@ function cockpit() {
       drawRoute();
     }
     page = index;
+    arrange(false);
+    returnPanel = origin;
+    showPanel('app-menu');
+    byId('home').hidden = page!==home;
+    byId('nav-home').setAttribute('aria-current',page===home ? 'page' : 'false');
     pages.forEach(([button,section],i) => {
       byId(button).setAttribute('aria-current',i===page ? 'page' : 'false');
       byId(section).hidden = i!==page;
+      byId('entry-'+i).hidden = origin!=='bmw-features';
+      write('entry-'+i,'My Vehicle  ›  '+features[featureCursor][0]);
+      byId('back-'+i).setAttribute('aria-label',{
+        'app-menu':'Back to shortcuts','bmw-features':'Back to My Vehicle','bmw-menu':'Back to BMW menu'
+      }[origin]);
     });
     disarm();
-    if (page===1) send(1);
+    // A favorite can check the age of the previous result, never refresh it.
+    if (page===1) send(refresh ? 1 : 0);
+    else drawTiles();
   }
   function drawRoute() {
     const [map,hud,direction,street,time] = frames[state.frame];
     const ended = local ? !presented : state.frame===4;
-    byId('frame-action').textContent = local ? 'Discard PNG' : 'Open PNG';
+    byId('frame-action').textContent = local ? (clip ? 'Discard clip' : 'Discard PNG') : 'Open file';
     byId('frame-icon').setAttribute('href',local ? '#remove' : '#image');
-    byId('feed').textContent = local ? 'Local PNG' : 'CarPlay input';
+    byId('feed').textContent = local ? (clip ? 'I420 clip' : 'Local PNG') : 'CarPlay input';
     byId('period').hidden = local;
     source.hidden = !local;
     target.hidden = !local || state.factory || ended;
@@ -1035,19 +2616,29 @@ function cockpit() {
     byId('projection').alt = direction+' · '+street;
     byId('overlay').hidden = !state.factory && !ended;
     byId('handback').textContent = state.factory ? 'Factory navigation' : 'HUD clear';
-    byId('reason').textContent = state.factory ? 'Waze has yielded the display' : 'No active turn card';
+    byId('reason').textContent = state.factory ? 'Waze guidance ended' :
+      (local ? 'No active turn card' : 'Select a new turn to start');
     byId('direction').textContent = local ? (presented ? 'Turn card detected' : 'No usable turn card') : direction;
     byId('street').textContent = local ? 'Single frame · Private preview' : street;
     byId('time').textContent = time;
+    byId('clip-bar').hidden = !clip;
+    byId('demo-route').hidden = Boolean(clip);
+    if (clip) drawClip();
     byId('route-grid').setAttribute('data-time',local ? 'Day' : time);
     byId('drive-gear').textContent = ['P','D','P','–','P'][state.scenario];
     byId('route-grid').setAttribute('data-moving',String(state.scenario===1));
     byId('light').setAttribute('href',time==='Day' ? '#day' : '#night');
     byId('takeover').setAttribute('aria-checked',String(state.factory));
-    steps.forEach((button,i) => button.setAttribute('aria-pressed',String(!local && i===state.frame)));
+    byId('open-png').disabled = state.factory;
+    steps.forEach((button,i) => {
+      button.disabled = state.factory;
+      button.setAttribute('aria-pressed',String(!state.factory && !local && i===state.frame));
+    });
   }
   function discardFrame() {
     loading = null;
+    clip = null;
+    clearClipUi();
     local = presented = false;
     // Reset each canvas backing store. Neither canvas is turned into a URL.
     source.width = 288;
@@ -1055,10 +2646,181 @@ function cockpit() {
   }
   function closePhoto() {
     loading = null;
-    picker.value = '';
-    byId('choose').disabled = false;
-    byId('image-error').hidden = true;
+    picker.value = clipPicker.value = '';
+    byId('blind').checked = false;
+    fileBusy(false);
+    byId('clip-error').hidden = byId('image-error').hidden = true;
     photo.close();
+  }
+  function fileBusy(busy) {
+    byId('choose').disabled = byId('choose-clip').disabled = byId('demo-clip').disabled = busy;
+  }
+  function canLabel() {
+    return clip && clip.blind && (clip.status===1 || clip.status===2);
+  }
+  function completeReview() {
+    return !clip.expected.includes(null) && !clip.actual.includes(null);
+  }
+  function drawClip() {
+    const {index,total,status,blind,expected,actual,review} = clip;
+    const ready = status===1 || status===2;
+    const tagged = expected.filter(label => label!==null).length;
+    slider.max = String(total);
+    slider.value = String(index+1);
+    byId('prev-frame').disabled = index===0;
+    byId('next-frame').disabled = index===total-1;
+    byId('clip-count').textContent = 'Frame '+(index+1)+' / '+total;
+    byId('street').textContent = clip.file ? 'Local file · Private' : 'Demo · Grayscale';
+    byId('review-tools').hidden = !review;
+    byId('label-actions').hidden = byId('reveal-clip').hidden = !blind;
+    byId('expect-turn').disabled = byId('expect-clear').disabled = !ready;
+    byId('expect-turn').setAttribute('aria-pressed',String(expected[index]===1));
+    byId('expect-clear').setAttribute('aria-pressed',String(expected[index]===0));
+    const save = byId('save-labels');
+    save.hidden = !review || blind || !ready || !completeReview();
+    byId('next-difference').hidden = true;
+    if (save.hidden) save.removeAttribute('href');
+    else save.href = 'data:text/plain;charset=us-ascii,'+encodeURIComponent(expected.join('\n')+'\n');
+    byId('reveal-clip').disabled = !canLabel() || !completeReview();
+    if (blind) {
+      byId('handback').textContent = 'HUD hidden';
+      byId('reason').textContent = 'Review the source first';
+      byId('direction').textContent = 'Source frame';
+      byId('label-count').textContent = tagged+' of '+total+' labeled';
+    } else if (review) {
+      const missing = actual.indexOf(null);
+      const differences = expected.filter((value,i) => value!==actual[i]).length;
+      byId('next-difference').hidden = save.hidden || !differences;
+      byId('label-count').textContent = missing>=0 ? 'Recheck frame '+(missing+1) :
+        differences+' of '+total+' differ';
+    }
+    let message = 'Inspect the source and HUD';
+    if (!ready) {
+      message = status===-1 ? 'Reading frame…' :
+        (status===3 ? 'Card too large for the HUD' : 'Frame unreadable');
+      byId('direction').textContent = message;
+      byId('reason').textContent = 'No frame to compare';
+    } else if (blind) {
+      message = 'Should this frame show a turn?';
+    } else if (review) {
+      message = expected[index]===actual[index] ? 'Matches your label' :
+        (expected[index] ? 'Turn missing' : 'Unexpected turn');
+    }
+    byId('clip-status').textContent = message;
+  }
+  async function demoFrame(index) {
+    // Same neutral-chroma conversion as the command-line replay example.
+    const png = Uint8Array.from(atob(frames[index][0].split(',')[1]),c=>c.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([png],{type:'image/png'}));
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 288;
+      canvas.height = 150;
+      const context = canvas.getContext('2d');
+      context.drawImage(bitmap,0,0);
+      const image = context.getImageData(0,0,288,150).data;
+      const raw = new Uint8Array(clipBytes).fill(128);
+      for (let i=0;i<288*150;i++) raw[i]=image[i*4+1];
+      return raw;
+    } finally { bitmap.close(); }
+  }
+  function bufferAt(ptr,length) {
+    if (!ptr) throw new RangeError();
+    return new Uint8ClampedArray(core.memory.buffer,ptr,length);
+  }
+  function paint(canvas,ptr,width) {
+    const pixels = bufferAt(ptr,width*150*4).slice();
+    canvas.getContext('2d').putImageData(new ImageData(pixels,width,150),0,0);
+  }
+  function processClip(raw) {
+    if (raw.length!==clipBytes) return 0;
+    try {
+      bufferAt(core.clipInput(),clipBytes).set(raw);
+      const status = core.processClipFrame(clipBytes);
+      if (status===1 || status===2) {
+        paint(source,core.clipSource(),288);
+        clip.actual[clip.index] = Number(status===1);
+        if (status===1 && !clip.blind) {
+          paint(target,core.clipHud(),286);
+          presented = true;
+        }
+      }
+      return status;
+    } finally { core.dropFrame(); }
+  }
+  async function seek(index) {
+    if (!clip || !Number.isInteger(index) || index<0 || index>=clip.total) return;
+    record('clip');
+    const token = loading = {};
+    const file = clip.file;
+    presented = false;
+    source.width = 288;
+    target.width = 286;
+    clip.index = index;
+    clip.status = -1;
+    drawRoute();
+    const start = index*clipBytes;
+    let raw;
+    if (file) {
+      try { raw = new Uint8Array(await file.slice(start,start+clipBytes).arrayBuffer()); }
+      catch { raw = new Uint8Array(0); }
+    } else raw = await demoFrame(index);
+    try {
+      // Another seek, screen change, takeover or recovery wins every race.
+      if (token!==loading) return;
+      clip.status = processClip(raw);
+      if (clip.status!==1 && clip.status!==2) {
+        clip.actual[index] = null;
+        if (clip.blind) clip.expected[index] = null;
+      }
+      drawRoute();
+    } finally { raw.fill(0); }
+  }
+  function stepClip(delta) {
+    if (clip) return seek(clip.index+delta);
+  }
+  function openClip(file,total) {
+    const review = byId('blind').checked;
+    closePhoto();
+    clip = {file,total,review,blind:review,expected:Array(total).fill(null),actual:Array(total).fill(null)};
+    local = true;
+    if (driver) changeView();
+    return seek(0);
+  }
+  function readClip() {
+    const file = clipPicker.files[0];
+    const count = clipPicker.files.length;
+    clipPicker.value = '';
+    if (!photo.open) return;
+    byId('image-error').hidden = true;
+    if (count!==1 || !Number.isSafeInteger(file.size) || file.size<clipBytes ||
+        file.size>600*clipBytes || file.size%clipBytes) {
+      byId('clip-error').hidden = false;
+      return;
+    }
+    return openClip(file,file.size/clipBytes);
+  }
+  function label(value) {
+    if (!canLabel()) return;
+    record('label');
+    clip.expected[clip.index] = value;
+    const next = clip.expected.indexOf(null);
+    if (next>=0) return seek(next);
+    drawClip();
+  }
+  function showDifference(start) {
+    const {expected,actual} = clip;
+    for (let offset=0;offset<clip.total;offset++) {
+      const i = (start+offset)%clip.total;
+      if (expected[i]!==actual[i]) return seek(i);
+    }
+    return seek(0);
+  }
+  function reveal() {
+    if (!canLabel() || !completeReview()) return;
+    clip.blind = false;
+    slider.focus();
+    return showDifference(0);
   }
   function singlePNG(bytes) {
     // Refuse the wrong signature, IHDR, size or animation before any decode.
@@ -1082,11 +2844,10 @@ function cockpit() {
     context.drawImage(bitmap,0,0);
     const rgba = context.getImageData(0,0,288,150).data;
     try {
-      new Uint8ClampedArray(core.memory.buffer,core.frameInput(),rgba.length).set(rgba);
+      bufferAt(core.frameInput(),rgba.length).set(rgba);
       const ptr = core.processFrame(rgba.length);
       if (!ptr) return false;
-      const copy = new Uint8ClampedArray(core.memory.buffer,ptr,286*150*4).slice();
-      target.getContext('2d').putImageData(new ImageData(copy,286,150),0,0);
+      paint(target,ptr,286);
       return true;
     } finally {
       rgba.fill(0);
@@ -1095,18 +2856,19 @@ function cockpit() {
   }
   function rejectFrame() {
     discardFrame();
-    byId('choose').disabled = false;
+    fileBusy(false);
     byId('image-error').hidden = false;
   }
   async function loadFrame() {
+    if (!photo.open) { picker.value = ''; return; }
     record('image');
     const token = {};
     loading = token;
     const file = picker.files[0];
     const count = picker.files.length;
     picker.value = '';
-    byId('choose').disabled = true;
-    byId('image-error').hidden = true;
+    fileBusy(true);
+    byId('clip-error').hidden = byId('image-error').hidden = true;
     if (count!==1 || file.size>1048576) return rejectFrame();
     // A bad file is recoverable. Keep application logic and the WASM call
     // outside the catches for expected browser read/decode errors.
@@ -1197,16 +2959,16 @@ function cockpit() {
   }
   function send(op,value=0) {
     if (op!==0) record(commands[op]);
-    if (op===9 || op===11) discardFrame();
+    if (op===9 || op===11 || (op===12 && value)) discardFrame();
     // All choices, interlocks and confirmations run in the native controller.
-    const ptr = core.send(op,value,Math.floor(performance.now()));
-    const memory = new Uint8Array(core.memory.buffer);
-    state = JSON.parse(decoder.decode(memory.subarray(ptr,memory.indexOf(0,ptr))));
+    if (op===9 && entry) back();
+    state = readJSON(core.send(op,value,Math.floor(performance.now())));
     byId('scenario').value = String(state.scenario);
     byId('conditions').textContent = scenarios[state.scenario];
     drawRoute();
     drawSettings();
     drawReport();
+    drawTiles();
   }
   function reviewRequest(clear) {
     const ticket = clear ? state.faultTicket : state.ticket;
@@ -1261,20 +3023,50 @@ function cockpit() {
       if (!event.repeat) repair.click();
       return;
     }
+    if (reader.open || photo.open || options.open || document.activeElement===byId('scenario')
+        || document.activeElement===language) return;
+    if (/^[1-8]$/.test(key) && !ask.open && !editing) {
+      event.preventDefault();
+      if (!event.repeat) recall(Number(key)-1);
+      return;
+    }
+    if (key==='Escape' && !ask.open) {
+      event.preventDefault();
+      back();
+      return;
+    }
+    if (page===home && editing && key==='Enter' && document.activeElement===tiles[cursor]) {
+      event.preventDefault();
+      arrange(false);
+      return;
+    }
+    if (clip && document.activeElement===slider) return;
     if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(key)) return;
-    if (reader.open || photo.open || document.activeElement===byId('scenario')) return;
     event.preventDefault();
     const move = key==='ArrowLeft' || key==='ArrowUp' ? -1 : 1;
     if (ask.open) {
       byId(move<0 ? 'cancel' : 'confirm').focus();
+    } else if (panel!=='app-menu') {
+      moveBMW(move);
+    } else if (page===home) {
+      turnMenu(move);
     } else if (key==='ArrowUp' || key==='ArrowDown') {
       navigate((page+move+pages.length)%pages.length);
       byId(pages[page][0]).focus();
     } else if (page===0) {
+      if (state.factory) return;
+      if (clip) return stepClip(move);
       const index = Math.max(0,Math.min(steps.length-1,state.frame+move));
       send(11,index);
       steps[index].focus();
     } else {
+      const row = rows.indexOf(document.activeElement.id);
+      if (page===1 && row>=0) {
+        const enabled = rowChoices[row].map(i => byId('choice'+i)).filter(b => !b.disabled);
+        const first = move<0 ? enabled[enabled.length-1] : enabled[0];
+        (first || byId('refresh')).focus();
+        return;
+      }
       const all = page===1 ? ['refresh',...choices.map(i => 'choice'+i)] :
         ['paste','read','repair','arm','download'];
       const options = all.map(byId).filter(el => !el.disabled && !el.closest('[hidden]'));
@@ -1284,7 +3076,92 @@ function cockpit() {
     }
   }
 
-  pages.forEach(([button],i) => byId(button).onclick = guard(() => navigate(i)));
+  // A link may open in this tab while a file picker, report or confirmation
+  // is active. Navigation must never dismiss a dialog or change its target.
+  function linkedMenu() {
+    if (ask.open || reader.open || photo.open || options.open) return;
+    const hash = window.location.hash;
+    if (hash==='#menu') return openShortcuts();
+    if (hash==='#waze' && page!==0) return openTile(0);
+    if (hash==='#vehicle' || hash==='#prototype') {
+      navigate(home);
+      selectTile(1);
+      chooseMode(hash==='#prototype');
+      return openVehicle(0);
+    }
+    if (hash==='' || hash==='#bmw') openBMW();
+  }
+  window.addEventListener('hashchange',guard(linkedMenu));
+  byId('nav-home').onclick = byId('open-bmw').onclick = guard(openBMW);
+  byId('bmw-back').onclick = guard(back);
+  byId('mode-demo').onclick = guard(() => chooseMode(false));
+  byId('mode-prototype').onclick = guard(() => chooseMode(true));
+  byId('entry-refresh').onclick = guard(() => drawEntry(41));
+  byId('entry-read').onclick = guard(() => drawEntry(23));
+  byId('entry-page').onclick = guard(() => drawEntry(29));
+  byId('sample-turn').onclick = guard(() => {
+    if (entry && entry.app===0 && !state.factory) {
+      send(11,0);
+      drawEntry(11);
+    }
+  });
+  byId('bmw-shortcuts').onclick = guard(openShortcuts);
+  byId('phone-carplay').onclick = byId('bmw-carplay').onclick = guard(returnToCarPlay);
+  language.onchange = guard(() => {
+    locale = Number(language.value==='ru');
+    localize();
+    drawBMW();
+  });
+  bmwTiles.forEach((tile,i) => {
+    tile.onfocus = guard(() => selectTile(i));
+    tile.onclick = guard(() => enterTile(i));
+  });
+  vehicleRows.forEach((row,i) => {
+    row.onfocus = guard(() => selectFeature(i));
+    row.onpointermove = guard(event => {
+      if (event.pointerType==='mouse' && document.activeElement!==row) row.focus({preventScroll:true});
+    });
+    row.onclick = guard(() => enterFeature(i));
+  });
+  byId('bmw-next').onclick = byId('bmw-last').onclick = guard(() => focusTile(3));
+  byId('bmw-previous').onclick = byId('bmw-first').onclick = guard(() => focusTile(1));
+  const strip = byId('bmw-strip');
+  strip.ontouchstart = guard(event => {
+    touch = event.touches.length===1 ? event.touches[0] : null;
+  });
+  strip.ontouchcancel = guard(() => { touch = null; });
+  strip.ontouchend = guard(event => {
+    const start = touch;
+    touch = null;
+    if (!start || panel!=='bmw-menu') return;
+    const last = event.changedTouches[0];
+    const dx = last.clientX-start.clientX;
+    if (Math.abs(dx)<42 || Math.abs(dx)<=Math.abs(last.clientY-start.clientY)) return;
+    if (event.cancelable) event.preventDefault();
+    focusTile(dx<0 ? 3 : 1);
+  });
+  byId('turn-shortcut').onclick = guard(() => openTile(0));
+  byId('split-turn').onclick = guard(() => openTile(0));
+  byId('edit-options').onclick = byId('split-edit').onclick = guard(showOptions);
+  slot.onchange = guard(showSlot);
+  destination.onchange = guard(() => { draft[Number(slot.value)-1] = Number(destination.value); });
+  byId('options-save').onclick = guard(saveOptions);
+  byId('options-cancel').onclick = guard(() => options.close());
+  options.oncancel = guard(event => { event.preventDefault(); options.close(); });
+  favorites.forEach((_,i) => { byId('fav'+(i+1)).onclick = guard(() => recall(i)); });
+  pages.forEach(([button],i) => {
+    byId(button).onclick = guard(() => navigate(i));
+    byId('back-'+i).onclick = guard(back);
+    tiles[i].onclick = guard(() => openTile(i));
+    tiles[i].onfocus = guard(() => highlight(i));
+  });
+  byId('sort-tiles').onclick = guard(() => {
+    record('arrange');
+    arrange(!editing);
+    tiles[cursor].focus();
+  });
+  byId('tile-prev').onclick = guard(() => turnMenu(-1));
+  byId('tile-next').onclick = guard(() => turnMenu(1));
   steps.forEach((button,i) => button.onclick = guard(() => send(11,i)));
   byId('sample').href = frames[0][0];
   byId('open-png').onclick = guard(() => {
@@ -1295,18 +3172,41 @@ function cockpit() {
     } else photo.showModal();
   });
   byId('choose').onclick = guard(() => picker.click());
+  byId('choose-clip').onclick = guard(() => clipPicker.click());
+  clipPicker.onchange = guard(readClip);
+  byId('demo-clip').onclick = guard(() => openClip(null,frames.length));
+  slider.oninput = guard(() => seek(Number(slider.value)-1));
+  byId('prev-frame').onclick = guard(() => stepClip(-1));
+  byId('next-frame').onclick = guard(() => stepClip(1));
+  byId('expect-turn').onclick = guard(() => label(1));
+  byId('expect-clear').onclick = guard(() => label(0));
+  byId('reveal-clip').onclick = guard(reveal);
+  byId('next-difference').onclick = guard(() => {
+    if (!byId('next-difference').hidden) return showDifference(clip.index+1);
+  });
   picker.onchange = guard(loadFrame);
   byId('close-png').onclick = guard(closePhoto);
   photo.oncancel = guard(event => { event.preventDefault(); closePhoto(); });
   window.addEventListener('pagehide',guard(() => {
+    if (entry) back();
     if (photo.open) closePhoto();
+    if (options.open) options.close();
     discardFrame();
     drawRoute();
   }));
   byId('view-toggle').onclick = guard(changeView);
-  byId('takeover').onclick = guard(() => send(12,Number(!state.factory)));
+  byId('bmw-guide').onclick = byId('takeover').onclick = guard(() => send(12,Number(!state.factory)));
   byId('scenario').onchange = guard(() => send(9,Number(byId('scenario').value)));
-  byId('reset').onclick = guard(() => send(9,state.scenario));
+  byId('reset').onclick = guard(() => {
+    if (!driver) changeView();
+    favorites = defaults.slice();
+    split = 'map';
+    order = [0,1,2];
+    applyOrder();
+    highlight(0);
+    arrange(false);
+    send(9,state.scenario);
+  });
   byId('refresh').onclick = guard(() => send(1));
   for (const n of choices) {
     byId('choice'+n).onclick = guard(() => { send(2,n); reviewRequest(false); });
@@ -1324,11 +3224,17 @@ function cockpit() {
   byId('import').onclick = guard(inspect);
   document.addEventListener('keydown',guard(arrows));
   document.addEventListener('visibilitychange',guard(() => {
+    if (document.hidden && entry) back();
     if (document.hidden && ask.open) activePrompt(false);
+    if (document.hidden && options.open) options.close();
   }));
+  localize();
+  drawFavorites();
   send(0);
   screenName = screens[0];
   byId('deck').hidden = false;
+  highlight(0);
+  linkedMenu();
 }
 try {
   prepareRecovery();

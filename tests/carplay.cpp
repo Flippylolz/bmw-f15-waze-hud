@@ -2,10 +2,7 @@
 // Preserve the production size query except in the encoder failure case.
 #include "render.h"
 namespace {
-bool fail_encoder=false;
-int measure(const struct chs_picture* p,uint8_t* output,uint32_t cap) {
-  return fail_encoder ? 0 : chs_f15_rle32(p,output,cap);
-}
+int measure(const struct chs_picture*,uint8_t*,uint32_t);
 }
 #define chs_f15_rle32 measure
 #include "f15_carplay.hpp"
@@ -30,7 +27,12 @@ struct Image {
       u(UV*(H/2-1)+SourceW/2,128),v(u) {
     if (light) {
       for (unsigned row=0;row<40;row++) memset(&y[row*Pitch],0,SourceW);
-      for (unsigned row=10;row<15;row++) memset(&y[row*Pitch+30],int(light),8);
+      // Distinct symbol and distance strokes share a bright band.
+      for (unsigned row=10;row<22;row++) {
+        memset(&y[row*Pitch+30],int(light),8);
+        memset(&y[row*Pitch+92],int(light),6);
+        memset(&y[row*Pitch+105],int(light),5);
+      }
     }
     pic={y.data(),u.data(),v.data(),SourceW,H,Pitch,UV};
   }
@@ -43,20 +45,30 @@ const Image first(208),next(244),blank(0);
 enum Fault : unsigned {
   OpenHud=1, Poll=2, Caps=4, Probe=8, Claim=16, Draw=32, Release=64, CloseHud=128,
   Start=256, Stop=512, Key=1024, OpenDecoder=2048, Decode=4096, Capacity=8192,
-  CloseDecoder=16384, Logger=32768
+  CloseDecoder=16384, Logger=32768, Readback=65536, Encode=131072
 };
 
 struct Script {
-  unsigned faults=0;
+  unsigned faults=0, readbacks=0;
+  unsigned enqueue_at=0, queued_count=1;
+  int queued_event=CHS_EV_FACTORY;
+  bool current_time=true;
+  Request requested=Request::Disabled;
+  // Independent provider fixture. Never construct the receipt from begin().
+  SecondaryReceipt actual{SecondaryStatus::Confirmed,17,0,111,Feed::Secondary,
+                          Request::WazeNormal,SecondaryView::TopAlignedGuidance,
+                          {288,150,286,150,0,0},true,CHS_DISPLAY_HUD};
   std::vector<f15_incident> log;
   int saved=1;
   CarPlay* recursive=nullptr;
+  const CarPlay* observe_during_readback=nullptr;
   struct chs handle{};
   struct chs_caps caps{};
   struct chs_bitmap_info info{};
   std::vector<chs_event> events;
   unsigned index=0,opens=0,closes=0,polls=0,probes=0,claims=0,releases=0,sends=0;
   unsigned begins=0,ends=0,keys=0,decoder_open=0,decoder_close=0,decodes=0;
+  const Image* decoded=&first;
   int answer=0,cap_answer=0,probe_answer=0,poll_answer=0,claim_answer=0,release_answer=0,decode_answer=1;
   bool no_client=false,no_screen=false,no_decoder=false;
   uint32_t colour=0;
@@ -96,11 +108,20 @@ struct Script {
 } s;
 
 void fault(Fault point) {
+  // A display event can arrive during an unrelated provider call on this tick.
+  if (s.enqueue_at==point) {
+    s.enqueue_at=0;
+    for (unsigned i=0;i<s.queued_count;i++) s.event(s.queued_event);
+  }
 #if defined(__EXCEPTIONS) || defined(__cpp_exceptions)
   if (s.faults & point) throw point;
-#else
-  (void)point;
 #endif
+}
+
+bool fail_encoder=false;
+int measure(const struct chs_picture* p,uint8_t* output,uint32_t cap) {
+  fault(Encode);
+  return fail_encoder ? 0 : chs_f15_rle32(p,output,cap);
 }
 
 int record(void* context,const f15_incident* event) {
@@ -175,12 +196,27 @@ int bitmap(chs_t* c,uint8_t display,uint8_t area,const struct chs_bitmap* b) {
 
 bool begin(void* ctx,const SecondaryPlan& request) {
   EXPECT(ctx==&s && request.session==17 && request.stream==111 && request.dark);
+  EXPECT(request.destination==CHS_DISPLAY_HUD);
   EXPECT(!strcmp(request.url,"maps:/car/instrumentcluster?showETA=yes&maneuverLayout=topAligned&showSpeedLimit=no"));
   const auto& p=request.layout;
   EXPECT(p.phone_w==288 && p.phone_h==150 && p.output_w==286 && p.output_h==150 && !p.x && !p.y);
   ++s.begins;
+  s.requested=request.mode;
   fault(Start);
   return !s.no_screen;
+}
+SecondaryReceipt readback(void* ctx,uint64_t now) {
+  EXPECT(ctx==&s && s.begins==1 && !s.ends);
+  ++s.readbacks;
+  if (s.observe_during_readback) {
+    const auto* player=s.observe_during_readback;
+    s.observe_during_readback=nullptr;
+    EXPECT(!player->guidance_expires_ms(now));
+  }
+  fault(Readback);
+  auto r=s.actual;
+  if (s.current_time) r.observed_ms=now;
+  return r;
 }
 void end(void* ctx,uint64_t session) { EXPECT(ctx==&s && session==17); ++s.ends; fault(Stop); }
 void key(void* ctx,uint64_t session) { EXPECT(ctx==&s && session==17); ++s.keys; fault(Key); }
@@ -191,20 +227,20 @@ int decode(void* d,const unsigned char* data,unsigned n,H264Pic* p) {
   EXPECT(d==&s && data && n>=4 && n<=CarPlay::MaxUnit && p);
   ++s.decodes;
   fault(Decode);
-  *p=first.pic;
+  *p=s.decoded->pic;
   return s.decode_answer;
 }
 PlaneBytes readable(void* d,const H264Pic& pic) {
-  EXPECT(d==&s && pic.y==first.pic.y);
+  EXPECT(d==&s && pic.y==s.decoded->pic.y);
   fault(Capacity);
-  return first.sample(0).capacity;
+  return s.decoded->sample(0).capacity;
 }
 const HudClient hud{start,close_client,poll,caps,probe,claim,release,bitmap};
 const AnnexBDecoder codec{open_decoder,close_decoder,decode,readable};
 using SessionPtr=std::unique_ptr<CarPlay>;
 SessionPtr open(bool compressed=false,bool keys=true,f15_rescue rescue={}) {
   s=Script{};
-  return SessionPtr(new CarPlay(17,Request::WazeNormal,true,hud,{&s,begin,end,keys?key:nullptr},
+  return SessionPtr(new CarPlay(17,Request::WazeNormal,true,hud,{&s,begin,end,keys?key:nullptr,readback},
                                 compressed?&codec:nullptr,rescue));
 }
 Delivery push(CarPlay& player,const Image& img,uint64_t time) {
@@ -212,15 +248,67 @@ Delivery push(CarPlay& player,const Image& img,uint64_t time) {
   return player.step(time,true,&p);
 }
 
+#ifdef F15_DECK_COMPAT
+} // namespace
+#include "deck_route.h"
+
+// Keep the existing scripted display, independent receipts and real I420
+// frame consumer on the C++14 side. Only this test owns the route.
+struct deck_route { CarPlay& player; };
+
+extern "C" uint64_t deck_guidance_expires_ms(const deck_route *route,uint64_t now) {
+  return route->player.guidance_expires_ms(now);
+}
+
+extern "C" deck_counts deck_step(deck_route *route,uint64_t now,deck_input input) {
+  CarPlay& player=route->player;
+  switch (input) {
+    case DECK_OBSERVE: break; // an inspection cannot start or advance a route
+    case DECK_START: EXPECT(player.step(now,true)==Delivery::Ready); break;
+    case DECK_FIRST: EXPECT(push(player,first,now)==Delivery::Sent); break;
+    case DECK_IDLE: EXPECT(player.step(now,true)==Delivery::Waiting); break;
+    case DECK_EXPIRE: EXPECT(player.step(now,true)==Delivery::Cleared); break;
+    case DECK_NEXT: EXPECT(push(player,next,now)==Delivery::Sent); break;
+    case DECK_FACTORY:
+      s.queued_event=CHS_EV_FACTORY;
+      s.enqueue_at=Readback;
+      EXPECT(push(player,first,now)==Delivery::Yielded && !s.enqueue_at && s.index==s.events.size());
+      break;
+    case DECK_LATE: EXPECT(push(player,first,now)==Delivery::Ignored); break;
+  }
+  return {s.opens,s.begins,s.readbacks,s.sends,s.releases,s.ends,s.closes,s.colour};
+}
+
+int main() {
+  {
+    auto player=open(false,true,{&s,record});
+    deck_route route{*player};
+    deck_replay(&route);
+  }
+  EXPECT(s.opens==1 && s.begins==1 && s.closes==1 && s.ends==1);
+  EXPECT(s.sends==2 && s.claims==2 && s.releases==1 && !s.keys && s.log.empty());
+  std::printf("Shared clock: %u CarPlay checks passed, two cards, one expiry and one takeover.\n",checks);
+  const unsigned previous=checks;
+  {
+    auto player=open(false,true,{&s,record});
+    deck_route route{*player};
+    deck_guidance_replay(&route);
+  }
+  EXPECT(s.opens==1 && s.begins==1 && s.closes==1 && s.ends==1);
+  EXPECT(s.sends==2 && s.claims==2 && s.releases==1 && !s.keys && s.log.empty());
+  std::printf("Waze status replay: %u CarPlay checks passed.\n",checks-previous);
+}
+#else
 void negotiation() {
   s=Script{};
   for(unsigned k=0;k<4;k++) {
     auto mode=k==0?Request::Other:k==1?Request::Disabled:Request::WazeNormal;
-    SessionPtr p(new CarPlay(k==2?0:17,mode,k!=3,hud,{&s,begin,end,key}));
+    SessionPtr p(new CarPlay(k==2?0:17,mode,k!=3,hud,{&s,begin,end,key,readback}));
     EXPECT(p->step(1,true)==Delivery::Rejected && !s.opens);
   }
   {
-    SessionPtr p(new CarPlay(17,Request::WazeFull,true,hud,{&s,begin,end,key}));
+    s.actual.mode=Request::WazeFull;
+    SessionPtr p(new CarPlay(17,Request::WazeFull,true,hud,{&s,begin,end,key,readback}));
     s.cap_answer=CHS_E_PENDING;
     EXPECT(p->step(100,true)==Delivery::Negotiating && !s.probes);
     s.cap_answer=CHS_OK;
@@ -228,6 +316,7 @@ void negotiation() {
     EXPECT(p->step(200,true)==Delivery::Negotiating && !s.begins);
     s.probe_answer=CHS_OK;
     EXPECT(p->step(300,true)==Delivery::Ready && s.begins==1 && !s.claims);
+    EXPECT(s.requested==Request::WazeFull && s.readbacks==1);
     EXPECT(p->step(301,true)==Delivery::Waiting && s.begins==1 && !s.claims);
     EXPECT(p->step(302,false)==Delivery::Ended);
     EXPECT(p->step(303,true)==Delivery::Ignored && s.closes==1 && s.ends==1);
@@ -276,6 +365,235 @@ void negotiation() {
     auto p=open();
     s.cap_answer=CHS_E_OFF;
     EXPECT(p->step(3,true)==Delivery::Rejected && !s.begins);
+  }
+}
+
+void between_turns() {
+  // Two seconds after the last visible turn the decoder delivers a valid,
+  // blank map. Releasing the HUD does not mean the decoder has stalled.
+  auto p=open();
+  EXPECT(p->step(1,true)==Delivery::Ready);
+  EXPECT(push(*p,first,10)==Delivery::Sent);
+  EXPECT(push(*p,blank,2010)==Delivery::Cleared);
+  EXPECT(s.releases==1 && s.sends==1 && s.keys==0);
+  // More than three keyframe intervals without a turn is normal. Continue
+  // monitoring the active stream, but never claim space for a blank.
+  for (uint64_t t=4010;t<=20010;t+=2000)
+    EXPECT(push(*p,blank,t)==Delivery::Waiting && s.keys==0 && s.claims==1);
+  EXPECT(push(*p,next,20011)==Delivery::Sent && s.claims==2 && s.sends==2);
+  // A true gap expires the card. A duplicate cannot postpone recovery.
+  EXPECT(p->step(21211,true)==Delivery::Cleared && s.releases==2);
+  const auto late=blank.sample(20011);
+  EXPECT(p->step(22011,true,&late)==Delivery::Waiting && s.keys==1);
+  EXPECT(!s.ends && s.log.empty());
+  EXPECT(p->step(22012,false)==Delivery::Ended && s.ends==1);
+}
+
+// Exercise the same delayed pictures on both public input paths. The
+// scripted decoder supplies the specified picture only when actually called.
+Delivery arrive(CarPlay& p,bool compressed,const Image& img,uint64_t capture,uint64_t now,int status=1) {
+  if (compressed) {
+    const uint8_t bytes[]={0,0,1,0x65};
+    s.decoded=&img;
+    s.decode_answer=status;
+    return p.unit(now,true,{17,111,capture,bytes,sizeof bytes});
+  }
+  auto frame=img.sample(capture);
+  frame.status=status;
+  return p.step(now,true,&frame);
+}
+
+void guidance_deadlines() {
+  for (bool encoded:{false,true}) {
+    auto p=open(encoded);
+    EXPECT(!p->guidance_expires_ms(1));
+    EXPECT(p->step(1,true)==Delivery::Ready && !p->guidance_expires_ms(1));
+    s.answer=CHS_E_BUSY;
+    EXPECT(arrive(*p,encoded,first,20,60)==Delivery::Busy && !p->guidance_expires_ms(60));
+    s.answer=CHS_OK;
+    EXPECT(p->step(80,true)==Delivery::Sent);
+    EXPECT(!p->guidance_expires_ms(79)); // older than the last dispatch
+    EXPECT(p->guidance_expires_ms(80)==1220); // 1,200 ms from capture
+    s.observe_during_readback=p.get();
+    EXPECT(p->step(81,true)==Delivery::Waiting && !s.observe_during_readback);
+    EXPECT(p->guidance_expires_ms(81)==1220);
+
+    // A pending replacement cannot renew the accepted card.
+    s.answer=CHS_E_BUSY;
+    EXPECT(arrive(*p,encoded,next,100,140)==Delivery::Busy && p->guidance_expires_ms(140)==1220);
+    s.answer=CHS_OK;
+    EXPECT(p->step(160,true)==Delivery::Sent && p->guidance_expires_ms(160)==1300);
+    const unsigned reads=s.readbacks,polls=s.polls,sends=s.sends;
+    EXPECT(p->guidance_expires_ms(1299)==1300 && !p->guidance_expires_ms(1300));
+    EXPECT(reads==s.readbacks && polls==s.polls && sends==s.sends && !s.releases && !s.ends);
+    EXPECT(p->step(1300,true)==Delivery::Cleared && !p->guidance_expires_ms(1300));
+    EXPECT(arrive(*p,encoded,first,1301,1302)==Delivery::Sent);
+    EXPECT(arrive(*p,encoded,blank,1303,1304)==Delivery::Cleared && !p->guidance_expires_ms(1304));
+    EXPECT(arrive(*p,encoded,next,1305,1306)==Delivery::Sent);
+    EXPECT(arrive(*p,encoded,first,1307,1308,-1)==Delivery::Rejected);
+    EXPECT(p->active() && !p->guidance_expires_ms(1308));
+  }
+  for (unsigned cause=0;cause<3;++cause) {
+    auto p=open();
+    EXPECT(p->step(10,true)==Delivery::Ready);
+    EXPECT(push(*p,first,20)==Delivery::Sent && p->guidance_expires_ms(20)==1220);
+    if (cause==0) EXPECT(p->step(21,false)==Delivery::Ended);
+    if (cause==1) {
+      s.event(CHS_EV_FACTORY);
+      EXPECT(p->step(21,true)==Delivery::Yielded);
+    }
+    if (cause==2) {
+      s.actual.status=SecondaryStatus::Missing;
+      EXPECT(p->step(21,true)==Delivery::Rejected);
+    }
+    EXPECT(!p->active() && !p->guidance_expires_ms(21));
+  }
+  // The maximum representable deadline is valid. The very next capture
+  // would wrap that deadline to zero and must never advertise guidance.
+  auto p=open();
+  const uint64_t last=UINT64_MAX-MaxAgeMs;
+  EXPECT(p->step(last-1,true)==Delivery::Ready);
+  EXPECT(push(*p,first,last)==Delivery::Sent && p->guidance_expires_ms(last)==UINT64_MAX);
+  EXPECT(push(*p,next,last+1)==Delivery::Sent && !p->guidance_expires_ms(last+1));
+}
+
+void delayed_pictures() {
+  for (bool compressed:{false,true}) {
+    auto p=open(compressed);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    EXPECT(arrive(*p,compressed,first,20,60)==Delivery::Sent);
+    EXPECT(arrive(*p,compressed,blank,60,100)==Delivery::Cleared);
+    // A turn captured before the blank or at the same time cannot return.
+    EXPECT(arrive(*p,compressed,first,59,101)==Delivery::Waiting);
+    EXPECT(arrive(*p,compressed,first,60,102)==Delivery::Waiting);
+    EXPECT(s.releases==1 && s.sends==1 && s.decodes==(compressed?2u:0u));
+    // A newer turn is valid even if it was captured by the withdrawal tick.
+    EXPECT(arrive(*p,compressed,next,100,140)==Delivery::Sent);
+    EXPECT(s.sends==2 && s.colour==0xfff4f4f4u);
+
+    // The old card has expired, but this fresh blank still carries its own
+    // timestamp. At 25 fps with one second of lag there is no decoder stall.
+    EXPECT(arrive(*p,compressed,blank,500,1500)==Delivery::Cleared);
+    for (uint64_t t=540;t<=1500;t+=40)
+      EXPECT(arrive(*p,compressed,blank,t,t+1000)==Delivery::Waiting);
+    EXPECT(!s.keys && s.releases==2 && s.sends==2 && s.decodes==(compressed?29u:0u));
+    EXPECT(arrive(*p,compressed,next,1540,2540)==Delivery::Sent);
+    EXPECT(p->step(2739,true)==Delivery::Waiting);
+    EXPECT(p->step(2740,true)==Delivery::Cleared && s.releases==3);
+  }
+}
+
+void delayed_reopen() {
+  enum Scenario { Timer, Dropped, Factory, Changed };
+  for (bool encoded:{false,true}) for (auto scenario:{Timer,Dropped,Factory,Changed}) {
+    auto p=open(encoded);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    EXPECT(arrive(*p,encoded,first,20,60)==Delivery::Sent);
+    s.event(CHS_EV_OWNED);
+    s.owner();
+    EXPECT(arrive(*p,encoded,blank,60,100)==Delivery::Cleared);
+    EXPECT(s.releases==1 && s.closes==1 && !s.ends);
+    s.caps.display[CHS_DISPLAY_HUD].area[CHS_AREA_MAP].owner_level=255;
+
+    // The owner released its client while the provider kept running.
+    // Neither a timer nor a discarded callback consumed the next turn.
+    int& pending=encoded?s.probe_answer:s.cap_answer;
+    pending=CHS_E_PENDING;
+    EXPECT(p->step(110,true)==Delivery::Negotiating);
+    EXPECT(arrive(*p,encoded,first,60,111)==Delivery::Negotiating);
+    if (encoded) {
+      EXPECT(p->unit(112,true,{17,110,100,nullptr,0})==Delivery::Negotiating);
+    } else {
+      const Decoded foreign{77,Feed::Secondary,100,1,nullptr,{}};
+      EXPECT(p->step(112,true,&foreign)==Delivery::Negotiating);
+      EXPECT(arrive(*p,false,next,100,113,0)==Delivery::Negotiating);
+    }
+    if (scenario==Dropped) EXPECT(arrive(*p,encoded,next,100,120)==Delivery::Negotiating);
+    else EXPECT(p->step(120,true)==Delivery::Negotiating);
+    EXPECT(s.sends==1 && s.claims==1 && s.opens==2 && s.begins==1);
+    EXPECT(s.decodes==(encoded?2u:0u) && !s.keys);
+    pending=CHS_OK;
+    if (scenario==Factory) s.event(CHS_EV_FACTORY);
+    if (scenario==Changed) ++s.caps.generation;
+    const auto d=arrive(*p,encoded,next,100,140);
+    if (scenario==Factory || scenario==Changed) {
+      EXPECT(d==Delivery::Yielded && s.ends==1 && s.closes==2);
+      EXPECT(s.decodes==(encoded?2u:0u) && s.sends==1 && s.releases==1 && s.claims==1);
+      continue;
+    }
+    if (scenario==Dropped) {
+      EXPECT(d==Delivery::Waiting && s.sends==1 && s.decodes==(encoded?2u:0u));
+      EXPECT(arrive(*p,encoded,next,120,141)==Delivery::Waiting && s.claims==1);
+      EXPECT(arrive(*p,encoded,next,121,142)==Delivery::Sent);
+    } else EXPECT(d==Delivery::Sent);
+    EXPECT(s.sends==2 && s.claims==2 && s.begins==1 && s.colour==0xfff4f4f4u);
+  }
+}
+
+void withdrawal_barriers() {
+  for (bool compressed:{false,true}) for (unsigned cause=0;cause<3;cause++) {
+    auto p=open(compressed);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    EXPECT(arrive(*p,compressed,first,20,20)==Delivery::Sent);
+    const uint64_t at=cause==2?1180:1220;
+    if (cause==0) EXPECT(p->step(at,true)==Delivery::Cleared);
+    if (cause==1) {
+      s.answer=CHS_E_BUSY;
+      EXPECT(arrive(*p,compressed,next,100,at)==Delivery::Cleared);
+      s.answer=CHS_OK;
+    }
+    if (cause==2) EXPECT(arrive(*p,compressed,next,100,at,-1)==Delivery::Rejected);
+    const unsigned decoded=s.decodes, calls=s.sends;
+    EXPECT(s.releases==1 && calls==(cause==1?2u:1u));
+    // The source is still within its own freshness window. A timeout,
+    // blocked replacement at expiry or decode error invalidates it anyway.
+    EXPECT(arrive(*p,compressed,next,250,at+1)==Delivery::Waiting);
+    EXPECT(arrive(*p,compressed,next,at,at+2)==Delivery::Waiting);
+    EXPECT(s.sends==calls && s.releases==1 && s.decodes==decoded);
+    EXPECT(arrive(*p,compressed,next,at+1,at+3)==Delivery::Sent && s.sends==calls+1);
+  }
+}
+
+void discarded_callbacks() {
+  for (bool compressed:{false,true}) {
+    auto p=open(compressed);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    s.answer=CHS_E_BUSY;
+    EXPECT(arrive(*p,compressed,first,2,2)==Delivery::Busy);
+    s.answer=CHS_OK;
+    EXPECT(arrive(*p,compressed,next,3,3,0)==Delivery::Waiting);
+    EXPECT(arrive(*p,compressed,next,3,22,0)==Delivery::Waiting && s.sends==1);
+    EXPECT(p->step(23,true)==Delivery::Sent && s.sends==2);
+    // A complete unit was already consumed. A decoded no-picture message
+    // can still be followed by the actual picture for that timestamp.
+    if (compressed) {
+      EXPECT(arrive(*p,true,next,3,24)==Delivery::Waiting && s.decodes==2);
+      EXPECT(arrive(*p,true,next,4,25)==Delivery::Sent);
+    } else EXPECT(arrive(*p,false,next,3,24)==Delivery::Sent);
+    EXPECT(s.colour==0xfff4f4f4u);
+  }
+  for (bool compressed:{false,true}) for (unsigned kind=0;kind<3;kind++) {
+    auto p=open(compressed);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    auto discard=[&](uint64_t now) {
+      // Wrong session, wrong screen or a duplicate. None may read storage.
+      const uint64_t id=kind==0?77:17, timestamp=kind==2?2:1000000;
+      if (compressed)
+        return p->unit(now,true,{id,kind==1?110u:111u,timestamp,nullptr,0});
+      const Decoded frame{id,kind==1?Feed::Centre:Feed::Secondary,timestamp,1,nullptr,{}};
+      return p->step(now,true,&frame);
+    };
+    s.answer=CHS_E_BUSY;
+    EXPECT(arrive(*p,compressed,first,2,2)==Delivery::Busy);
+    s.answer=CHS_OK;
+    EXPECT(discard(22)==Delivery::Waiting && s.sends==1);
+    EXPECT(p->step(23,true)==Delivery::Sent && s.sends==2);
+    s.answer=CHS_E_BUSY;
+    EXPECT(arrive(*p,compressed,next,100,100)==Delivery::Busy);
+    s.answer=CHS_OK;
+    EXPECT(discard(1202)==Delivery::Cleared && s.releases==1 && s.sends==3);
+    EXPECT(discard(2100)==Delivery::Waiting && s.keys==1);
+    EXPECT(s.decodes==(compressed?2u:0u) && s.sends==3 && !s.ends);
   }
 }
 
@@ -349,6 +667,9 @@ void deadline() {
   auto input=first.sample(100);
   EXPECT(stream->step(cfg,&input,100)==Delivery::Sent);
   EXPECT(stream->step(cfg,&input,1300)==Delivery::Cleared && s.releases==1);
+  input=first.sample(UINT64_MAX-MaxAgeMs+2);
+  EXPECT(stream->step(cfg,&input,input.captured_ms)==Delivery::Sent);
+  EXPECT(!stream->shown_until_ms()); // a wrapping sum would expose 1
 
   for(unsigned i=0;i<3;i++) {
     auto p=open();
@@ -485,6 +806,247 @@ void incident(const CarPlay& p,unsigned stage,unsigned reason,uint64_t time,bool
   }
 }
 
+void idle_handoff() {
+  // Before any picture, neither a confirmed plan nor a pending reply can
+  // hide a takeover that arrived while reading back the screen.
+  for (auto status:{SecondaryStatus::Confirmed,SecondaryStatus::Pending}) {
+    auto p=open(false,true,recorder);
+    s.actual.status=status;
+    s.enqueue_at=Readback;
+    EXPECT(p->step(1,true)==Delivery::Yielded && s.readbacks==1);
+    EXPECT(p->step(2,true)==Delivery::Ignored && s.ends==1 && s.closes==1);
+    EXPECT(!s.claims && !s.sends && !s.releases && !s.keys && s.log.empty());
+  }
+  for (auto at:{2u,1u+CarPlay::KeyMs}) {
+    auto p=open(false,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    s.enqueue_at=Readback;
+    EXPECT(p->step(at,true)==Delivery::Yielded && !s.keys && s.log.empty());
+    EXPECT(s.ends==1 && s.closes==1 && p->step(at+1,true)==Delivery::Ignored);
+  }
+  {
+    // One empty poll at setup and at most 32 polls during the next drain.
+    auto p=open(false,true,recorder);
+    s.enqueue_at=Readback;
+    s.queued_event=CHS_EV_NONE;
+    s.queued_count=40;
+    EXPECT(p->step(1,true)==Delivery::Rejected && s.polls==33 && s.index==32);
+    EXPECT(s.ends==1 && s.closes==1 && !s.keys && s.log.size()==1);
+    incident(*p,F15_STAGE_DISPLAY,F15_REASON_FAILURE,1);
+  }
+  // With no picture there may be no display callback to detect the event.
+  for (auto at:{2u,1u+CarPlay::KeyMs}) {
+    auto p=open(true,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    s.enqueue_at=Decode;
+    s.decode_answer=0;
+    const uint8_t bytes[]={0,0,1,0x65};
+    EXPECT(p->unit(at,true,{17,111,at,bytes,sizeof bytes})==Delivery::Yielded);
+    EXPECT(s.decodes==1 && !s.keys && !s.sends && !s.releases && s.log.empty());
+    EXPECT(s.ends==1 && s.decoder_close==1 && s.closes==1);
+  }
+  {
+    auto p=open(false,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    // The error reporter runs after decode and before keyframe recovery.
+    s.enqueue_at=Logger;
+    auto bad=first.sample(2);
+    bad.status=-1;
+    EXPECT(p->step(2,true,&bad)==Delivery::Yielded && !s.keys);
+    EXPECT(s.log.size()==1 && s.ends==1 && s.closes==1);
+    incident(*p,F15_STAGE_DECODE,F15_REASON_FAILURE,2);
+  }
+  {
+    // Releasing a visible card can close the known owner's client. Wait
+    // for a fresh connection before requesting decoder recovery.
+    auto p=open(false,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready && push(*p,first,10)==Delivery::Sent);
+    s.event(CHS_EV_OWNED);
+    s.owner();
+    auto bad=next.sample(11);
+    bad.status=-1;
+    EXPECT(p->step(11,true,&bad)==Delivery::Rejected && !s.keys);
+    EXPECT(s.releases==1 && s.closes==1 && !s.ends);
+    s.caps.display[CHS_DISPLAY_HUD].area[CHS_AREA_MAP].owner_level=255;
+    EXPECT(p->step(10+CarPlay::KeyMs,true)==Delivery::Waiting && s.keys==1);
+    EXPECT(s.opens==2 && !s.ends && s.log.size()==1);
+  }
+}
+
+void handoff() {
+  // The initial event poll has already returned an empty queue. A takeover
+  // before the first claim or between claim and draw wins on the same tick.
+  for (auto point:{Readback,Decode,Capacity,Encode,Claim}) {
+    auto p=open(true,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    s.enqueue_at=point;
+    const uint8_t bytes[]={0,0,1,0x65};
+    EXPECT(p->unit(2,true,{17,111,2,bytes,sizeof bytes})==Delivery::Yielded);
+    EXPECT(!s.enqueue_at && s.claims==unsigned(point==Claim) && !s.sends && !s.releases);
+    EXPECT(p->step(3,true)==Delivery::Ignored && s.log.empty() && !s.keys);
+    p.reset();
+    EXPECT(s.ends==1 && s.decoder_close==1 && s.closes==1);
+  }
+  for (auto delay:{1u,unsigned(CarPlay::RetryMs)}) {
+    auto p=open(false,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    s.answer=CHS_E_BUSY;
+    EXPECT(push(*p,first,10)==Delivery::Busy);
+    s.answer=CHS_OK;
+    s.enqueue_at=Readback;
+    s.queued_event=CHS_EV_PREEMPTED;
+    EXPECT(p->step(10+delay,true)==Delivery::Yielded);
+    EXPECT(p->step(100,true)==Delivery::Ignored && s.sends==1 && s.claims==1);
+    EXPECT(!s.releases && s.closes==1 && s.ends==1 && s.log.empty());
+  }
+  {
+    auto p=open();
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    s.answer=CHS_E_BUSY;
+    EXPECT(push(*p,first,10)==Delivery::Busy);
+    s.answer=CHS_OK;
+    s.enqueue_at=Readback;
+    s.queued_event=CHS_EV_BITMAP_FREE;
+    EXPECT(p->step(11,true)==Delivery::Sent && s.sends==2 && s.claims==1);
+  }
+  // Withdrawing a visible turn also needs a fresh check. A blocked
+  // replacement can fall back to an expiry withdrawal on the same tick.
+  for (unsigned i=0;i<3;i++) {
+    auto p=open(false,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready && push(*p,first,10)==Delivery::Sent);
+    s.enqueue_at=i==2?Draw:Readback;
+    s.answer=CHS_E_BUSY;
+    const auto at=10+CarPlay::KeyMs;
+    auto d=i==0?push(*p,blank,11):i==1?p->step(at,true):push(*p,next,at);
+    EXPECT(d==Delivery::Yielded && !s.enqueue_at && !s.releases && !s.keys);
+    EXPECT(s.sends==(i==2?2u:1u) && s.closes==1 && s.ends==1 && s.log.empty());
+    EXPECT(p->step(at+1,true)==Delivery::Ignored);
+  }
+  {
+    auto p=open(false,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    s.enqueue_at=Claim;
+    s.queued_event=CHS_EV_REFUSED;
+    EXPECT(push(*p,first,10)==Delivery::Rejected && s.log.size()==1);
+    incident(*p,F15_STAGE_DISPLAY,F15_REASON_FAILURE,10);
+    EXPECT(s.claims==1 && !s.sends && !s.releases && s.closes==1 && s.ends==1);
+  }
+  {
+    // A real acknowledgment of our just-accepted claim is allowed.
+    auto p=open(false,true,recorder);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    s.enqueue_at=Claim;
+    s.queued_event=CHS_EV_OWNED;
+    EXPECT(push(*p,first,10)==Delivery::Sent && s.index==1);
+    s.owner();
+    EXPECT(push(*p,blank,11)==Delivery::Cleared && s.releases==1 && s.closes==1);
+    EXPECT(!s.ends && s.log.empty());
+  }
+}
+
+void receipts() {
+  const uint8_t bytes[]={0,0,1,0x65};
+  const AccessUnit au{17,111,12,bytes,sizeof bytes};
+  {
+    // Older bindings without a receipt callback cannot open a route.
+    s=Script{};
+    SessionPtr p(new CarPlay(17,Request::WazeNormal,true,hud,{&s,begin,end,key},nullptr,recorder));
+    EXPECT(p->step(1,true)==Delivery::Rejected);
+    incident(*p,F15_STAGE_SOURCE,F15_REASON_UNVERIFIED,1);
+    EXPECT(!s.opens && !s.begins && !s.ends);
+  }
+  for(unsigned i=0;i<20;i++) {
+    auto p=open(true,true,recorder);
+    auto& r=s.actual;
+    switch(i) {
+      case 0: r={}; break;
+      case 1: r.session=16; break;
+      case 2: r.stream=110; break;
+      case 3: r.feed=Feed::Centre; break;
+      case 4: r.mode=Request::WazeFull; break;
+      case 5: r.view=SecondaryView::MapOnly; break;
+      case 6: r.view=SecondaryView::InstructionCard; break;
+      case 7: r.dark=false; break;
+      case 8: r.layout={248,116,248,116,0,0}; break;
+      case 9: r.layout.phone_w=284; break;
+      case 10: r.layout.phone_h=148; break;
+      case 11: r.layout.output_w=284; break;
+      case 12: r.layout.output_h=116; break;
+      case 13: r.layout.x=-158; break;
+      case 14: r.layout.y=-1; break;
+      case 15: r.layout.x=1; break;
+      case 16: s.current_time=false; r.observed_ms=11; break;
+      case 17: s.current_time=false; r.observed_ms=13; break;
+      case 18: r.destination=CHS_DISPLAY_CLUSTER; break;
+      case 19: r.layout.phone_w=286; break;
+    }
+    EXPECT(p->unit(12,true,au)==Delivery::Rejected && s.requested==Request::WazeNormal);
+    incident(*p,F15_STAGE_SOURCE,F15_REASON_UNVERIFIED,12);
+    EXPECT(p->unit(13,true,au)==Delivery::Ignored);
+    p.reset();
+    EXPECT(s.begins==1 && s.readbacks==1 && s.ends==1 && s.decoder_close==1 && s.closes==1);
+    EXPECT(!s.decodes && !s.claims && !s.sends && !s.releases && !s.keys && s.log.size()==1);
+  }
+  {
+    // Negotiation can take several ticks. The establishing call never
+    // consumes the supplied frame and a pre-confirmation sample stays old.
+    auto p=open(true,true,recorder);
+    s.actual.status=SecondaryStatus::Pending;
+    EXPECT(p->step(4,true)==Delivery::Negotiating);
+    EXPECT(p->unit(12,true,au)==Delivery::Negotiating && !s.decodes && !s.sends);
+    s.actual.status=SecondaryStatus::Confirmed;
+    s.current_time=false;
+    s.actual.observed_ms=14;
+    EXPECT(p->unit(15,true,au)==Delivery::Ready && !s.decodes);
+    EXPECT(p->unit(16,true,au)==Delivery::Waiting && !s.decodes);
+    EXPECT(p->unit(17,true,{17,111,17,bytes,sizeof bytes})==Delivery::Sent);
+    EXPECT(s.decodes==1 && s.begins==1 && s.readbacks==5 && s.log.empty());
+    s.actual.observed_ms=13;
+    EXPECT(p->step(18,true)==Delivery::Rejected);
+    incident(*p,F15_STAGE_SOURCE,F15_REASON_UNVERIFIED,18);
+    EXPECT(!s.releases && s.sends==1 && s.ends==1);
+  }
+  {
+    auto p=open(false,true,recorder);
+    s.actual.status=SecondaryStatus::Pending;
+    EXPECT(push(*p,first,30)==Delivery::Negotiating);
+    EXPECT(p->step(3029,true)==Delivery::Negotiating && !s.keys);
+    EXPECT(p->step(3030,true)==Delivery::Rejected);
+    incident(*p,F15_STAGE_SETUP,F15_REASON_TIMEOUT,3030);
+    EXPECT(s.begins==1 && s.ends==1 && s.readbacks==2 && !s.sends);
+  }
+  {
+    auto p=open(false,true,recorder);
+    s.actual.status=SecondaryStatus::Pending;
+    EXPECT(p->step(30,true)==Delivery::Negotiating);
+    EXPECT(p->step(31,false)==Delivery::Ended && s.ends==1 && s.log.empty());
+  }
+  {
+    auto p=open(false,true,recorder);
+    s.current_time=false;
+    s.actual.observed_ms=100;
+    EXPECT(p->step(100,true)==Delivery::Ready);
+    EXPECT(push(*p,first,1299)==Delivery::Sent);
+    EXPECT(push(*p,next,1300)==Delivery::Rejected);
+    incident(*p,F15_STAGE_SOURCE,F15_REASON_UNVERIFIED,1300);
+    EXPECT(s.sends==1 && !s.releases && s.ends==1);
+  }
+  for(unsigned i=0;i<3;i++) {
+    auto p=open(false,true,recorder);
+    EXPECT(p->step(10,true)==Delivery::Ready);
+    s.answer=CHS_E_BUSY;
+    EXPECT(push(*p,first,30)==Delivery::Busy);
+    s.answer=CHS_OK;
+    s.event(CHS_EV_BITMAP_FREE);
+    if (!i) s.actual.status=SecondaryStatus::Pending;
+    if (i==1) s.actual.status=SecondaryStatus::Missing;
+    if (i==2) s.actual.layout.phone_w=248;
+    EXPECT(p->step(31,true)==Delivery::Rejected);
+    incident(*p,F15_STAGE_SOURCE,F15_REASON_UNVERIFIED,31);
+    EXPECT(s.sends==1 && s.claims==1 && !s.releases && s.ends==1 && s.closes==1);
+  }
+}
+
 void explicit_failures() {
   EXPECT(!f15_rescue_save(recorder,nullptr));
   {
@@ -583,6 +1145,14 @@ void explicit_failures() {
 void exceptions() {
   const uint8_t payload[]={0,0,1,0x65};
   const AccessUnit unit{17,111,12,payload,sizeof payload};
+  {
+    auto p=open(true,true,recorder);
+    s.faults=Readback;
+    EXPECT(p->step(9,true)==Delivery::Rejected);
+    incident(*p,F15_STAGE_SOURCE,F15_REASON_EXCEPTION,9);
+    EXPECT(p->step(10,true)==Delivery::Ignored && s.readbacks==1 && s.log.size()==1);
+    EXPECT(s.begins==1 && s.ends==1 && s.closes==1 && s.decoder_close==1 && !s.claims);
+  }
   for(auto f:{OpenHud,Poll,Caps,Probe,OpenDecoder,Start}) {
     auto p=open(true,true,recorder);
     s.faults=f;
@@ -661,13 +1231,23 @@ void exceptions() {
 
 int main() {
   negotiation();
+  between_turns();
+  guidance_deadlines();
+  delayed_pictures();
+  delayed_reopen();
+  withdrawal_barriers();
+  discarded_callbacks();
   lifecycle();
   deadline();
   priority();
+  handoff();
+  idle_handoff();
   compressed();
+  receipts();
   explicit_failures();
 #if defined(__EXCEPTIONS) || defined(__cpp_exceptions)
   exceptions();
 #endif
   std::printf("CarPlay session: %u checks, 0 failed. Secondary selection and HUD arbitration tested.\n",checks);
 }
+#endif

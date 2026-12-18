@@ -86,10 +86,13 @@ static void control_scenarios() {
   d.step(2,2,now++);
   d.step(3,c.ticket(),1); // monotonic clock restarted
   CHECK(c.status()==Status::Unavailable && !v.submissions);
-  CHECK(has(d.step(12,1,now++),"\"factory\":true"));
+  CHECK(has(d.step(12,1,now++),"\"frame\":4,\"factory\":true"));
+  CHECK(has(d.step(11,3,now++),"\"frame\":4"));
+  CHECK(has(d.step(12,1,now++),"\"frame\":4,\"factory\":true"));
+  CHECK(has(d.step(12,0,now++),"\"frame\":4,\"factory\":false"));
   CHECK(has(d.step(11,3,now++),"\"frame\":3"));
   CHECK(has(d.step(11,5,now++),"\"frame\":3"));
-  CHECK(has(d.step(12,0,now++),"\"factory\":false"));
+  CHECK(has(d.step(12,0,now++),"\"frame\":3,\"factory\":false"));
   CHECK(has(d.step(9,5,now++),"\"scenario\":0"));
 }
 
@@ -209,6 +212,7 @@ static void menu_binding() {
   constexpr auto dtc=App::EngineCodes;
   constexpr Access all{true,true,true,true};
   IDriveHost absent({}, {},all);
+  CHECK(!absent.showReadOnly(bm,104));
   CHECK(!absent.view().canRead && !absent.view().canRefresh);
   for (int missing=0;missing<3;missing++) {
     auto provider=engine(d);
@@ -234,6 +238,7 @@ static void menu_binding() {
   CHECK(d.seq==0 && d.revision==0);
   CHECK(!locked.view().canControl && !locked.view().canClear);
   IDriveHost inspect(modes(d),engine(d),{true,false,true,false});
+  CHECK(!inspect.showReadOnly(dtc,101));
   inspect.action(bm,0,10,5);
   inspect.prompt(Prompt::Refresh,0,6);
   inspect.action(bm,100,22,7);
@@ -320,6 +325,75 @@ static void menu_binding() {
   CHECK(!std::strcmp(choiceName(Choice(33)),"Unknown"));
 }
 
+static bool all_zero(const uint8_t* p,size_t n) {
+  for (size_t i=0;i<n;++i) if (p[i]) return false;
+  return true;
+}
+
+static void test_local_clip() {
+  CHECK(!f15_clip_frames(0) && !f15_clip_frames(PlanarBytes-1));
+  CHECK(f15_clip_frames(PlanarBytes)==1 && f15_clip_frames(600*PlanarBytes)==600);
+  CHECK(!f15_clip_frames(601*PlanarBytes) && !f15_clip_frames(UINT64_MAX));
+  CHECK(LocalFrame::hiddenStatus(Reason::InvalidFrame)==F15_CLIP_INVALID);
+  CHECK(LocalFrame::packetStatus(0)==F15_CLIP_INVALID && LocalFrame::packetStatus(1)==F15_CLIP_INVALID);
+  CHECK(LocalFrame::packetStatus(-int(MaxPacket))==F15_CLIP_VISIBLE);
+  CHECK(LocalFrame::packetStatus(-int(MaxPacket)-1)==F15_CLIP_OVERSIZE);
+  CHECK(cockpit_process_clip_frame(PlanarBytes)==F15_CLIP_INVALID);
+  CHECK(!cockpit_clip_source() && !cockpit_clip_hud());
+  constexpr unsigned Y=SourceW*H, UV=Y/4;
+  auto* raw=cockpit_clip_input();
+  std::memset(raw,128,PlanarBytes);
+  std::memset(raw,0,50*SourceW);
+  for(unsigned y=10;y<22;y++) {
+    std::memset(raw+y*SourceW+28,255,8);
+    std::memset(raw+y*SourceW+100,255,11);
+  }
+  // Two uncropped corners and one coloured sample shared by preview and HUD.
+  raw[0]=201; raw[Y-1]=44;
+  raw[10*SourceW+28]=112;
+  raw[Y+5*SourceW/2+14]=131;
+  raw[Y+UV+5*SourceW/2+14]=122;
+  CHECK(cockpit_process_clip_frame(PlanarBytes)==F15_CLIP_VISIBLE);
+  const auto* src=cockpit_clip_source();
+  const auto* hud=cockpit_clip_hud();
+  CHECK(src && hud && all_zero(raw,PlanarBytes));
+  CHECK(src[0]==201 && src[SourceBytes-2]==44 && src[SourceBytes-1]==255);
+  const uint8_t colour[]={103,116,117,255};
+  CHECK(!std::memcmp(src+4*(10*SourceW+28),colour,4));
+  CHECK(!std::memcmp(hud+4*(10*W+27),colour,4));
+  CHECK(!hud[3] && !hud[FrameBytes-1]);
+  raw=cockpit_clip_input();
+  CHECK(!cockpit_clip_source() && !cockpit_clip_hud());
+  CHECK(all_zero(src,SourceBytes) && all_zero(hud,FrameBytes));
+  std::memset(raw,128,PlanarBytes);
+  CHECK(cockpit_process_clip_frame(PlanarBytes)==F15_CLIP_CLEAR);
+  CHECK(cockpit_clip_source()==src && src[0]==128 && src[3]==255 && !cockpit_clip_hud());
+  CHECK(cockpit_process_clip_frame(PlanarBytes)==F15_CLIP_INVALID);
+  CHECK(all_zero(src,SourceBytes) && !cockpit_clip_source());
+  // A full dark picture is ambiguous. A dense plausible banner exceeds budget.
+  raw=cockpit_clip_input();
+  std::memset(raw+Y,128,2*UV);
+  CHECK(cockpit_process_clip_frame(PlanarBytes)==F15_CLIP_CLEAR);
+  raw=cockpit_clip_input();
+  std::memset(raw+88*SourceW,128,PlanarBytes-88*SourceW);
+  for(unsigned y=1;y<88;y++) for(unsigned x=60;x<222;x++) raw[y*SourceW+x]=uint8_t(x);
+  CHECK(cockpit_process_clip_frame(PlanarBytes)==F15_CLIP_OVERSIZE);
+  CHECK(!cockpit_clip_source() && !cockpit_clip_hud());
+  CHECK(all_zero(raw,PlanarBytes) && all_zero(src,SourceBytes) && all_zero(hud,FrameBytes));
+  for (unsigned n:{0u,PlanarBytes-1,PlanarBytes+1,UINT32_MAX}) {
+    raw=cockpit_clip_input();
+    std::memset(raw,9,PlanarBytes);
+    CHECK(cockpit_process_clip_frame(n)==F15_CLIP_INVALID && all_zero(raw,PlanarBytes));
+  }
+  raw=cockpit_clip_input();
+  raw[5]=77;
+  CHECK(!cockpit_process_frame(SourceBytes) && !raw[5]);
+  raw=cockpit_clip_input();
+  raw[6]=11;
+  cockpit_drop_frame();
+  CHECK(!raw[6] && !cockpit_clip_source() && !cockpit_clip_hud());
+}
+
 static void test_local_frame() {
   auto* p=cockpit_frame_input();
   std::memset(p,0xf0,SourceBytes);
@@ -327,12 +401,16 @@ static void test_local_frame() {
   CHECK(!p[0] && !p[SourceBytes-1]);
   CHECK(!cockpit_process_frame(SourceBytes));
   CHECK(!LocalFrame::fits(0) && LocalFrame::fits(MaxPacket));
-  // One strip of colour within a bright map with an isolated black band.
+  // A colour sentinel and two strokes within the dark navigation band.
   std::memset(p,0xe0,SourceBytes);
   std::memset(p,0,f15::Row*50);
   for(unsigned i=1;i<=20;i++) {
     auto* sample=p+f15::Row*5+(60+i)*4;
     sample[0]=255; sample[1]=100; sample[2]=33; sample[3]=255;
+  }
+  for(unsigned y=10;y<22;y++) {
+    std::memset(p+f15::Row*y+28*4,255,8*4);
+    std::memset(p+f15::Row*y+93*4,255,11*4);
   }
   const auto* rgba=cockpit_process_frame(SourceBytes);
   CHECK(rgba==p);
@@ -352,11 +430,75 @@ static void test_local_frame() {
   CHECK(p[offset]==0);
 }
 
+static void fail_model(Text&,unsigned,const char*) { throw 1; }
+
+static void vehicle_entries() {
+  char tiny[12];
+  CHECK(!menuRoutes(tiny,sizeof tiny));
+  const char *list=cockpit_vehicle_routes();
+  for (const auto& route:f15_vehicle_routes) {
+    CHECK(has(list,route.key) && has(list,route.english) && has(list,route.russian));
+  }
+  auto menu=cockpit_vehicle_event;
+  cockpit_send(9,0,10);
+  CHECK(!menu(0,10,10) && !menu(7,10,10) && !menu(2,41,10));
+  CHECK(has(menu(1,10,11),"Waze guidance active"));
+  CHECK(has(menu(1,11,1209),"Waze guidance active"));
+  CHECK(has(menu(1,11,1210),"No verified guidance"));
+  CHECK(menu(1,0,1210) && has(menu(1,10,1211),"No verified guidance"));
+  cockpit_send(11,2,1211);
+  CHECK(has(menu(1,11,1211),"Waze guidance active"));
+  CHECK(!menu(1,41,1211) && !menu(1,UINT32_MAX,1211));
+  cockpit_send(12,1,1212);
+  CHECK(has(menu(1,10,1212),"BMW navigation active"));
+  cockpit_send(12,0,1213);
+  CHECK(has(menu(1,10,1213),"No verified guidance"));
+  CHECK(!menu(1,10,1212)); // Backwards clock on re-entry
+  const char *const labels[]={"Map 1","Auto","Off","Off"};
+  for (unsigned i=2;i<=5;++i) {
+    CHECK(has(menu(i,10,2000),"Unknown"));
+    CHECK(!menu(i,23,2000) && !menu(i,25,2000) && !menu(i,29,2000));
+    const char *value=menu(i,41,2001);
+    CHECK(has(value,labels[i-2]) && has(value,"\"reads\":1"));
+    CHECK(has(menu(i,11,4000),labels[i-2]));
+    CHECK(has(menu(i,11,4001),"Unknown"));
+    CHECK(menu(i,0,4001) && !menu(i,41,4002));
+    CHECK(has(menu(i,10,4002),"Unknown"));
+    CHECK(has(menu(i,41,4003),labels[i-2]));
+  }
+  CHECK(has(menu(6,10,5000),"Read engine codes"));
+  CHECK(!menu(6,29,5001) && !menu(6,41,5001) && !menu(6,27,5001));
+  CHECK(has(menu(6,23,5002),"A00100"));
+  const char *second=menu(6,29,5003);
+  CHECK(has(second,"A00500") && has(second,"\"reads\":1") && !has(second,"A00100"));
+  CHECK(has(menu(6,29,5004),"A00100"));
+  CHECK(!app().data.submissions && !app().data.clears);
+  cockpit_send(9,3,5010);
+  CHECK(menu(6,10,5010) && !has(menu(6,23,5011),"A00100"));
+  CHECK(menu(3,10,5010) && has(menu(3,41,5011),"Unknown"));
+  cockpit_send(9,0,5012);
+  CHECK(!menu(3,41,5012) && menu(3,10,5012));
+  CHECK(has(menu(3,41,5012),"Auto"));
+  app().data.lostMode=true;
+  CHECK(has(menu(3,41,5012),"Unknown"));
+  cockpit_send(9,0,5013);
+  CHECK(has(cockpit_send(9,5,5013),"\"scenario\":0"));
+  // An owner that cannot paint must retire its callbacks and stop dispatch.
+  MenuScreen broken(fail_model);
+  Text output(tiny,sizeof tiny);
+  broken.output=&output;
+  broken.bind(f15_vehicle_routes[0]);
+  CHECK(!broken.begin() && !broken.entry.selected());
+  CHECK(!broken.entry.disconnect());
+}
+
 int main() {
+  test_local_clip();
   test_local_frame();
   control_scenarios();
   faults_and_import();
   check_providers();
   menu_binding();
+  vehicle_entries();
   std::printf("Suite: %u checks, including native ID6 actions and the browser entry points.\n",checks);
 }

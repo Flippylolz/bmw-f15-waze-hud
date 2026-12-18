@@ -2,6 +2,7 @@
 // Native CI and the browser run the same controllers and the same providers.
 #include "f15_suite.hpp"
 #include "f15_cockpit_frame.hpp"
+#include "f15_vehicle_entry.hpp"
 
 namespace f15 { namespace demo {
 using controls::Choice;
@@ -185,8 +186,16 @@ class Cockpit {
       for (char& c:data.input) c=0;
     } else if (op==11 || op==12) {
       suite.leave();
-      if (op==11 && value<=4) frame=value;
-      if (op==12) factory=value!=0;
+      // Starting BMW navigation ends the demo trip. A handback alone
+      // is never a new CarPlay manoeuvre.
+      if (op==11 && !factory && value<=4) {
+        frame=value;
+        turnExpiry=uint64_t(now)+GuidanceLifetimeMs;
+      }
+      if (op==12) {
+        factory=value!=0;
+        if (factory) frame=4;
+      }
     } else {
       if (op==5) data.importing=false;
       suite.act(op,value,now);
@@ -234,15 +243,21 @@ class Cockpit {
     t.put('}');
     return t.ok() ? out : nullptr;
   }
+  uint32_t demoGuidance() const {
+    return factory ? GuidanceFactory : frame==4 ? GuidanceOff : GuidanceActive;
+  }
+  uint64_t demoDeadline() const { return turnExpiry; }
 
  private:
   char json[32768]={};
   unsigned frame=0;
+  uint64_t turnExpiry=0;
   bool factory=false;
   void reset(Scenario scenario,uint32_t now) {
     suite.disconnect();
     data.reset(scenario);
     suite.act(1,0,now);
+    turnExpiry=uint64_t(now)+GuidanceLifetimeMs;
     frame=0;
     factory=false;
   }
@@ -254,6 +269,8 @@ inline Cockpit& app() {
 }
 }} // namespace f15::demo
 
+#include "cockpit_menu.hpp"
+
 static f15::demo::LocalFrame local_frame;
 
 // WebAssembly has no filesystem or host imports. Access only a fixed-size
@@ -263,6 +280,18 @@ static f15::demo::LocalFrame local_frame;
 #else
 #define PUBLIC_NAME(name)
 #endif
+extern "C" PUBLIC_NAME("clipInput") uint8_t* cockpit_clip_input() {
+  return local_frame.clipInput();
+}
+extern "C" PUBLIC_NAME("processClipFrame") uint32_t cockpit_process_clip_frame(uint32_t size) {
+  return local_frame.processClip(size);
+}
+extern "C" PUBLIC_NAME("clipSource") const uint8_t* cockpit_clip_source() {
+  return local_frame.clipSource();
+}
+extern "C" PUBLIC_NAME("clipHud") const uint8_t* cockpit_clip_hud() {
+  return local_frame.clipHud();
+}
 extern "C" PUBLIC_NAME("frameInput") uint8_t* cockpit_frame_input() {
   return local_frame.input();
 }
@@ -276,5 +305,14 @@ extern "C" PUBLIC_NAME("input") char* cockpit_input() {
   return f15::demo::app().data.input;
 }
 extern "C" PUBLIC_NAME("send") const char* cockpit_send(uint32_t op,uint32_t value,uint32_t now) {
+  if (op==9 && value<=unsigned(f15::demo::Scenario::LostReadback))
+    f15::demo::vehicleMenu().disconnect();
   return f15::demo::app().step(op,value,now);
+}
+extern "C" PUBLIC_NAME("vehicleRoutes") const char* cockpit_vehicle_routes() {
+  static char routes[2048];
+  return f15::demo::menuRoutes(routes,sizeof routes);
+}
+extern "C" PUBLIC_NAME("vehicleEvent") const char* cockpit_vehicle_event(uint32_t feature,uint32_t action,uint32_t now) {
+  return f15::demo::vehicleMenu().dispatch(feature,action,now);
 }

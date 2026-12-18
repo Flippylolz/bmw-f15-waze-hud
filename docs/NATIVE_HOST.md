@@ -4,6 +4,12 @@
 
 **Beta, host only.** A C99 or C++98 caller can send menu events to the same [IDriveHost](../src/f15_idrive_host.hpp) used by the C++ tests. The library implements the event and model boundary. The caller supplies its own display and authorised high-level providers. This code contains no vehicle protocol, installer, BMW libraries, or registered menu. Opening an app performs no read.
 
+## Direct read-only pages
+
+Use a dedicated host for each [My Vehicle entry](MY_VEHICLE.md). On confirmed visibility call `f15_host_show_readonly(host, app, state, now_ms)`. Allowed roots are settings 111/100 and 111/102–104, or engine codes 102/101. Pass zero access or only the corresponding read bit. The first valid show binds one app until close, even across disconnects. The same state shown twice retains the current page. No page change initiates a read.
+
+Only a separate, explicit settings refresh or engine action 23 can request data. Engine action 29 pages an existing report. Back exits the direct page, clears its values and preserves sample sequence checks. Reject late actions until the next visible event. Signal a lost provider separately with `f15_host_disconnect`. The Waze status entry consumes only a guidance state and deadline and has no settings or engine context.
+
 ## Build and smoke test
 
 Run in the repository root with a C compiler and a C++14 compiler for the same host target. The [Makefile](../Makefile) builds a static library and links two independent callers from the same test source.

@@ -37,6 +37,10 @@ class Suite {
     modes.disconnect();
     codes.reset();
   }
+  void hideDisplay() {
+    modes.hide();
+    codes.reset();
+  }
 
   // The host calls this on its serial event loop using a monotonic clock.
   // Never synthesize confirmation from a proposed change or a visible menu.
