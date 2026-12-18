@@ -2,13 +2,15 @@
 
 [![F15 CI](https://github.com/Flippylolz/bmw-f15-waze-hud/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Flippylolz/bmw-f15-waze-hud/actions/workflows/ci.yml)
 
-**[Open the interactive cockpit](https://flippylolz.github.io/bmw-f15-waze-hud/)** · **[Three-tile menu](https://flippylolz.github.io/bmw-f15-waze-hud/#menu)** · [Standalone HTML](https://flippylolz.github.io/bmw-f15-waze-hud/cockpit.html) · [Simulator guide](docs/COCKPIT.md)
+**[Open the six-tile preview](https://flippylolz.github.io/bmw-f15-waze-hud/)** · [Go straight to My Vehicle](https://flippylolz.github.io/bmw-f15-waze-hud/#vehicle) · [Standalone HTML](https://flippylolz.github.io/bmw-f15-waze-hud/cockpit.html) · [Simulator guide](docs/COCKPIT.md)
 
-**[Try the BMW menu](https://flippylolz.github.io/bmw-f15-waze-hud/#bmw)** to see Vehicle status, browse the BMW map and return to CarPlay. In the actual car, use **MENU** or the BMW icon on CarPlay Home if present. No login is needed. [Returning to BMW and handing off guidance](docs/COCKPIT.md#bmw-menu-and-factory-navigation)
+Select **My Vehicle** in the middle of the [first page](https://flippylolz.github.io/bmw-f15-waze-hud/#bmw). **Vehicle status** stays at the top. Under **F15 features**, select **Waze HUD** to see a turn on the windshield, or open **bootmod3 maps**, **Exhaust flap**, **Active Sound**, **Burble** or **Engine codes**. These entries show how the features could fit into iDrive. Opening one never changes a setting or clears a code.
 
-Pick a turn to see Waze guidance above an illustrated F15 cluster. Press **4** to open the exhaust flap row with the demo route alongside, then **1** to return to the windshield. **Options** changes the split screen and eight favorites. Open **Menu** to arrange the three tiles. **Save offline** downloads the [same self-contained HTML](docs/cockpit.html) as this repo.
+[![First page of the F15 simulator with My Vehicle selected between Media/Radio and ConnectedDrive](docs/assets/cockpit.png)](https://flippylolz.github.io/bmw-f15-waze-hud/)
 
-[![Preview of a Waze turn on the windshield above an illustrated X5 dashboard](docs/assets/cockpit.png)](https://flippylolz.github.io/bmw-f15-waze-hud/)
+Swipe left or use the red arrow for **Communication**, **Navigation** and **Notifications**. The BMW menus open in English. Choose **Menu language → Русский** to try them in Russian. The feature screens stay in English. [See the second page and My Vehicle list](docs/COCKPIT.md#main-menu).
+
+[Try a Waze turn](https://flippylolz.github.io/bmw-f15-waze-hud/#waze) or [arrange the three shortcuts](https://flippylolz.github.io/bmw-f15-waze-hud/#menu). Press **4** to open the exhaust flap row with the route alongside, then **1** to return to the windshield. **Options** changes the split screen and eight favorites. **Save offline** downloads [the self-contained simulator](docs/cockpit.html).
 
 The target is a BMW X5 F15 with NBT Evo and a 6WA cluster. **No feature has been verified on the target car.** The illustration shows the intended experience. Actual display geometry and menus can differ. The simulator runs the compiled C++ logic in your browser and never connects to a vehicle. The [Mac receiver](docs/RECEIVER.md) can process real-time pictures from a separate provider. The [Mac installer](docs/BENCH_INSTALL.md) installs that desktop build only. A compatible iPhone session, vehicle transport and iDrive installer are still missing.
 
@@ -32,8 +34,8 @@ These desktop tools work on files you already have. Keep private files outside t
 | Function | Status | What was tested or remains open |
 | --- | --- | --- |
 | [Driver view and comparison](docs/COCKPIT.md) | **100% passing · simulator** | Both views share the same turn pixels and factory navigation priority. The Pages preview offers a standalone HTML download with the same controls. |
-| [Three live tiles and guidance shortcut](docs/COCKPIT.md#main-menu) | **100% passing · simulator** | Keyboard navigation, changing tile order, status updates, direct return to the active demo turn, display handoff and private import handling. |
-| [BMW menu and navigation](docs/COCKPIT.md#bmw-menu-and-factory-navigation) | **100% passing · simulator** | Browsing the map and checking sample status preserve the current turn. Starting BMW guidance ends the Waze route. Stopping it leaves the HUD clear. |
+| [Customizable shortcuts and guidance](docs/COCKPIT.md#shortcuts) | **100% passing · simulator** | Keyboard navigation, changing tile order, status updates, direct return to the active demo turn, display handoff and private import handling. |
+| [BMW menus and My Vehicle](docs/COCKPIT.md#my-vehicle) | **100% passing · simulator** | Six tiles across two pages, English and Russian menus, return to each feature row and [BMW navigation handoff](docs/COCKPIT.md#bmw-menu-and-factory-navigation). Media, phone and online services use examples only. |
 | [Split screen and eight favorites](docs/COCKPIT.md#split-screen-and-favorites) | **100% passing · simulator** | Map, turn arrow, next demo junction, compact layout and editable view shortcuts. No physical preset keys are connected. Starting factory navigation discards the previous turn. |
 | [Waze turn extraction and encoding](docs/FEATURES.md) | **100% passing · offline** | Five scenes, incomplete arrows, torn banners and isolated marks. All 55 encoder comparisons match the reference byte for byte. |
 | [Private PNG import](docs/COCKPIT.md) and [raw video replay](docs/REPLAY.md) | **100% passing · offline** | WebAssembly and native pixels match on every fixture. The stream tool handles multiple frames, partial input and final withdrawal. |

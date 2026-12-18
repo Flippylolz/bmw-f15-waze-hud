@@ -111,21 +111,57 @@ async function verify(c, server, folder) {
   await c.open(root);
   assert(await c.inspect(() => document.getElementById('tile-map').naturalWidth===288),
     'Tile image did not load');
-  console.log('Chrome preview · compare layouts across eight widths');
-  for (const width of [320, 390, 690, 691, 895, 896, 1024, 1280]) {
+  assert(await c.inspect(async () => {
+    const get = id=>document.getElementById(id);
+    if (get('bmw-menu').hidden || get('bmw-language').value!=='en' ||
+        document.activeElement!==get('bmw-vehicle')) return false;
+    const car = new Image();
+    car.src=getComputedStyle(get('vehicle-render')).backgroundImage.slice(5,-2);
+    await car.decode();
+    return car.src.startsWith('data:image/webp;') && car.naturalWidth===942 && car.naturalHeight===628;
+  }), 'BMW landing page or embedded vehicle failed');
+  console.log('Chrome preview · compare both menu languages across ten widths');
+  for (const width of [320, 390, 590, 591, 690, 691, 895, 896, 1024, 1280]) {
     await c.send('Emulation.setDeviceMetricsOverride', {
       width, height:896, mobile:width < 691, deviceScaleFactor:1
     });
     const ok = await c.inspect(async () => {
       const get = id => document.getElementById(id);
       const fits = () => document.documentElement.scrollWidth <= innerWidth &&
-        [...document.querySelectorAll('button, a, nav, figure, h1, h2, header')].every(
+        [...document.querySelectorAll('button, a, nav, figure, h1, h2, header, .id6-cap, .id6-body')].every(
           el => !el.clientWidth || el.scrollWidth <= el.clientWidth + 3);
       if (!fits() || get('save-offline').hidden || get('demo-badge').hidden) return false;
+      get('nav-waze').click();
       const glass = document.querySelector('.glass').getBoundingClientRect();
       const source = get('source').getBoundingClientRect();
       if (innerWidth <= 690 ? source.top < glass.bottom : source.right > glass.right) return false;
       get('nav-home').click();
+      const carousel = ids => {
+        const cards=[...document.querySelectorAll('.id6-tile:not([hidden])')];
+        if (cards.map(card=>card.id.slice(4)).join(',')!==ids || !fits()) return false;
+        const bounds=cards.map(card=>card.getBoundingClientRect());
+        return bounds.every((box,i)=>box.width>0 && box.height>0 && (!i ||
+          (innerWidth<=590 ? box.top>=bounds[i-1].bottom : box.left>=bounds[i-1].right)));
+      };
+      for (const lang of ['ru','en']) {
+        get('bmw-language').value=lang;
+        get('bmw-language').dispatchEvent(new Event('change'));
+        if (get('cap-vehicle').textContent!==(lang==='en'?'My Vehicle':'Мой автомобиль')) return false;
+        if (!carousel('media,vehicle,connected')) return false;
+        get('bmw-next').click();
+        if (!carousel('phone,maps,notices')) return false;
+        for(const view of ['notices','phone','connected','media']) {
+          if(view==='connected') get('bmw-previous').click();
+          get('bmw-'+view).click();
+          if (get('bmw-details').hidden || !fits()) return false;
+          get('bmw-back').click();
+          if (document.activeElement!==get('bmw-'+view)) return false;
+        }
+        get('bmw-vehicle').click();
+        if (!fits() || get('bmw-features').hidden || document.activeElement!==get('vehicle-status')) return false;
+        get('bmw-back').click();
+      }
+      get('bmw-shortcuts').click();
       const tiles = [...get('tiles').children];
       if (!fits() || tiles.length!==3 || get('home').hidden || get('tile-map').src!==get('source').src) return false;
       const bounds = tiles.map(tile=>tile.getBoundingClientRect());
@@ -134,15 +170,30 @@ async function verify(c, server, folder) {
       get('open-bmw').click();
       if (!fits() || get('bmw-menu').hidden || document.activeElement!==get('bmw-vehicle')) return false;
       get('bmw-vehicle').click();
+      get('vehicle-status').click();
       if (!fits() || get('bmw-status').hidden || get('bmw-samples').hidden) return false;
       get('bmw-back').click();
+      if (document.activeElement!==get('vehicle-status')) return false;
+      for (const [view,target,index] of [
+        ['waze','nav-waze',0],['map','row-map',1],['flap','row-flap',1],
+        ['sound','row-sound',1],['burble','row-burble',1],['codes','nav-faults',2]
+      ]) {
+        get('vehicle-'+view).click();
+        if (!fits() || get('ask').open || get('entries').childElementCount ||
+            document.activeElement!==get(target) || get('entry-'+index).hidden) return false;
+        get('back-'+index).click();
+        if (get('bmw-features').hidden || document.activeElement!==get('vehicle-'+view)) return false;
+      }
+      get('bmw-back').click();
+      get('bmw-next').click();
       get('bmw-maps').click();
       if (!fits() || get('bmw-navigation').hidden || get('projection').src!==activeTurn) return false;
       if (get('takeover').getAttribute('aria-checked')!=='false') return false;
       get('bmw-back').click();
       if (document.activeElement!==get('bmw-maps')) return false;
-      get('bmw-back').click();
-      if (document.activeElement!==get('open-bmw') || get('app-menu').hidden) return false;
+      get('bmw-previous').click();
+      get('bmw-shortcuts').click();
+      if (document.activeElement!==get('tile-0') || get('app-menu').hidden) return false;
       get('tile-0').click();
       get('reset').click(); // Begin a fresh, parked readback for the row-focus check.
       get('frame3').click();
@@ -222,7 +273,7 @@ async function verify(c, server, folder) {
     document.dispatchEvent(new KeyboardEvent('keydown',{key:'1'}));
     if (get('faults').hidden || get('entries').childElementCount || get('ask').open) return false;
     get('reset').click();
-    for (const id of ['nav-bm3', 'choice7', 'confirm']) get(id).click();
+    for (const id of ['bmw-shortcuts', 'tile-1', 'choice7', 'confirm']) get(id).click();
     if (get('map').textContent !== 'Map 4' || get('tile-slot').textContent!=='Map 4') return false;
     get('back-1').click();
     if (document.activeElement!==get('tile-1')) return false;
@@ -271,6 +322,7 @@ async function verify(c, server, folder) {
       window.location.hash='#bmw';
     });
     if (get('bmw-menu').hidden || document.activeElement!==get('bmw-vehicle')) return false;
+    get('bmw-next').click();
     get('bmw-maps').click();
     get('bmw-guide').click();
     if (!get('projection').hidden || !get('frame0').disabled) return false;
@@ -282,6 +334,21 @@ async function verify(c, server, folder) {
     get('frame3').click();
     return !get('projection').hidden && get('recovery').hidden;
   }), 'Offline BMW menu handoff failed');
+  await c.open(pathToFileURL(file).href);
+  assert(await c.inspect(() => !document.getElementById('bmw-menu').hidden &&
+    document.activeElement.id==='bmw-vehicle'), 'Offline launch lost the BMW menu');
+  assert(await c.inspect(async () => {
+    const get=id=>document.getElementById(id);
+    await new Promise(resolve=>{
+      window.addEventListener('hashchange',resolve,{once:true});
+      window.location.hash='#vehicle';
+    });
+    if (get('bmw-features').hidden || document.activeElement!==get('vehicle-status')) return false;
+    get('vehicle-codes').click();
+    if (get('faults').hidden || get('ask').open || get('entries').childElementCount) return false;
+    get('back-2').click();
+    return document.activeElement===get('vehicle-codes') && !get('bmw-features').hidden;
+  }), 'Offline My Vehicle link failed');
   assert.equal(c.errors(), 0);
   assert(c.requests.every(url => url === root || url === root + 'cockpit.html'), 'Unexpected web request');
 }

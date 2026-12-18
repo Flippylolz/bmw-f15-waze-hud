@@ -1,6 +1,6 @@
 # Try the F15 cockpit
 
-**[Open the cockpit on GitHub Pages](https://flippylolz.github.io/bmw-f15-waze-hud/)** in a modern browser with JavaScript and WebAssembly enabled. Pick a turn, then choose **Compare** or switch to **bootmod3** or **Engine codes**. The windshield, dashboard and center display are illustrations. Their size, position, gauge readings and menus do not establish how a specific vehicle will look.
+**[Open the cockpit on GitHub Pages](https://flippylolz.github.io/bmw-f15-waze-hud/)** in a modern browser with JavaScript and WebAssembly enabled. Choose **My Vehicle → Waze HUD** to try a turn or select another feature from the same list. The windshield, dashboard and center display are illustrations. Their size, position, gauge readings and menus do not establish how a specific vehicle will look.
 
 For offline use, select **Save offline** in the header and open `BMW-F15-Cockpit.html` in your browser. You can also save [the standalone HTML](https://flippylolz.github.io/bmw-f15-waze-hud/cockpit.html) or open [docs/cockpit.html](cockpit.html) from a repository download. The file includes the simulator, images, layout and licenses. No installation or local server is required. If a phone's file viewer only shows a blank preview, open the file in a browser that runs local HTML.
 
@@ -10,23 +10,54 @@ The page starts in **Parked**. You can try every feature without an account, a c
 
 ## Main menu
 
-Select **Menu** or use the [direct menu link](https://flippylolz.github.io/bmw-f15-waze-hud/#menu). Three live tiles show the current demo turn, map slot and flap mode, and the last engine report status. On a phone the tiles stack vertically. **What’s new** explains the shortcuts. The artwork is original. See [the design notes](NEWER_IDRIVE.md) for what carries over from newer BMW systems.
+**Menu** opens the [six BMW tiles](https://flippylolz.github.io/bmw-f15-waze-hud/#bmw). Each page shows three tiles side by side, stacked on narrow phones. The red header marks your selection. Click a tile or use the arrow keys and **Enter**. Swipe horizontally, tap the red chevron at the edge or select either page indicator to change pages. **Esc** or the red back arrow returns to the previous selection.
 
-[![F15-style main menu with Waze, a map-slot gauge and an engine diagnostics tile](assets/menu.png)](https://flippylolz.github.io/bmw-f15-waze-hud/#menu)
+| Page | Left | Middle | Right |
+| --- | --- | --- | --- |
+| 1 | Media/Radio | [My Vehicle](https://flippylolz.github.io/bmw-f15-waze-hud/#vehicle) | ConnectedDrive |
+| 2 | Communication | [Navigation](#bmw-menu-and-factory-navigation) | Notifications |
 
-1. Select a tile or use the arrow keys to move the red highlight and **Enter** to open it. Use the red back chevron or **Esc** to return to the same tile. If a dialog is open, close it first.
-2. Select **Arrange tiles**, select a tile, then move it with the on-screen arrows or keyboard. Select **Done** or press **Enter** on the tile. The order lasts until **Reset** or reload. Rearranging tiles never submits a request.
-3. Try another demo turn and open **bootmod3** or **Engine codes**. Select the map or compact turn shortcut to return to the same guidance.
+[![Second page with a demo phone, illustrated map and empty notifications](assets/bmw-second.png)](https://flippylolz.github.io/bmw-f15-waze-hud/#bmw)
 
-The menu uses the built-in route. Leaving the Waze screen discards a private image or clip and its unsaved labels. An imported engine report appears on the menu only as **Local report** and **Read-only**. The tiles never show its codes, descriptions or count. The map-slot dial reflects a simulated setting, independent of engine speed. If a value is unavailable the dial hides its needle.
+**Menu language** switches the BMW tiles, details, My Vehicle list and guidance controls between **English** and **Русский**. The language changes in place, keeping your selection and route. The feature screens, Shortcuts and surrounding simulator controls use English. Reloading starts in English. This setting only affects the preview.
+
+Media, phone, ConnectedDrive and notification details use sample content. The calendar and clock use the browser’s local date and time. The simulator never pairs a phone, loads messages or signs into BMW services.
+
+## My Vehicle
+
+1. Open **My Vehicle** in the middle of page one, or [go directly to the list](https://flippylolz.github.io/bmw-f15-waze-hud/#vehicle). **Vehicle status** stays first. Select it to see example range, engine oil and service information. **No response** and **Failed readback** hide the sample readings.
+2. Move down to **Waze HUD** under **F15 features**. The right pane previews the next demo turn on wide screens. Press **Enter** or tap the row to see the windshield.
+3. Press **Esc** or use the red back arrow to return to that same row. Open another feature, or go back again to **My Vehicle** on the first page.
+
+[![My Vehicle list with Vehicle status above the six features and Waze HUD selected beside the sample turn](assets/my-vehicle.png)](https://flippylolz.github.io/bmw-f15-waze-hud/#vehicle)
+
+| F15 feature | What opens |
+| --- | --- |
+| [Waze HUD](#waze-hud) | The driver view with the current demo guidance |
+| [bootmod3 maps](#bootmod3) | The map slot selector |
+| [Exhaust flap](#bootmod3) | Auto, Open and Closed |
+| [Active Sound](#bootmod3) | The simulated sound setting |
+| [Burble](#bootmod3) | The four demo burble choices |
+| [Engine codes](#engine-codes) | The report screen with an explicit **Read demo codes** button |
+
+Opening an entry only takes you to the matching view or row. It never requests a settings read, applies a change, reads faults or clears a code. The placement under My Vehicle is a design proposal. Nothing here adds entries to a physical head unit.
+
+## Shortcuts
+
+Select **Shortcuts** under the BMW tiles or use [the existing shortcut link](https://flippylolz.github.io/bmw-f15-waze-hud/#menu). The three tiles show the current demo turn, map slot and flap mode, and last engine report status. **What’s new** explains the shortcuts. See [the design notes](NEWER_IDRIVE.md) for ideas adapted from newer systems.
+
+[![Three configurable shortcuts for Waze, bootmod3 and engine diagnostics](assets/menu.png)](https://flippylolz.github.io/bmw-f15-waze-hud/#menu)
+
+1. Select **Arrange tiles**, choose a tile and move it with the on-screen arrows or keyboard. Select **Done** or press **Enter** on the tile. The order lasts until **Reset** or reload. The six main menu tiles keep their positions.
+2. Try another demo turn and open **bootmod3** or **Engine codes**. Select the map or compact turn shortcut to return to the same guidance.
+
+The shortcuts use the built-in route. Leaving the Waze screen discards a private image or clip and its unsaved labels. An imported engine report appears on the menu only as **Local report** and **Read-only**. The tiles never show its codes, descriptions or count. The map-slot dial reflects a simulated setting, independent of engine speed. If a value is unavailable the dial hides its needle.
 
 ## BMW menu and factory navigation
 
-Select **Menu → BMW menu** or [open the BMW menu demo](https://flippylolz.github.io/bmw-f15-waze-hud/#bmw). Use the arrows and **Enter** to choose a tile. The red back arrow or **Esc** returns to the preceding menu.
-
-- **My Vehicle** opens **Vehicle status**. The range and service figures are invented. The **No response** and **Failed readback** scenarios hide them.
-- **Navigation** opens an illustrated BMW map. Browsing the map or status keeps the active Waze demo turn. **Start BMW guidance** ends it. **Stop BMW guidance** leaves the windshield clear until you choose a new turn.
-- **Apple CarPlay** returns to the Waze view. While BMW guidance is active, the Waze turn buttons remain disabled. Leaving the private image or clip review clears it before showing the menu.
+- Select **Menu**, move to page two and open **Navigation**. Browsing the map or checking vehicle status keeps the active Waze demo turn.
+- **Start BMW guidance** ends the Waze route. **Stop BMW guidance** leaves the windshield clear until you choose a new turn.
+- Select the **Apple CarPlay** icon by the clock or open **Communication → Apple CarPlay** to return to the Waze view. While BMW guidance is active, the Waze turn buttons stay disabled.
 
 **In the car**, press **MENU** by the controller or select the BMW icon on CarPlay Home if present. No login is needed to return to the standard interface. Depending on the iDrive version, look under **My Vehicle** or **Vehicle Info** for **Vehicle status**. Use **Navigation** to browse the BMW map. Starting BMW route guidance can end your CarPlay route. The simulator cannot switch a real display or load your BMW map data.
 
@@ -52,6 +83,8 @@ The demo has two distinct junctions. The right turn counts down from 450 to 250 
 Choose **Options**, select a **Key** and choose a **Favorite**. Repeat to edit several keys, then choose **Save**. **Unassigned** disables a key. **Cancel** or **Esc** drops unsaved edits. The numbered buttons and keyboard shortcuts only open views. They never select a tune, read a provider, apply a setting, acknowledge a repair or clear a code. Use **Refresh** for a fresh simulated settings read. Shortcuts pause during tile arrangement, dialogs and scenario selection. **Reset** restores all eight keys, the map layout, tile order and driver view. These preferences stay in memory and leave physical iDrive keys alone.
 
 ## Waze HUD
+
+[![Sample Waze turn on the windshield above an illustrated X5 dashboard](assets/driver.png)](https://flippylolz.github.io/bmw-f15-waze-hud/#waze)
 
 1. Step through **450 m**, **250 m**, **50 m**, **180 m** and **Clear**. The map shows an invented route. The windshield keeps just the turn card. Switch on **Factory navigation** to end Waze guidance and discard any imported image. Turn it off again. The old turn stays cleared until you choose a fresh step or image.
 2. Select **Compare** to separate the simulated windshield from the CarPlay input. Select **Driver view** to put the turn above the gauges again. On a narrow screen, the source moves below the route buttons. Switching views preserves the current frame and navigation priority.
@@ -116,6 +149,6 @@ The recovery screen handles startup exceptions, event handler failures, WebAssem
 
 ## Implementation and verification
 
-[The native demo provider](../tools/cockpit.cpp) uses the same [settings](../src/f15_controls.hpp), [diagnostics](../src/f15_faults.hpp) and [dispatcher](../src/f15_suite.hpp) as the event adapter. [The generator](../tools/cockpit.py) embeds a WebAssembly build, ten tested images and the component notices into the HTML. The module has zero host imports. Its exported memory and functions support fixed-size inputs, report parsing and menu events. There is no vehicle connection.
+[The native demo provider](../tools/cockpit.cpp) uses the same [settings](../src/f15_controls.hpp), [diagnostics](../src/f15_faults.hpp) and [dispatcher](../src/f15_suite.hpp) as the event adapter. [The generator](../tools/cockpit.py) embeds a WebAssembly build, ten tested route images, an [AI-generated X5 illustration](assets/x5-silver.webp) and the component notices into the HTML. The menu artwork and sample map are drawn locally. The preview includes no photos of an actual dashboard. The module has zero host imports. Its exported memory and functions support fixed-size inputs, report parsing and menu events. There is no vehicle connection.
 
 With [the dependencies installed](VERIFICATION.md#coverage-gate), `make cockpit` rebuilds the file and `make check-cockpit` compares it byte for byte with the current source build. `make ci` also tests the compiled module against [native output](../tests/wasm.cjs) and exercises [the actual inline script](../tests/cockpit.test.cjs) with a test DOM.

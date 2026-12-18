@@ -1,4 +1,4 @@
-"""Bundle the tested controller and the ten verified images without a server."""
+"""Bundle the controller, X5 illustration and ten verified route images offline."""
 from pathlib import Path
 from html import escape
 import base64
@@ -22,6 +22,7 @@ def render(build, check):
     if not wasm.startswith(b"\0asm\x01\0\0\0"):
         raise SystemExit("Expected a WebAssembly 1 module")
     values = {"WASM": base64.b64encode(wasm).decode("ascii"),
+              "VEHICLE": base64.b64encode((DOCS / "assets/x5-silver.webp").read_bytes()).decode("ascii"),
               "BUILD": runpy.run_path(str(ROOT / "tools/build_id.py"))["build_id"]()}
     credits = [(ROOT / "vendor" / rel).read_text(encoding="utf-8")
                for rel in ("carplay/NOTICE", "carplay/LICENSE", "clusterhud/LICENSE")]
@@ -37,7 +38,7 @@ def render(build, check):
     if check:
         if page.read_text(encoding="utf-8") != template:
             raise SystemExit("Cockpit differs from the native build or frames. Run make cockpit.")
-        print("Verified the exact WebAssembly bytes, page template and ten cockpit images.")
+        print("Verified the exact WebAssembly bytes, page template, X5 illustration and ten route images.")
     else:
         page.write_text(template, encoding="utf-8")
         print("Wrote the offline cockpit to docs/cockpit.html.")

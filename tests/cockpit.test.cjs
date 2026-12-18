@@ -182,7 +182,7 @@ function mount() {
     addEventListener(name,fn) { events[name]=fn; },
     setInterval(fn,ms) { assert.equal(ms,15000); events.tick=fn; return 42; },
     clearInterval(id) { assert.equal(id,42); delete events.tick; },
-    location:{href:localURL,protocol:'file:',reload(){ ++reloads; }},
+    location:{href:localURL,protocol:'file:',hash:'#waze',reload(){ ++reloads; }},
     navigator:{clipboard:{ async writeText(text) { clipboardText=text; } }},
     localStorage:{
       getItem(key) { return storage.get(key) ?? null; },
@@ -244,6 +244,7 @@ test('ID6 tiles follow the current results without reading anything or exposing 
   assert.equal(el('home').hidden,true);
   assert.equal(el('turn-shortcut').hidden,true);
   el('nav-home').click();
+  el('bmw-shortcuts').click();
   assert.equal(el('home').hidden,false);
   assert.equal(el('nav-home').attrs['aria-current'],'page');
   active(0);
@@ -306,10 +307,77 @@ test('ID6 tiles follow the current results without reading anything or exposing 
   assert.equal(writes,0);
 });
 
+test('The default BMW menu shows both pages in order, and all six tiles open', () => {
+  const tiles = ['media','vehicle','connected','phone','maps','notices'];
+  const first = tiles.slice(0,3), last = tiles.slice(3);
+  const check = (set,active) => {
+    assert.equal(el('bmw-menu').hidden,false);
+    assert.deepEqual(tiles.filter(t=>!el('bmw-'+t).hidden),set);
+    assert.equal(el('bmw-first').attrs['aria-pressed'],String(set===first));
+    assert.equal(el('bmw-last').attrs['aria-pressed'],String(set===last));
+    assert.equal(el('bmw-previous').hidden,set===first);
+    assert.equal(el('bmw-next').hidden,set===last);
+    assert.equal(document.activeElement,el('bmw-'+active));
+    for (const t of tiles) assert.equal(el('bmw-'+t).attrs['data-active'],String(active===t));
+  };
+  window.location.hash='';
+  load();
+  check(first,'vehicle');
+  assert.equal(el('bmw-language').value,'en');
+  assert.equal(el('home').attrs.lang,'en');
+  assert.match(el('bmw-day').textContent,/^\d{1,2}$/);
+  assert.match(el('bmw-year').textContent,/^\d{4}$/);
+  assert.equal(el('cap-vehicle').textContent,'My Vehicle');
+  assert.match(el('bmw-hint').textContent,/My Vehicle/);
+  key('ArrowLeft');
+  check(first,'media');
+  key('Enter');
+  assert.equal(el('bmw-details').hidden,false);
+  assert.equal(el('detail-heading').textContent,'No active media source.');
+  key('ArrowUp');
+  assert.equal(document.activeElement,el('bmw-back'));
+  key('Escape');
+  key('ArrowLeft');
+  check(last,'notices');
+  key('Enter');
+  assert.equal(el('detail-heading').textContent,'No notifications');
+  assert.equal(el('phone-carplay').hidden,true);
+  el('bmw-back').click();
+  key('ArrowRight');
+  check(first,'media');
+  el('bmw-connected').onclick(); // Pointer without a focus event.
+  assert.equal(el('detail-heading').textContent,'ConnectedDrive');
+  el('bmw-back').click();
+  check(first,'connected');
+  key('ArrowRight');
+  check(last,'phone');
+  key('Enter');
+  assert.equal(el('phone-carplay').hidden,false);
+  key('ArrowDown');
+  assert.equal(document.activeElement,el('phone-carplay'));
+  key('Enter');
+  assert.equal(el('navigation').hidden,false);
+  el('back-0').click();
+  check(last,'phone');
+  el('bmw-previous').click();
+  check(first,'vehicle');
+  el('bmw-last').click();
+  check(last,'phone');
+  el('bmw-first').click();
+  check(first,'vehicle');
+  key('Escape');
+  check(first,'vehicle');
+  el('bmw-shortcuts').click();
+  key('Escape');
+  check(first,'vehicle');
+  assert.equal(writes,0);
+});
+
 test('Browsing the BMW menu and map preserves the active Waze turn and returns to the correct tile', () => {
   const active = id => assert.equal(document.activeElement,el(id));
   el('frame3').click();
   el('nav-home').click();
+  el('bmw-shortcuts').click();
   el('sort-tiles').click();
   assert.equal(el('open-bmw').hidden,true);
   el('sort-tiles').click();
@@ -320,18 +388,21 @@ test('Browsing the BMW menu and map preserves the active Waze turn and returns t
   assert.equal(el('bmw-menu').hidden,false);
   assert.equal(el('bmw-waze-state').textContent,'Turn left in 180 m');
   assert.equal(el('bmw-waze-art').src,frames[3].input);
-  assert.equal(el('bmw-back').attrs['aria-label'],'Back to app menu');
-  key('ArrowLeft');
-  active('bmw-carplay');
-  key('ArrowDown');
+  assert.equal(el('bmw-back').hidden,true);
+  key('Enter');
+  active('vehicle-status');
   key('Enter');
   assert.equal(el('bmw-status').hidden,false);
   assert.equal(el('bmw-samples').hidden,false);
-  assert.equal(el('bmw-back').attrs['aria-label'],'Back to BMW menu');
+  assert.equal(el('bmw-back').attrs['aria-label'],'Back to My Vehicle');
   key('ArrowUp');
   active('bmw-back');
   key('Escape');
+  active('vehicle-status');
+  assert.equal(el('bmw-back').attrs['aria-label'],'Back to BMW menu');
+  key('Escape');
   active('bmw-vehicle');
+  el('bmw-next').click();
   key('ArrowRight');
   active('bmw-maps');
   key('Enter');
@@ -345,29 +416,165 @@ test('Browsing the BMW menu and map preserves the active Waze turn and returns t
   active('bmw-back');
   key('Enter');
   active('bmw-maps');
-  key('ArrowDown');
-  key('Enter');
+  el('bmw-carplay').click();
   active('nav-waze');
   assert.equal(el('navigation').hidden,false);
   assert.equal(el('projection').src,frames[3].output);
   assert.equal(el('takeover').attrs['aria-checked'],'false');
   assert.equal(el('tile-count').textContent,'Not read');
   el('nav-home').click();
-  el('open-bmw').click();
-  el('bmw-maps').onclick(); // Pointer without a focus event.
-  el('bmw-back').click();
   active('bmw-maps');
-  key('Escape');
-  active('open-bmw');
-  assert.equal(el('app-menu').hidden,false);
-  assert.equal(el('bmw-menu').hidden,true);
   assert.equal(writes,0);
 });
 
+test('My Vehicle opens every feature without sending a command and Back restores the exact row', () => {
+  window.location.hash='#vehicle';
+  events.hashchange();
+  assert.equal(el('bmw-features').hidden,false);
+  assert.equal(el('menu-title').textContent,'My Vehicle');
+  assert.equal(document.activeElement,el('vehicle-status'));
+  const items = ['waze','map','flap','sound','burble','codes'];
+  const targets = ['nav-waze','row-map','row-flap','row-sound','row-burble','nav-faults'];
+  const values = () => ['map','flap','sound','burble','tile-count'].map(id=>el(id).textContent);
+  const initial = values();
+  key('ArrowUp');
+  assert.equal(document.activeElement,el('vehicle-codes'));
+  key('ArrowDown');
+  for(const [i,name] of items.entries()) {
+    key('ArrowDown');
+    const row=el('vehicle-'+name);
+    assert.equal(document.activeElement,row);
+    assert.equal(el('vehicle-title').textContent,el('feature-'+name).textContent);
+    assert.equal(el('vehicle-render').hidden,i===0);
+    assert.equal(el('bmw-waze-art').hidden,i!==0);
+    key('Enter');
+    assert.equal(document.activeElement,el(targets[i]));
+    const group=i===0 ? 0 : (i===5 ? 2 : 1);
+    assert.equal(el('entry-'+group).hidden,false);
+    assert.match(el('entry-'+group).textContent,/My Vehicle/);
+    assert.equal(el('back-'+group).attrs['aria-label'],'Back to My Vehicle');
+    assert.deepEqual(values(),initial);
+    assert.equal(el('ask').open,false);
+    assert.equal(el('entries').children.length,0);
+    if(i%2) el('back-'+group).click();
+    else key('Escape');
+    assert.equal(document.activeElement,row);
+    assert.equal(el('bmw-features').hidden,false);
+  }
+  el('vehicle-map').onpointermove({pointerType:'touch'});
+  assert.equal(document.activeElement,el('vehicle-codes'));
+  el('vehicle-map').onpointermove({pointerType:'mouse'});
+  el('vehicle-map').onpointermove({pointerType:'mouse'});
+  assert.equal(document.activeElement,el('vehicle-map'));
+  key('Enter');
+  el('choice7').click();
+  assert.equal(el('ask').open,true);
+  events.hashchange();
+  assert.equal(el('bmw-features').hidden,true);
+  assert.equal(el('ask').open,true);
+  el('confirm').click();
+  key('Escape');
+  assert.equal(el('value-map').textContent,'Map 4');
+  assert.equal(document.activeElement,el('vehicle-map'));
+  el('vehicle-codes').click();
+  el('read').click();
+  key('Escape');
+  assert.equal(el('value-codes').textContent,'Review');
+  el('vehicle-codes').click();
+  paste('Engine: 1 code\n123456  status 08\n');
+  key('Escape');
+  assert.equal(el('value-codes').textContent,'Local report');
+  assert(!el('vehicle-description').textContent.includes('123456'));
+  window.location.hash='#waze';
+  events.hashchange();
+  el('view-toggle').click();
+  window.location.hash='#vehicle';
+  events.hashchange();
+  el('vehicle-waze').click();
+  assert.equal(el('route-grid').attrs['data-view'],'driver');
+  assert.equal(writes,0);
+});
+
+test('Menu language covers both pages and detail views without resetting route or focus', () => {
+  el('frame2').click();
+  el('nav-home').click();
+  el('bmw-language').focus();
+  assert.equal(key('ArrowDown'),false);
+  assert.equal(key('8'),false);
+  select('bmw-language','ru');
+  assert.equal(el('home').attrs.lang,'ru');
+  assert.equal(el('cap-vehicle').textContent,'Мой автомобиль');
+  assert.equal(el('cap-maps').textContent,'Навигация');
+  assert.equal(el('cap-phone').textContent,'Коммуникация');
+  assert.equal(el('cap-notices').textContent,'Уведомления');
+  assert.equal(el('cap-media').textContent,'Медиа/Радио');
+  el('bmw-vehicle').click();
+  assert.equal(el('menu-title').textContent,'Мой автомобиль');
+  assert.equal(el('feature-flap').textContent,'Заслонка выхлопа');
+  assert.equal(el('value-flap').textContent,'Авто');
+  assert.equal(el('bmw-waze-state').textContent,'Направо через 50 м');
+  el('vehicle-status').click();
+  scenario(3);
+  assert.equal(el('trip-data').hidden,true);
+  assert.equal(el('trip-missing').hidden,false);
+  assert.equal(el('value-status').textContent,'—');
+  assert.equal(el('bmw-unavailable').hidden,false);
+  select('bmw-language','en');
+  assert.equal(el('menu-title').textContent,'Vehicle status');
+  assert.equal(el('bmw-unavailable').hidden,false);
+  el('nav-home').click();
+  el('bmw-next').click();
+  el('bmw-notices').click();
+  select('bmw-language','ru');
+  assert.equal(el('detail-heading').textContent,'Нет уведомлений');
+  key('Escape');
+  assert.equal(document.activeElement,el('bmw-notices'));
+  el('bmw-shortcuts').click();
+  assert.equal(el('home').attrs.lang,'en');
+  assert.equal(writes,0);
+});
+
+test('Swiping changes pages but taps, vertical movement, cancellation and multiple touches do not', () => {
+  el('nav-home').click();
+  const strip = el('bmw-strip');
+  const a = {clientX:110,clientY:120};
+  const start = (touches=[a])=>strip.ontouchstart({touches});
+  const end = (clientX,clientY,cancelable=true) => {
+    let blocked=false;
+    strip.ontouchend({cancelable,changedTouches:[{clientX,clientY}],preventDefault(){blocked=true;}});
+    return blocked;
+  };
+  start();
+  assert.equal(end(80,125),false);
+  start();
+  assert.equal(end(190,20),false);
+  start([a,a]);
+  assert.equal(end(20,120),false);
+  start();
+  strip.ontouchcancel();
+  assert.equal(end(20,120),false);
+  assert.equal(el('bmw-phone').hidden,true);
+  start();
+  assert.equal(end(10,125,false),false);
+  assert.equal(document.activeElement,el('bmw-phone'));
+  el('bmw-previous').click();
+  start();
+  assert.equal(end(10,125),true);
+  assert.equal(document.activeElement,el('bmw-phone'));
+  start();
+  assert.equal(end(185,118),true);
+  assert.equal(document.activeElement,el('bmw-vehicle'));
+  start();
+  el('bmw-vehicle').click();
+  assert.equal(end(10,120),false);
+  assert.equal(el('bmw-menu').hidden,true);
+  assert.equal(writes,0);
+});
 test('BMW guidance and the Waze screen share one takeover and stop cannot resume old pixels', () => {
   window.location.hash='#bmw';
   load();
   assert.equal(el('home').hidden,false);
+  el('bmw-next').click();
   el('bmw-maps').click();
   key('ArrowRight');
   key('Enter');
@@ -383,7 +590,6 @@ test('BMW guidance and the Waze screen share one takeover and stop cannot resume
   assert.equal(el('frame2').disabled,true);
   assert.equal(el('projection').hidden,true);
   el('nav-home').click();
-  el('open-bmw').click();
   el('bmw-maps').click();
   el('bmw-guide').click();
   assert.equal(el('bmw-waze-state').textContent,'No active route');
@@ -398,7 +604,9 @@ test('BMW guidance and the Waze screen share one takeover and stop cannot resume
   el('takeover').click();
   events.hashchange();
   assert.equal(el('bmw-route').attrs.visibility,'visible');
+  el('bmw-first').click();
   el('bmw-vehicle').click();
+  el('vehicle-status').click();
   scenario(3);
   assert.equal(el('bmw-samples').hidden,true);
   assert.equal(el('bmw-unavailable').hidden,false);
@@ -515,6 +723,8 @@ test('A numbered key can only focus a view. No refresh, reading, request or clea
   assert.equal(el('entries').children.length,3);
   assert.equal(key('8'),true);
   assert.equal(el('home').hidden,false);
+  assert.equal(el('bmw-menu').hidden,false);
+  el('bmw-shortcuts').click();
   el('sort-tiles').click();
   assert.equal(key('7'),false);
   assert.equal(el('fav7').disabled,true);
@@ -676,6 +886,7 @@ test('A direct return to the menu disposes of a local frame and remains recovera
   assert.equal(el('local-source').hidden,true);
   assert.equal(el('local-source').pixels,undefined);
   assert.equal(el('tile-map').src,frames[0].input);
+  el('bmw-shortcuts').click();
   el('tiles').replaceChildren=()=>{throw new Error(privateMarker);};
   el('sort-tiles').click();
   key('ArrowRight');
