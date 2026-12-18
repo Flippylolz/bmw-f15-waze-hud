@@ -67,6 +67,7 @@ struct Script {
   std::vector<chs_event> events;
   unsigned index=0,opens=0,closes=0,polls=0,probes=0,claims=0,releases=0,sends=0;
   unsigned begins=0,ends=0,keys=0,decoder_open=0,decoder_close=0,decodes=0;
+  const Image* decoded=&first;
   int answer=0,cap_answer=0,probe_answer=0,poll_answer=0,claim_answer=0,release_answer=0,decode_answer=1;
   bool no_client=false,no_screen=false,no_decoder=false;
   uint32_t colour=0;
@@ -220,13 +221,13 @@ int decode(void* d,const unsigned char* data,unsigned n,H264Pic* p) {
   EXPECT(d==&s && data && n>=4 && n<=CarPlay::MaxUnit && p);
   ++s.decodes;
   fault(Decode);
-  *p=first.pic;
+  *p=s.decoded->pic;
   return s.decode_answer;
 }
 PlaneBytes readable(void* d,const H264Pic& pic) {
-  EXPECT(d==&s && pic.y==first.pic.y);
+  EXPECT(d==&s && pic.y==s.decoded->pic.y);
   fault(Capacity);
-  return first.sample(0).capacity;
+  return s.decoded->sample(0).capacity;
 }
 const HudClient hud{start,close_client,poll,caps,probe,claim,release,bitmap};
 const AnnexBDecoder codec{open_decoder,close_decoder,decode,readable};
@@ -366,6 +367,160 @@ void between_turns() {
   EXPECT(p->step(22011,true,&late)==Delivery::Waiting && s.keys==1);
   EXPECT(!s.ends && s.log.empty());
   EXPECT(p->step(22012,false)==Delivery::Ended && s.ends==1);
+}
+
+// Exercise the same delayed pictures on both public input paths. The
+// scripted decoder supplies the specified picture only when actually called.
+Delivery arrive(CarPlay& p,bool compressed,const Image& img,uint64_t capture,uint64_t now,int status=1) {
+  if (compressed) {
+    const uint8_t bytes[]={0,0,1,0x65};
+    s.decoded=&img;
+    s.decode_answer=status;
+    return p.unit(now,true,{17,111,capture,bytes,sizeof bytes});
+  }
+  auto frame=img.sample(capture);
+  frame.status=status;
+  return p.step(now,true,&frame);
+}
+
+void delayed_pictures() {
+  for (bool compressed:{false,true}) {
+    auto p=open(compressed);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    EXPECT(arrive(*p,compressed,first,20,60)==Delivery::Sent);
+    EXPECT(arrive(*p,compressed,blank,60,100)==Delivery::Cleared);
+    // A turn captured before the blank or at the same time cannot return.
+    EXPECT(arrive(*p,compressed,first,59,101)==Delivery::Waiting);
+    EXPECT(arrive(*p,compressed,first,60,102)==Delivery::Waiting);
+    EXPECT(s.releases==1 && s.sends==1 && s.decodes==(compressed?2u:0u));
+    // A newer turn is valid even if it was captured by the withdrawal tick.
+    EXPECT(arrive(*p,compressed,next,100,140)==Delivery::Sent);
+    EXPECT(s.sends==2 && s.colour==0xfff4f4f4u);
+
+    // The old card has expired, but this fresh blank still carries its own
+    // timestamp. At 25 fps with one second of lag there is no decoder stall.
+    EXPECT(arrive(*p,compressed,blank,500,1500)==Delivery::Cleared);
+    for (uint64_t t=540;t<=1500;t+=40)
+      EXPECT(arrive(*p,compressed,blank,t,t+1000)==Delivery::Waiting);
+    EXPECT(!s.keys && s.releases==2 && s.sends==2 && s.decodes==(compressed?29u:0u));
+    EXPECT(arrive(*p,compressed,next,1540,2540)==Delivery::Sent);
+    EXPECT(p->step(2739,true)==Delivery::Waiting);
+    EXPECT(p->step(2740,true)==Delivery::Cleared && s.releases==3);
+  }
+}
+
+void delayed_reopen() {
+  enum Scenario { Timer, Dropped, Factory, Changed };
+  for (bool encoded:{false,true}) for (auto scenario:{Timer,Dropped,Factory,Changed}) {
+    auto p=open(encoded);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    EXPECT(arrive(*p,encoded,first,20,60)==Delivery::Sent);
+    s.event(CHS_EV_OWNED);
+    s.owner();
+    EXPECT(arrive(*p,encoded,blank,60,100)==Delivery::Cleared);
+    EXPECT(s.releases==1 && s.closes==1 && !s.ends);
+    s.caps.display[CHS_DISPLAY_HUD].area[CHS_AREA_MAP].owner_level=255;
+
+    // The owner released its client while the provider kept running.
+    // Neither a timer nor a discarded callback consumed the next turn.
+    int& pending=encoded?s.probe_answer:s.cap_answer;
+    pending=CHS_E_PENDING;
+    EXPECT(p->step(110,true)==Delivery::Negotiating);
+    EXPECT(arrive(*p,encoded,first,60,111)==Delivery::Negotiating);
+    if (encoded) {
+      EXPECT(p->unit(112,true,{17,110,100,nullptr,0})==Delivery::Negotiating);
+    } else {
+      const Decoded foreign{77,Feed::Secondary,100,1,nullptr,{}};
+      EXPECT(p->step(112,true,&foreign)==Delivery::Negotiating);
+      EXPECT(arrive(*p,false,next,100,113,0)==Delivery::Negotiating);
+    }
+    if (scenario==Dropped) EXPECT(arrive(*p,encoded,next,100,120)==Delivery::Negotiating);
+    else EXPECT(p->step(120,true)==Delivery::Negotiating);
+    EXPECT(s.sends==1 && s.claims==1 && s.opens==2 && s.begins==1);
+    EXPECT(s.decodes==(encoded?2u:0u) && !s.keys);
+    pending=CHS_OK;
+    if (scenario==Factory) s.event(CHS_EV_FACTORY);
+    if (scenario==Changed) ++s.caps.generation;
+    const auto d=arrive(*p,encoded,next,100,140);
+    if (scenario==Factory || scenario==Changed) {
+      EXPECT(d==Delivery::Yielded && s.ends==1 && s.closes==2);
+      EXPECT(s.decodes==(encoded?2u:0u) && s.sends==1 && s.releases==1 && s.claims==1);
+      continue;
+    }
+    if (scenario==Dropped) {
+      EXPECT(d==Delivery::Waiting && s.sends==1 && s.decodes==(encoded?2u:0u));
+      EXPECT(arrive(*p,encoded,next,120,141)==Delivery::Waiting && s.claims==1);
+      EXPECT(arrive(*p,encoded,next,121,142)==Delivery::Sent);
+    } else EXPECT(d==Delivery::Sent);
+    EXPECT(s.sends==2 && s.claims==2 && s.begins==1 && s.colour==0xfff4f4f4u);
+  }
+}
+
+void withdrawal_barriers() {
+  for (bool compressed:{false,true}) for (unsigned cause=0;cause<3;cause++) {
+    auto p=open(compressed);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    EXPECT(arrive(*p,compressed,first,20,20)==Delivery::Sent);
+    const uint64_t at=cause==2?1180:1220;
+    if (cause==0) EXPECT(p->step(at,true)==Delivery::Cleared);
+    if (cause==1) {
+      s.answer=CHS_E_BUSY;
+      EXPECT(arrive(*p,compressed,next,100,at)==Delivery::Cleared);
+      s.answer=CHS_OK;
+    }
+    if (cause==2) EXPECT(arrive(*p,compressed,next,100,at,-1)==Delivery::Rejected);
+    const unsigned decoded=s.decodes, calls=s.sends;
+    EXPECT(s.releases==1 && calls==(cause==1?2u:1u));
+    // The source is still within its own freshness window. A timeout,
+    // blocked replacement at expiry or decode error invalidates it anyway.
+    EXPECT(arrive(*p,compressed,next,250,at+1)==Delivery::Waiting);
+    EXPECT(arrive(*p,compressed,next,at,at+2)==Delivery::Waiting);
+    EXPECT(s.sends==calls && s.releases==1 && s.decodes==decoded);
+    EXPECT(arrive(*p,compressed,next,at+1,at+3)==Delivery::Sent && s.sends==calls+1);
+  }
+}
+
+void discarded_callbacks() {
+  for (bool compressed:{false,true}) {
+    auto p=open(compressed);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    s.answer=CHS_E_BUSY;
+    EXPECT(arrive(*p,compressed,first,2,2)==Delivery::Busy);
+    s.answer=CHS_OK;
+    EXPECT(arrive(*p,compressed,next,3,3,0)==Delivery::Waiting);
+    EXPECT(arrive(*p,compressed,next,3,22,0)==Delivery::Waiting && s.sends==1);
+    EXPECT(p->step(23,true)==Delivery::Sent && s.sends==2);
+    // A complete unit was already consumed. A decoded no-picture message
+    // can still be followed by the actual picture for that timestamp.
+    if (compressed) {
+      EXPECT(arrive(*p,true,next,3,24)==Delivery::Waiting && s.decodes==2);
+      EXPECT(arrive(*p,true,next,4,25)==Delivery::Sent);
+    } else EXPECT(arrive(*p,false,next,3,24)==Delivery::Sent);
+    EXPECT(s.colour==0xfff4f4f4u);
+  }
+  for (bool compressed:{false,true}) for (unsigned kind=0;kind<3;kind++) {
+    auto p=open(compressed);
+    EXPECT(p->step(1,true)==Delivery::Ready);
+    auto discard=[&](uint64_t now) {
+      // Wrong session, wrong screen or a duplicate. None may read storage.
+      const uint64_t id=kind==0?77:17, timestamp=kind==2?2:1000000;
+      if (compressed)
+        return p->unit(now,true,{id,kind==1?110u:111u,timestamp,nullptr,0});
+      const Decoded frame{id,kind==1?Feed::Centre:Feed::Secondary,timestamp,1,nullptr,{}};
+      return p->step(now,true,&frame);
+    };
+    s.answer=CHS_E_BUSY;
+    EXPECT(arrive(*p,compressed,first,2,2)==Delivery::Busy);
+    s.answer=CHS_OK;
+    EXPECT(discard(22)==Delivery::Waiting && s.sends==1);
+    EXPECT(p->step(23,true)==Delivery::Sent && s.sends==2);
+    s.answer=CHS_E_BUSY;
+    EXPECT(arrive(*p,compressed,next,100,100)==Delivery::Busy);
+    s.answer=CHS_OK;
+    EXPECT(discard(1202)==Delivery::Cleared && s.releases==1 && s.sends==3);
+    EXPECT(discard(2100)==Delivery::Waiting && s.keys==1);
+    EXPECT(s.decodes==(compressed?2u:0u) && s.sends==3 && !s.ends);
+  }
 }
 
 void lifecycle() {
@@ -1000,6 +1155,10 @@ void exceptions() {
 int main() {
   negotiation();
   between_turns();
+  delayed_pictures();
+  delayed_reopen();
+  withdrawal_barriers();
+  discarded_callbacks();
   lifecycle();
   deadline();
   priority();

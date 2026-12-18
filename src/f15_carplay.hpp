@@ -115,18 +115,26 @@ class CarPlay {
 
   Delivery process(uint64_t now,bool waze_route,const Decoded* frame,const AccessUnit* au) {
     auto state=prepare(now,waze_route);
-    if (state!=Delivery::Waiting) return state;
+    if (state!=Delivery::Waiting && (state!=Delivery::Negotiating || !confirmed)) return state;
+    const bool newer=au
+        ? au->session==id && au->stream==Secondary && au->captured_ms>watermark
+        : frame && frame->session==id && frame->feed==Feed::Secondary && frame->captured_ms>watermark;
+    if (state==Delivery::Negotiating) {
+      // Reopening our own display client does not restart the decoder.
+      // Discard pictures captured through this tick only when an actual
+      // picture or unit arrived while the display was unavailable.
+      if (newer && (!frame || frame->status!=0)) watermark=clock;
+      return state;
+    }
     stage=F15_STAGE_DECODE;
+    // A discarded callback advances time but cannot flush a pending card.
+    if (!newer) return receive(nullptr,!frame && !au);
     if (au) return compressed(*au);
-    if (!frame || frame->session!=id || frame->feed!=Feed::Secondary ||
-        frame->captured_ms<=watermark) return receive(nullptr);
     if (codec) return finish(Delivery::Rejected,F15_REASON_INVALID);
     return receive(frame);
   }
 
   Delivery compressed(const AccessUnit& au) {
-    if (au.session!=id || au.stream!=Secondary || au.captured_ms<=watermark)
-      return receive(nullptr);
     if (!codec) return finish(Delivery::Rejected,F15_REASON_INVALID);
     H264Pic picture{};
     Decoded in{id,Feed::Secondary,au.captured_ms,-2,&picture,{}};
@@ -295,10 +303,7 @@ class CarPlay {
         return finish(Delivery::Yielded);
       r=hud.probe(client,CHS_DISPLAY_HUD,CHS_AREA_MAP,&info);
     }
-    if (r==CHS_E_PENDING && acquiring) {
-      watermark=clock;
-      return Delivery::Negotiating;
-    }
+    if (r==CHS_E_PENDING && acquiring) return Delivery::Negotiating;
     if (r!=CHS_OK) return finish(Delivery::Rejected,F15_REASON_FAILURE);
     cfg=negotiate(caps,info,request,enabled);
     if (cfg.state!=State::Ready || (started && generation!=caps.generation))
@@ -350,9 +355,9 @@ class CarPlay {
     return Delivery::Ready;
   }
 
-  Delivery receive(const Decoded* in) {
+  Delivery receive(const Decoded* in,bool retry=true) {
     stage=F15_STAGE_RENDER;
-    const auto result=frames.step(cfg,in,clock);
+    const auto result=frames.step(cfg,in,clock,false,retry);
     if (display_result!=Delivery::Waiting) return finish_display();
     if (frames.encoding_failed()) {
       stage=F15_STAGE_ENCODE;
@@ -367,8 +372,9 @@ class CarPlay {
       watermark=last_picture=in->captured_ms;
       key_tries=0;
     }
-    // A late sample captured before a withdrawal must never revive it.
-    if (result==Delivery::Rejected || result==Delivery::Cleared) watermark=clock;
+    // A blank orders pictures by capture time. Failure and expiry instead
+    // invalidate everything already captured, including a busy replacement.
+    if (result==Delivery::Rejected || frames.expired()) watermark=clock;
     if (source.keyframe && client && ((in && in->status<0) || clock-last_picture>=KeyMs) &&
         (!key_asked || clock-last_key>=KeyMs)) {
       // A late event from withdrawal or error reporting cancels recovery.

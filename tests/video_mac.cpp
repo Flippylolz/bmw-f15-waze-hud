@@ -395,8 +395,12 @@ int main(int argc,char** argv) {
     score.expected=gold[i/repeats];
     auto unit=annex(samples.compressed.at(i));
     uint64_t now=1000+uint64_t(i)*1000/fps+(i>=40 ? gap : 0);
-    auto d=session->unit(now,true,{3,111,now,unit.data(),unit.size()});
-    Decoded in{3,Feed::Secondary,now,1,&vt.pic,readable(&vt,vt.pic)};
+    // Let all ten blanks spend a second in a simulated delivery queue.
+    // A clear must not discard the following nine unique access units.
+    const uint64_t captured=now-(i>=40 ? 1000 : 0);
+    auto d=session->unit(now,true,{3,111,captured,unit.data(),unit.size()});
+    CHECK(vt.index==unsigned(i+1));
+    Decoded in{3,Feed::Secondary,captured,1,&vt.pic,readable(&vt,vt.pic)};
     CHECK(stream->step(cfg,&in,now)==d);
     if(i<40) CHECK(d==Delivery::Sent);
     else if(i==40) CHECK(d==Delivery::Cleared);
