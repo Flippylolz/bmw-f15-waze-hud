@@ -198,11 +198,43 @@ void interrupted_picture() {
   s->frame();
   for (auto v:display.pixels) assert(v==0);
 }
+
+void check_ownership() {
+  // The actual command uses an in-memory policy with no transport.
+  struct chs& c=display;
+  for (const bool factory:{false,true}) {
+    c.reset();
+    assert(c.result.owner[c.HUD][c.MAP].level==255);
+    auto* p=&c;
+    chs::claim(p,c.HUD,c.MAP,CHS_KIND_BITMAP,0);
+    assert(!c.result.owner[c.HUD][c.MAP].session);
+    static uint32_t src[Pixels];
+    src[13]=0xffffffffu;
+    struct chs_bitmap b{};
+    b.pixels=src;
+    assert(chs::bitmap(p,c.HUD,c.MAP,&b)==CHS_OK);
+    assert(c.pending.type==CHS_EV_OWNED && c.result.owner[c.HUD][c.MAP].session==c.Preview);
+    assert(c.pixels[52]==255);
+    c.takeover(factory);
+    assert(c.pending.type==(factory ? CHS_EV_FACTORY : CHS_EV_PREEMPTED));
+    auto who=c.result.owner[c.HUD][c.MAP];
+    assert(who.session==0 && who.why==(factory ? ARB_WHY_FACTORY : ARB_WHY_COVERED));
+    if (!factory) assert(c.result.owner[c.HUD][c.GUIDE].session==c.Other);
+    // A picture arriving after the priority decision must stay invisible.
+    assert(chs::bitmap(p,c.HUD,c.MAP,&b)==CHS_E_NOT_ALLOWED);
+    for (auto v:c.pixels) assert(!v);
+    chs::close(p);
+    assert(!c.result.owner[c.HUD][c.MAP].session);
+    if (factory) assert(c.result.owner[c.HUD][c.MAP].why==ARB_WHY_FACTORY);
+    else assert(c.result.owner[c.HUD][c.GUIDE].session==c.Other);
+  }
+}
 }
 
 int main() {
   boundaries();
   interrupted_picture();
+  check_ownership();
   char app[]="f15-receiver", option[]="--stream", other[]="--invalid";
   char *args[]={app,option,nullptr};
   assert(receiver_entry(1,args)==2);

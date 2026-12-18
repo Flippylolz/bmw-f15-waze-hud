@@ -21,10 +21,13 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | `make` | Build the display, controller, iDrive adapter and simulator tests, card converter and stream tool. |
 | `make host-lib` | Build the [ID6 host library](NATIVE_HOST.md) at `build/libf15_host.a`. |
 | `make carplay-lib` | Build [the CarPlay host library](CARPLAY_HOST.md). On a Mac the archive also contains the [decoder factory](MAC_DECODER.md). |
+| `make build/arbiter_compat && build/arbiter_compat` | Check application claims, factory priority, competing guidance, expiry and reconnection with [the pinned upstream arbitration code](../vendor/clusterhud/src/svc/arbiter.c). All events and vehicle data are simulated. |
 | `make receiver-test` | On a Mac, run [pipe tests](../tests/receiver_checks.py) with real clocks, synthetic packed pictures and compressed H.264. Inspect decoder failure paths and bounded output waits. |
 | `make bench-package` | Rebuild a Mac release and [package the executable, library, headers, notices, cockpit and guides](BENCH_INSTALL.md) in a ZIP. The build prints both digests. Nothing is installed automatically. |
 | `make build/menu_replay` | Link the [read-only report verifier](MENU_REPLAY.md) against the same ID6 host library used by the adapter. |
 | `make check-arm` | Compile the menu interface and C99 and C++98 CarPlay callers for freestanding ARMv7 EABI. Checks sizes and offsets. These are relocatable objects only. |
+| `make check-arm-link` | Use Zig 0.15.2 to statically link the CarPlay library code into three [ARMv7 Linux test programs](#arm-compatibility). |
+| `make check-arm-run` | Optionally run all three programs on a local Docker builder that already supports 32-bit ARM Linux. |
 | `make card` | Build the [single-frame converter](FEATURES.md#2-convert-one-decoded-frame). |
 | `make test` or `make check` | Check linked imports and input hashes. Run suites in a temporary directory, compare all five output hashes and verify converter output. |
 | `make audit` | Reverse the host patch in a disposable copy, verify upstream Git blob IDs and local SHA-256 values, then reapply the patch and compare every byte. |
@@ -36,11 +39,19 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | `make video` | On macOS, run the portable tests and [H.264 replay](../tests/video_mac.cpp). |
 | `make browser` | Use isolated Chrome profiles to check recovery across restarts, responsive layouts, the download and offline use. |
 | `make coverage` | In the test environment below, regenerate the native, Python and JavaScript coverage reports in an isolated tree. |
-| `make ci-macos` | Run the ARM compile check, sanitizer build, video replay, reproducible cockpit build, coverage and browser restart test. |
+| `make ci-macos` | Run the ARM compile and link checks, sanitizer build, video replay, bench install, reproducible cockpit build, coverage and browser restart test. |
 | `make preview-browser` | Test responsive layouts and the exact offline download in Chrome with Node.js 24. |
 | `make ci` | Run both `ci-macos` and `preview-browser` locally. |
 
 After testing, `build/frames/` contains five 286 × 150 raw BGRA files and `sequence.json` with the measured image sizes and surface sequence. With a custom build directory, use that directory in place of `build`. The test binary uses private temporary preference files. Run it through Make to create and isolate that state.
+
+## ARM compatibility
+
+CI checks caller layout with Clang. It also links the portable C++14 host without exceptions or RTTI to C99 and C++98 clients and the display arbitration test. The resulting programs use the ARMv7 hard-float Linux ABI and musl. All three are test binaries with synthetic inputs. They stay out of the Mac package.
+
+For optional execution, use a trusted local Docker engine with Buildx and working `linux/arm/v7` support. The selected `default` or `desktop-linux` context must use a local Unix socket. Run `make check-arm-run`. Only the three programs enter the build context. The build starts from scratch and runs the tests as an unprivileged user with networking disabled. It leaves local build cache and publishes no image. A missing runtime or unsupported architecture fails the target. No change to Docker is required for the normal CI suite.
+
+The local ARM run passed 789 checks per caller and 190 display checks. The clients exercise the callback boundary with a test decoder. Mac VideoToolbox, QNX, target libraries, physical output and an iPhone session each need separate evidence.
 
 ## Coverage gate
 

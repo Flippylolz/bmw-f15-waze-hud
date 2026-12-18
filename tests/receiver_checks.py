@@ -183,6 +183,22 @@ def run(build, work, receiver=None):
         s.write(record(5))
         s.expect(b"factory\n")
 
+    # A competing guidance display takes precedence over the shared map.
+    # Exercise it before first content, after a bitmap, and after reopening.
+    for step in (0, 1, 2):
+        with live() as s:
+            s.ready()
+            if step:
+                s.frame(turn)
+                s.expect(b"bitmap\n")
+            if step == 2:
+                s.frame(blank)
+                s.expect(b"clear\n")
+                s.frame(turn)
+                s.expect(b"bitmap\n")
+            s.write(record(6))
+            s.expect(b"yield\n")
+
     # The encoder helper produces length-prefixed Annex B. Preserve that
     # length verbatim as the last four bytes of each receiver frame header.
     video = subprocess.check_output([str(build / "mac_decoder"), "--emit"], cwd=work,

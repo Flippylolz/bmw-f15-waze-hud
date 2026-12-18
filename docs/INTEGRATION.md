@@ -8,9 +8,9 @@
 | --- | --- | --- |
 | Navigation source | [The receiver](RECEIVER.md) accepts fragmented input, demands a separate active Waze observation and rejects stale or inconsistent reports. | A supported session owner that can supply this evidence and the secondary stream together. |
 | Decoder | [VideoToolbox](MAC_DECODER.md) decodes generated H.264. The C interface can also consume full-range I420 with independent plane sizes. | Actual provider dimensions, layout, timing, codec profile, range and color matrix. A target decoder built for a supported runtime. |
-| Display | The [host](CARPLAY_HOST.md) sends a 286 × 150 turn to a simulated F15 surface. A timer withdraws expired images. | Verified cluster family and display generation, a compatible arbiter with atomic priority and evidence of legible output without flicker or warning interference. |
+| Display | The [host](CARPLAY_HOST.md) sends a 286 × 150 turn to a simulated F15 surface. The actual upstream [ownership policy](RECEIVER.md#who-owns-the-display) selects the winner from synthetic claims. A timer withdraws expired images. | Verified cluster family and display generation, physical arbitration with atomic priority and evidence of legible output without flicker or warning interference. |
 | BMW controls | The [cockpit](COCKPIT.md#bmw-menu-and-factory-navigation) demonstrates browsing status and maps while Waze remains active. A simulated takeover ends the route. | Ownership events from the actual BMW host. Physical MENU, Back, warning priority and unmodified behavior after a restart. |
-| Deployment | A versioned Mac package can be installed, checked, switched and removed locally. C99 and C++98 caller layouts compile for a freestanding 32-bit ARM target. | Supported vehicle runtime, matching binary and loader, exact component inventory, recovery method and a successful matching hardware bench test. |
+| Deployment | A versioned Mac package can be installed, checked, switched and removed locally. C99, C++98 and ownership tests also [run on 32-bit ARM Linux](VERIFICATION.md#arm-compatibility). | Supported vehicle runtime, matching binary and loader, exact component inventory, recovery method and a successful matching hardware bench test. |
 
 ## Check the source before touching the car
 

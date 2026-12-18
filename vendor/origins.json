@@ -90,6 +90,8 @@
       "src/render/rutil.h": "ab2879d26fb08150a99391b8e5dc744d1e2ad190",
       "src/render/scale.c": "5d644138f63930995e845731f863a19726ff7487",
       "src/render/text.c": "3cb2b86dbd5e1cb2e5492becbedbbaaf5945c881",
+      "src/svc/arbiter.c": "6e381875aed1b9c881ec64836fb75a1262b7a9b4",
+      "src/svc/arbiter.h": "2858c09a9c8639cbb712c2e1d97cc432a4781dfe",
       "src/svc/util.h": "cd8b8780d394c5f1389873e9f1d778db80002380",
       "tests/most/link_fake.c": "0d9127e2010864713b3f5ff42ed03bc1b8fa3090",
       "tests/most/test_most.c": "2e3d2b9c7d8919a3295a91ed76c07680831c98df",

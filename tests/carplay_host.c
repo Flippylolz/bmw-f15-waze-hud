@@ -115,7 +115,7 @@ static void end(void* ctx,uint64_t id) {
   CHECK(ctx==&state && id==session);
   ++state.ends;
   nested();
-#ifdef __cplusplus
+#if defined(__cplusplus) && (defined(__EXCEPTIONS) || defined(__cpp_exceptions))
   if (state.fail) throw 2;
 #endif
 }
@@ -146,7 +146,7 @@ static void* open_decoder(void* ctx) {
 static int decode(void* d,const uint8_t* data,unsigned n,f15_cp_picture* p) {
   CHECK(d==&state.decoder_handle && state.decoder_handle && data==unit && n==sizeof unit);
   ++state.decodes;
-#ifdef __cplusplus
+#if defined(__cplusplus) && (defined(__EXCEPTIONS) || defined(__cpp_exceptions))
   if (state.fail) throw 1;
 #endif
   if (state.decode_status==1) *p=frame.picture;
@@ -317,7 +317,7 @@ static void annex_path(void) {
   CHECK(f15_cp_open(&host,&cfg) && tick(0)==F15_CP_READY);
   CHECK(f15_cp_step(&host,start+1,F15_CP_INACTIVE,&frame)==F15_CP_ENDED);
   CHECK(!state.sends && state.ends==1 && state.closes==1 && f15_cp_close(&host));
-#ifdef __cplusplus
+#if defined(__cplusplus) && (defined(__EXCEPTIONS) || defined(__cpp_exceptions))
   reset(F15_CP_WAZE_FULL,1);
   CHECK(f15_cp_open(&host,&cfg) && tick(0)==F15_CP_READY);
   state.fail=1;

@@ -4,6 +4,8 @@ This installer copies a reviewed build to a private folder on your Mac. It never
 
 ## Establish trust first
 
+The manifest covers `build.json`, including the architecture, build identifier and SHA-256 values for the installer and the [pinned vendor inventory](https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/vendor/origins.json). To compare the inventory, run `shasum -a 256 vendor/origins.json` in the matching reviewed source checkout. Keep the independent package and manifest digests as well.
+
 Build from a reviewed checkout with `make bench-package` on macOS 14 or newer using Command Line Tools and Python 3.9 or newer. The output is `build/f15-bench-macos-ARCH-CHECKSUM.zip` for the build Mac’s architecture. The build prints separate SHA-256 digests for the ZIP and the payload manifest. Save both outside the package after review. Building from modified sources requires a matching cockpit generated with `make cockpit`.
 
 For a distributed build, authenticate the complete ZIP or the installer itself through a trusted, independent release record **before running any Python from it**. Obtain the expected manifest digest for that exact build from the trusted record. The digest of a manifest inside the same download cannot establish who supplied it. Stop if the distribution or digest cannot be authenticated. The installer cannot authenticate itself or assess whether a receiver binary is safe or compatible with your Mac.

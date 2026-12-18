@@ -22,11 +22,12 @@ ifeq ($(RELEASE),1)
 endif
 MAC_FRAMEWORKS = -framework VideoToolbox -framework CoreVideo -framework CoreMedia -framework CoreFoundation
 CP_OBJECTS = $(D)/src/f15_carplay_host.o $(D)/$(CH)/src/render/f15_6wa.o
+BENCH_HUD = $(D)/$(CH)/src/svc/arbiter.o $(D)/$(CH)/src/profile/bmw_f15_6wa.o
 ifeq ($(shell uname -s),Darwin)
   CP_OBJECTS += $(D)/src/f15_mac_decoder.o
 endif
 .PHONY: all test check card
-SUITES = controls faults idrive suite host host98 host_rescue deck_view carplay carplay_host carplay_host98 recovery recovery_io
+SUITES = controls faults idrive suite host host98 host_rescue deck_view carplay carplay_host carplay_host98 arbiter_compat recovery recovery_io
 all: $(D)/lab $(D)/profiles $(D)/most $(D)/card $(D)/replay $(D)/menu_replay $(addprefix $(D)/,$(SUITES))
 .PHONY: host-lib check-arm
 host-lib: $(D)/libf15_host.a
@@ -93,11 +94,13 @@ $(D)/carplay_host $(D)/carplay_host98: $(D)/%: $(D)/tests/%.o $(D)/libf15_carpla
 	@$(CXX) $(COMMON) $^ -o $@
 $(D)/tools/receiver.o $(D)/tests/receiver_faults.o: $(D)/f15_build.h
 $(D)/tools/receiver.o $(D)/tests/receiver_faults.o: COMMON += -include $(D)/f15_build.h
-$(D)/f15-receiver: $(D)/tools/receiver.o $(D)/libf15_carplay.a $(D)/src/f15_recovery_file.o
+$(D)/arbiter_compat: $(D)/tests/arbiter_compat.o $(D)/libf15_carplay.a $(BENCH_HUD)
+	@$(CXX) $(COMMON) $^ -o $@
+$(D)/f15-receiver: $(D)/tools/receiver.o $(D)/libf15_carplay.a $(D)/src/f15_recovery_file.o $(BENCH_HUD)
 	@$(CXX) $(COMMON) $^ $(MAC_FRAMEWORKS) -o $@
 $(D)/mac_decoder: $(D)/tests/mac_decoder.o
 	@$(CXX) $(COMMON) $^ $(MAC_FRAMEWORKS) -o $@
-$(D)/receiver_faults: $(D)/tests/receiver_faults.o $(D)/libf15_carplay.a $(D)/src/f15_recovery_file.o
+$(D)/receiver_faults: $(D)/tests/receiver_faults.o $(D)/libf15_carplay.a $(D)/src/f15_recovery_file.o $(BENCH_HUD)
 	@$(CXX) $(COMMON) $^ $(MAC_FRAMEWORKS) -o $@
 receiver: $(D)/f15-receiver
 receiver-test: receiver $(D)/receiver_faults $(D)/mac_decoder $(D)/card $(D)/replay
@@ -153,6 +156,7 @@ $(D)/fixturegen $(D)/fixture_faults:
 ci: ci-macos preview-browser
 ci-macos:
 	@$(MAKE) check-arm
+	@$(MAKE) check-arm-link
 	@$(MAKE) -j 4 D=build-memory SAN=1 verify receiver-test
 	@$(MAKE) -j 4 video receiver-test bench-package
 	@python3 -I -B tests/bench_package.py --stream
@@ -161,8 +165,40 @@ ci-macos:
 .PHONY: cockpit check-cockpit
 ZIG ?= zig
 # A freestanding WebAssembly module, with no executable imports or host access.
-WASM_INCLUDES = -DCHS_HOST -DCHS_F15_LAB -I$(CH)/include -I$(CH)/src/backend -I$(CH)/src/render -I$(CH)/src/svc -I$(CH)/src/profile -Ivendor/carplay -Isrc
+PORTABLE_INCLUDES = -DCHS_HOST -DCHS_F15_LAB -I$(CH)/include -I$(CH)/src/backend -I$(CH)/src/render -I$(CH)/src/svc -I$(CH)/src/profile -Ivendor/carplay -Isrc
+WASM_INCLUDES = $(PORTABLE_INCLUDES)
 WASM_FLAGS = -target wasm32-wasi -Oz -g0 -mbulk-memory
+# Static Linux tests for 32-bit calling conventions. Never packaged.
+CP_LINUX_FLAGS = -target arm-linux-musleabihf -mcpu=cortex_a7 -Oz -g0 -Wall -Wextra -Werror -pedantic-errors $(PORTABLE_INCLUDES)
+CP_LINUX_LINK = $(ZIG) cc $(CP_LINUX_FLAGS) -std=c99 -static -Wl,--no-gc-sections,--no-undefined
+.PHONY: check-arm-link check-arm-run
+check-arm-link:
+	@mkdir -p $(D)
+	@test "$$($(ZIG) version)" = "0.15.2" || { echo 'The ARM link test requires Zig 0.15.2.'; exit 1; }
+	@$(ZIG) c++ $(CP_LINUX_FLAGS) -std=c++14 -fno-rtti -fno-exceptions \
+	    -c src/f15_carplay_host.cpp -o $(D)/carplay-linux-host.o
+	@$(ZIG) c++ $(CP_LINUX_FLAGS) -std=c++98 -fno-rtti -fno-exceptions -x c++ \
+	    -c tests/carplay_host.c -o $(D)/carplay-linux-cpp98.o
+	@$(CP_LINUX_LINK) tests/carplay_host.c $(CH)/src/render/f15_6wa.c \
+	    $(D)/carplay-linux-host.o -o $(D)/carplay-arm-linux
+	@$(CP_LINUX_LINK) $(D)/carplay-linux-cpp98.o $(CH)/src/render/f15_6wa.c \
+	    $(D)/carplay-linux-host.o -o $(D)/carplay98-arm-linux
+	@$(CP_LINUX_LINK) tests/arbiter_compat.c $(CH)/src/svc/arbiter.c $(CH)/src/profile/bmw_f15_6wa.c \
+	    $(CH)/src/render/f15_6wa.c $(D)/carplay-linux-host.o -o $(D)/arbiter-arm-linux
+	@echo 'Linked C99, C++98 and ownership tests for ARMv7 Linux with musl (no execution).'
+# Optional local execution. Send just the test executables to a local builder.
+check-arm-run: check-arm-link
+	@set -e; context=$$(docker context show); \
+	  case "$$context" in default|desktop-linux) ;; *) echo 'Select a local Docker context.'; exit 1 ;; esac; \
+	  endpoint=$$(docker context inspect "$$context" --format '{{ .Endpoints.docker.Host }}'); \
+	  case "$$endpoint" in unix:///*) ;; *) echo 'Local Unix socket required.'; exit 1 ;; esac; \
+	  dir=$$(mktemp -d "$(D)/arm-tests.XXXXXXXX"); \
+	  trap 'for f in "$$dir"/*-arm-linux; do test ! -f "$$f" || unlink "$$f"; done; rmdir "$$dir"' EXIT; \
+	  cp $(D)/carplay-arm-linux $(D)/carplay98-arm-linux $(D)/arbiter-arm-linux "$$dir/"; \
+	  printf '%s\n' 'FROM scratch' 'COPY *-arm-linux /' 'USER 65534:65534' \
+	    'RUN ["/carplay-arm-linux"]' 'RUN ["/carplay98-arm-linux"]' 'RUN ["/arbiter-arm-linux"]' | \
+	    docker --context "$$context" buildx build --builder "$$context" --no-cache --network=none \
+	      --progress=plain --platform=linux/arm/v7 --output=type=cacheonly -f - "$$dir"
 $(D)/cockpit.wasm: tools/cockpit.cpp src/f15_suite.hpp src/f15_controls.hpp src/f15_faults.hpp \
     src/f15_cockpit_frame.hpp src/f15_cockpit_frame.h src/f15_player.hpp vendor/carplay/bar_crop.hpp vendor/carplay/secondary.hpp \
     $(CH)/src/render/f15_6wa.c $(CH)/src/render/render.h $(CH)/include/clusterhud.h Makefile

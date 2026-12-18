@@ -104,6 +104,7 @@ def check_install(archive, *, stream):
         metadata = json.loads((home / "build.json").read_text())
         assert metadata["arch"] == arch and metadata["vehicle"] is False
         assert metadata["installer_sha256"] == sha256(installer.read_bytes()).hexdigest()
+        assert metadata["vendor_inventory_sha256"] == sha256((ROOT / "vendor/origins.json").read_bytes()).hexdigest()
         for guide in home.glob("*.md"):
             for dest in re.findall(r"\]\(([^)]+)\)", guide.read_text()):
                 assert dest.startswith("https://") or (home / dest).is_file(), (guide.name, dest)
