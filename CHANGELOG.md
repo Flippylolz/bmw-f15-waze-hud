@@ -1,5 +1,12 @@
 # Change log
 
+## Six BMW tiles and My Vehicle · 2026-12-18
+
+- The [preview](https://flippylolz.github.io/bmw-f15-waze-hud/) now opens the first of two BMW pages with **My Vehicle** highlighted. Swipe, use the arrows or select a page indicator. The original configurable tiles remain under **Shortcuts**.
+- Added [My Vehicle](https://flippylolz.github.io/bmw-f15-waze-hud/#vehicle) with sample **Vehicle status** first and six feature entries below. Back returns to the row you opened. Opening a row only navigates.
+- Added English and Russian to the BMW menus. The preview starts in English each time. Feature screens and simulator controls use English.
+- Verified both languages, the six tiles, feature navigation and the standalone HTML download in Chrome. The preview runs entirely in the browser. No vehicle software changed.
+
 ## Mac provider, display reader and installed self-test · 2026-12-18
 
 - Added [C99 and C++98 interfaces](docs/PIPE_SDK.md) for independent source observations, picture headers and incremental display updates. The reader retires expired images during partial input and accepts an independent command to revoke the preview.
