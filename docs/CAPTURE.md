@@ -4,6 +4,16 @@
 
 [Blank private worksheet](OBSERVATIONS.md) · [Backup and recovery checklist](BACKUPS.md) · [Simulator](https://flippylolz.github.io/bmw-f15-waze-hud/) · [Vehicle acceptance criteria](VEHICLE_FEATURES.md)
 
+## Before any changes
+
+Track each item in your own copy of the [private checklist and menu table](OBSERVATIONS.md#before-any-changes).
+
+- [ ] **My Vehicle (Мой автомобиль).** While parked, record every factory row in order, from the first to the last. Include Vehicle status, the first highlighted row, what appears on the right and where Back returns. A typed list is enough. If you prefer photos, crop them to the menu and repeat one row between screens. No ENET connection is needed.
+- [ ] **Coding copies.** Save and verify the available BimmerCode exports. Keep two independent copies and note any modules missing from the export.
+- [ ] **iDrive recovery.** Confirm which parts of the existing iDrive and CarPlay setup are backed up. Record what the backup omits and how to recover if iDrive cannot start. A coding export covers only part of this.
+
+Keep the original photos and all backups private. Remove names, destinations and identifiers from any summary. Recording the menu helps check the proposed layout. Vehicle changes remain blocked until recovery is verified.
+
 ## 1. Start without connecting
 
 1. Save a copy of the blank worksheet **outside** this repository, in a private local folder. Give each observation a short alias such as A or B. Use relative times. Record whether it comes from memory, a saved screen or the current session. Mark missing facts **unknown**.

@@ -4,6 +4,38 @@
 
 [Instructions](CAPTURE.md) · [Backup checklist](BACKUPS.md)
 
+## Before any changes
+
+- [ ] Record the My Vehicle menu below while parked. No ENET connection is needed.
+- [ ] Verify available BimmerCode exports and independent copies privately. List any missing modules.
+- [ ] Verify the iDrive backup covers the current installation and document how to recover if it fails to boot.
+
+### Factory My Vehicle (Мой автомобиль)
+
+Open the tile and scroll from the first row to the last. Write the titles as shown, in order. Alternatively keep a series of cropped photos with one row in common between screens. Remove identifiers, addresses, maps and destinations from any shared summary.
+
+| Position | Original row title | Right pane when highlighted |
+| --- | --- | --- |
+| 1 | | |
+| 2 | | |
+| 3 | | |
+| 4 | | |
+| 5 | | |
+| 6 | | |
+| 7 | | |
+| 8 | | |
+| 9 | | |
+| 10 | | |
+| 11 | | |
+| 12 | | |
+
+Use as many rows as the menu needs. Keep the existing order even if it differs from the preview.
+
+- First selection on entering the menu —
+- Vehicle status position and what opens —
+- Where Back returns and which row is selected —
+- Split screen and language —
+
 ## One session
 
 - Session alias and evidence source (memory / saved / parked / bench) — unknown
