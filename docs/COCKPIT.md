@@ -25,13 +25,13 @@ Media, phone, ConnectedDrive and notification details use sample content. The ca
 
 ## My Vehicle
 
-1. Open **My Vehicle** in the middle of page one, or [go directly to the list](https://flippylolz.github.io/bmw-f15-waze-hud/#vehicle). **Vehicle status** stays first. Select it to see example range, engine oil and service information. **No response** and **Failed readback** hide the sample readings.
+1. Open **My Vehicle** in the middle of page one, or [go directly to the list](https://flippylolz.github.io/bmw-f15-waze-hud/#vehicle). The preview uses **Vehicle status** as a factory example. Select it to see sample range, engine oil and service information. **No response** and **Failed readback** hide the sample readings.
 2. Move down to **Waze HUD** under **F15 features**. The right pane previews the next demo turn on wide screens. Press **Enter** or tap the row to see the windshield.
 3. Press **Esc** or use the red back arrow to return to that same row. Open another feature, or go back again to **My Vehicle** on the first page.
 
 [![My Vehicle list with Vehicle status above the six features and Waze HUD selected beside the sample turn](assets/my-vehicle.png)](https://flippylolz.github.io/bmw-f15-waze-hud/#vehicle)
 
-| F15 feature | What opens |
+| F15 feature | What opens in Demo |
 | --- | --- |
 | [Waze HUD](#waze-hud) | The driver view with the current demo guidance |
 | [bootmod3 maps](#bootmod3) | The map slot selector |
@@ -41,6 +41,19 @@ Media, phone, ConnectedDrive and notification details use sample content. The ca
 | [Engine codes](#engine-codes) | The report screen with an explicit **Read demo codes** button |
 
 Opening an entry only takes you to the matching view or row. It never requests a settings read, applies a change, reads faults or clears a code. The placement under My Vehicle is a design proposal. Nothing here adds entries to a physical head unit.
+
+### Read-only prototype
+
+Select **Read-only** next to **F15 features**, or [open the prototype directly](https://flippylolz.github.io/bmw-f15-waze-hud/#prototype). The browser now uses six separate roots. The simulated settings and clear controls stay in **Demo**. The language switch also translates the prototype's menu labels and buttons. Returned values and fault descriptions use English.
+
+1. **Waze HUD** shows the last observed guidance state. Select **Play a sample turn** below the page to simulate one input. After 1.2 seconds without an update, the status changes to **No verified guidance**. Back and re-entry cannot prolong the sample. With BMW guidance active, the sample input is disabled. Start and stop BMW guidance in **Navigation**.
+2. Select **bootmod3 maps**, **Exhaust flap**, **Active Sound** or **Burble**. Each opens at **Unknown**. **Refresh** requests one example reading. After two seconds, the page stops showing the expired value. The flap reading is a requested mode.
+3. **Engine codes → Read engine codes** displays a separate five-code example. **Next page** cycles through four rows and one row without a second read. No pasted report is shown here. Try **No response** to see an unavailable read.
+4. **Back** returns to the selected row. Favorites for these functions stay in read-only pages while browsing this list. The outer navigation, shortcuts and **Demo** switch still lead to the wider simulator. Close the page before sharing a device used for private reports.
+
+[![A sample engine report with four visible rows, Read engine codes and Next page](assets/vehicle-codes.png)](https://flippylolz.github.io/bmw-f15-waze-hud/#prototype)
+
+The [implementation notes](MY_VEHICLE.md) separate the proposed entry descriptors, the parts controlled by BMW and the remaining vehicle tests. You can [record your own factory list](MY_VEHICLE.md#parked-menu-worksheet) without connecting a cable.
 
 ## Shortcuts
 

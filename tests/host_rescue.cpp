@@ -142,6 +142,7 @@ void quarantine(Fixture& f,bool sink) {
   CHECK(!f15_host_render(&f.h,&f,draw));
   CHECK(!f15_host_tick(&f.h,++f.now));
   CHECK(!f15_host_back(&f.h));
+  CHECK(!f15_host_show_readonly(&f.h,F15_BOOTMOD3,104,++f.now));
   CHECK(!f15_host_disconnect(&f.h));
   CHECK(!f15_host_enabled(&f.h,F15_ENGINE_CODES,0,10));
   CHECK(!f15_host_prompt(&f.h,F15_CONFIRM_CONTROL,f.ticket,++f.now));

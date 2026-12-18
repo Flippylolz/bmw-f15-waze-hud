@@ -20,6 +20,7 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | --- | --- |
 | `make` | Build the display, controller, iDrive adapter and simulator tests, card converter and stream tool. |
 | `make host-lib` | Build the [ID6 host library](NATIVE_HOST.md) at `build/libf15_host.a`. |
+| `make check-vehicle` | Compare the six pairs of [entry descriptors](MY_VEHICLE.md) and generated route table, validate targets and button permissions, and exercise the [offline reference comparison](MENU_PROFILE.md). |
 | `make carplay-lib` | Build [the CarPlay host library](CARPLAY_HOST.md). On a Mac the archive also contains the [decoder factory](MAC_DECODER.md). |
 | `make build/arbiter_compat && build/arbiter_compat` | Check application claims, factory priority, competing guidance, expiry and reconnection with [the pinned upstream arbitration code](../vendor/clusterhud/src/svc/arbiter.c). All events and vehicle data are simulated. |
 | `make receiver-test` | On a Mac, run [pipe tests](../tests/receiver_checks.py) with real clocks, synthetic packed pictures and compressed H.264. Inspect decoder failure paths and bounded output waits. |
@@ -28,8 +29,8 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | `make bench-package` | Rebuild a Mac release and [package the executable, library, headers, notices, cockpit and guides](BENCH_INSTALL.md) in a ZIP. The build prints both digests. Nothing is installed automatically. |
 | `make build/menu_replay` | Link the [read-only report verifier](MENU_REPLAY.md) against the same ID6 host library used by the adapter. |
 | `make check-arm` | Compile the menu interface and C99 and C++98 CarPlay callers for freestanding ARMv7 EABI. Checks sizes and offsets. These are relocatable objects only. |
-| `make check-arm-link` | Use Zig 0.15.2 to statically link five [ARMv7 Linux test programs](#arm-compatibility). |
-| `make check-arm-run` | Optionally run all five programs on a local Docker builder that already supports 32-bit ARM Linux. |
+| `make check-arm-link` | Use Zig 0.15.2 to statically link six [ARMv7 Linux test programs](#arm-compatibility). |
+| `make check-arm-run` | Optionally run all six programs on a local Docker builder that already supports 32-bit ARM Linux. |
 | `make card` | Build the [single-frame converter](FEATURES.md#2-convert-one-decoded-frame). |
 | `make test` or `make check` | Check linked imports and input hashes. Run suites in a temporary directory, compare all five output hashes and verify converter output. |
 | `make audit` | Reverse the host patch in a disposable copy, verify upstream Git blob IDs and local SHA-256 values, then reapply the patch and compare every byte. |
@@ -49,11 +50,11 @@ After testing, `build/frames/` contains five 286 × 150 raw BGRA files and `sequ
 
 ## ARM compatibility
 
-CI checks caller layout with Clang. It also links the portable C++14 host without exceptions or RTTI to C99 and C++98 clients and the display arbitration test. Two further binaries exercise the pipe reader and writer. The resulting programs use the ARMv7 hard-float Linux ABI and musl. All five are test binaries with synthetic inputs. They stay out of the Mac package.
+CI checks caller layout with Clang. It also links the portable C++14 host without exceptions or RTTI to C99 and C++98 clients and the display arbitration test. Two further binaries exercise the pipe reader and writer. The sixth links the C++98 [My Vehicle caller](../tests/vehicle_arm.cpp) with the C host and its C99 tests. The resulting programs use the ARMv7 hard-float Linux ABI and musl. All six are test binaries with synthetic inputs. They stay out of the Mac package.
 
-For optional execution, use a trusted local Docker engine with Buildx and working `linux/arm/v7` support. The selected `default` or `desktop-linux` context must use a local Unix socket. Run `make check-arm-run`. Only the five programs enter the build context. The build starts from scratch and runs the tests as an unprivileged user with networking disabled. It leaves local build cache and publishes no image. A missing runtime or unsupported architecture fails the target. No change to Docker is required for the normal CI suite.
+For optional execution, use a trusted local Docker engine with Buildx and working `linux/arm/v7` support. The selected `default` or `desktop-linux` context must use a local Unix socket. Run `make check-arm-run`. Only the six programs enter the build context. The build starts from scratch and runs the tests as an unprivileged user with networking disabled. It leaves local build cache and publishes no image. A missing runtime or unsupported architecture fails the target. No change to Docker is required for the normal CI suite.
 
-The local ARM run passed 789 checks per caller, 190 display checks, 259 sender checks and the incremental reader suite. The clients exercise the callback boundary with a test decoder. Mac VideoToolbox, QNX, target libraries, physical output and an iPhone session each need separate evidence.
+The local ARM run passed 789 checks per CarPlay caller, 190 display checks, 259 sender checks, the incremental reader suite and 1,091 host checks including all six C++98 entry lifecycles. The clients exercise the callback boundary with a test decoder. Mac VideoToolbox, QNX, target libraries, physical output and an iPhone session each need separate evidence.
 
 ## Coverage gate
 
@@ -82,6 +83,12 @@ The mandatory job also runs `python3 -I -B tests/deck_compat.py --download`. Thi
 The [coverage script](../tests/coverage_gate.py) measures `src/`, `tools/`, the F15 encoder and the executable lines added to the upstream backends and their state-file test helper by [our patch](../patches/clusterhud-v0.5.17-host.patch). The branch and line counts can vary with the compiler. The browser build uses the same native source as the instrumented executable. It is also checked with [direct WebAssembly tests](../tests/wasm.cjs). Other test harnesses, the coverage runner itself, build configuration, unchanged third-party code and wrapped excerpts, declarations, data-only initialisers, documentation and generated media are outside the coverage denominator. Profile lookup, source hashes and fixture comparisons check the data. A green check covers the simulator, with no inference about the real vehicle.
 
 The runner builds from scratch in a temporary directory. It exercises a corrupted preview and the [converter](../tests/card_faults.cpp) and [fixture](../tests/fixture_faults.c) failure paths with private test doubles. These include terminal input and output, failed reads, compression, encoder rejection, short writes and failed flushes. The production converter contains none of the fault injection.
+
+### My Vehicle entries
+
+The [six-entry prototype](MY_VEHICLE.md) shares a single generated table with the two sets of XML and the browser. The gate checks regenerated bytes, root targets, text models, distinct relative weights, permitted actions and translated titles. [WebAssembly tests](../tests/wasm.cjs) compare all twelve XML files to the compiled module. [Browser tests](../tests/browser_preview.cjs) exercise both menu modes and languages, Back, repeat entry and expiration of an offline reading.
+
+The pinned fake checks the public callback declarations and the parcel-based lifecycle. It cannot deliver a native visibility map. The [independent dispatcher test](../tests/vehicle_dispatch.cpp) exercises typed extraction, distinct events, invalid inputs, owner failures and late callbacks. [CarPlay tests](../tests/carplay.cpp) verify the original expiry survives a busy retry and that a suppressed, expired or unrepresentable result cannot become a fresh turn. No coverage figure asserts physical BMW support.
 
 ## Change scan
 
@@ -119,7 +126,7 @@ The separate publish job has no checkout. It checks the current `main` revision 
 | [Menu integration](../tests/suite.cpp) | Passed | Uses the same simulator as the browser and the [ID6 menu](../tests/idrive.cpp). Actions are scoped by application, screen and ticket. |
 | [Native host](../tests/host.c) | C99 and C++98 callers passed | Both link against the same C++14 archive. Tests cover permission defaults, imported reports, validation, reentrant callbacks, renderer output and ticket lifetimes. |
 | [Read-only display](../tests/deck_view.cpp) | C++98 caller and [upstream HMI checks](../tests/deck_compat.cpp) | Exercises initialization, state-specific visibility, manual reads, paging, deactivation, late callbacks and shutdown without granting write access. |
-| [Menu and guidance together](DECK_VIEW.md#menu-and-guidance-on-one-clock) | 194 HMI and 64 CarPlay checks in the compatibility run | A scripted route survives menu changes, withdraws a stale turn while settings are hidden and yields to factory navigation. Late events leave both displays alone. |
+| [Menu and guidance together](DECK_VIEW.md#menu-and-guidance-on-one-clock) | 194 grouped HMI checks, 528 independent entry checks, 32 Waze status checks and two sets of 64 CarPlay checks | The scripted route survives menu changes. The Waze row uses the original accepted picture deadline, withdraws a stale turn and yields to explicit factory navigation. Late events leave both displays alone. |
 | [Recovery](RECOVERY.md) | Browser, native and desktop tests | Interrupt a pending confirmation, verify redaction and retention, refuse replay and preserve a previous record on storage failure. |
 | [Cockpit](../tests/cockpit.test.cjs) | Passed | Five scenarios, all mode choices, local image and report handling, cancellation, recovery and guardrails. [Native and browser output](../tests/wasm.cjs) agree on every pixel of the five images. |
 | [H.264 replay](../tests/video_mac.cpp) | 50 frames, 40 cards, 10 blanks, one clear | Apple VideoToolbox encodes a moving synthetic map at 25 fps. The session accepts Annex B access units and decodes the received bytes. The two display paths must agree pixel for pixel. Each accepted card has at least 94% bright-pixel mask intersection over union with its uncompressed reference, no output below the banner and a size within budget. |

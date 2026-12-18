@@ -165,6 +165,7 @@ static void update(void *ctx,uint32_t id,const char *label) {
   display *d=(display*)ctx;
   f15_status v;
   CHECK(!f15_host_view(d->active,&v));
+  CHECK(!f15_host_show_readonly(d->active,F15_BOOTMOD3,104,0));
   CHECK(f15_host_view(d->other,&v));
   CHECK(id<100 && label && strlen(label)<sizeof d->labels[0]);
   memcpy(d->labels[id],label,strlen(label)+1);
@@ -198,6 +199,7 @@ static void lifecycle(void) {
   CHECK(!f15_host_render(&h,NULL,NULL));
   CHECK(!f15_host_report(&h,&report));
   CHECK(!f15_host_back(&h));
+  CHECK(!f15_host_show_readonly(&h,F15_BOOTMOD3,100,0));
   CHECK(!f15_host_close(&h));
   CHECK(!f15_host_disconnect(&h));
   CHECK(!f15_host_tick(NULL,0));
@@ -215,6 +217,7 @@ static void lifecycle(void) {
   CHECK(!f15_host_report(&h,&report) && !report.count);
   copy=h;
   CHECK(!f15_host_view(&copy,&v));
+  CHECK(!f15_host_show_readonly(&copy,F15_BOOTMOD3,100,0));
   CHECK(!f15_host_close(&copy));
   v=view(&h);
   CHECK(!v.app && !v.can_refresh && !v.can_read && !v.can_control && !v.can_clear);
@@ -246,6 +249,127 @@ static void lifecycle(void) {
   CHECK(f15_host_close(&h));
 }
 
+static void display_policy(void) {
+  f15_host h=F15_HOST_INIT;
+  f15_config c=f15_config_init();
+  unsigned access;
+  CHECK(!f15_host_show_readonly(NULL,F15_BOOTMOD3,100,0));
+  /* Even without callbacks, only the requested app's read bit is permitted. */
+  for (access=0;access<=15;++access) {
+    c.access=access;
+    CHECK(f15_host_open(&h,&c));
+    CHECK(f15_host_show_readonly(&h,F15_BOOTMOD3,100,0)==
+          (!access || access==F15_READ_SETTINGS));
+    CHECK(f15_host_close(&h));
+    CHECK(f15_host_open(&h,&c));
+    CHECK(f15_host_show_readonly(&h,F15_ENGINE_CODES,101,0)==
+          (!access || access==F15_READ_ENGINE));
+    CHECK(f15_host_close(&h));
+  }
+  c.access=0;
+  CHECK(f15_host_open(&h,&c));
+  CHECK(!f15_host_show_readonly(&h,0,100,0));
+  CHECK(!f15_host_show_readonly(&h,UINT32_MAX,101,0));
+  CHECK(!f15_host_show_readonly(&h,256+F15_BOOTMOD3,100,0));
+  CHECK(!f15_host_show_readonly(&h,F15_BOOTMOD3,101,0));
+  CHECK(!f15_host_show_readonly(&h,F15_BOOTMOD3,UINT32_MAX,0));
+  CHECK(f15_host_tick(&h,1));
+  CHECK(!f15_host_show_readonly(&h,F15_ENGINE_CODES,101,0));
+  CHECK(f15_host_show_readonly(&h,F15_BOOTMOD3,104,1));
+  CHECK(!f15_host_prompt(&h,F15_REFRESH,0,1));
+  CHECK(!f15_host_show_readonly(&h,F15_ENGINE_CODES,101,1));
+  CHECK(!view(&h).app && !view(&h).state);
+  CHECK(f15_host_disconnect(&h));
+  CHECK(!f15_host_show_readonly(&h,F15_ENGINE_CODES,101,1));
+  CHECK(f15_host_show_readonly(&h,F15_BOOTMOD3,100,1));
+  CHECK(f15_host_close(&h));
+}
+
+static void display_settings(void) {
+  const uint32_t states[]={100,102,103,104};
+  const uint32_t choices[]={21,25,28,30};
+  const char *labels[]={"Map 1","Auto","Off","Off"};
+  f15_host h=F15_HOST_INIT,other=F15_HOST_INIT;
+  fixture f;
+  f15_config c=configure(&f,&h);
+  display d;
+  f15_status v;
+  unsigned i;
+  c.access=F15_READ_SETTINGS;
+  CHECK(f15_host_open(&h,&c));
+  CHECK(f15_host_open(&other,&c));
+  CHECK(f15_host_show_readonly(&h,F15_BOOTMOD3,104,1));
+  CHECK(!f.settings.sequence);
+  for (i=0;i<4;++i) {
+    memset(&d,0,sizeof d);
+    d.active=&h;
+    d.other=&other;
+    CHECK(f15_host_show_readonly(&h,F15_BOOTMOD3,states[i],3+i));
+    CHECK(view(&h).map==F15_UNKNOWN && f.settings.sequence==i);
+    CHECK(f15_host_prompt(&h,F15_REFRESH,0,3+i));
+    v=view(&h);
+    CHECK(v.app==F15_BOOTMOD3 && v.state==states[i] && !v.page);
+    CHECK(v.can_refresh && !v.can_control && !v.can_read && !v.can_clear);
+    CHECK(f15_host_render(&h,&d,update));
+    CHECK(d.calls==1 && !strcmp(d.labels[50+i],labels[i]));
+    CHECK(!f15_host_action(&h,F15_BOOTMOD3,states[i],choices[i],3+i,0));
+    CHECK(!f15_host_action(&h,F15_ENGINE_CODES,101,23,3+i,0));
+    CHECK(f15_host_back(&h));
+    CHECK(!view(&h).app && !view(&h).state);
+    CHECK(f15_host_render(&h,&d,update) && d.calls==1);
+    CHECK(!f15_host_prompt(&h,F15_REFRESH,0,3+i));
+    CHECK(!f15_host_action(&h,F15_BOOTMOD3,0,10,3+i,0));
+    CHECK(f.settings.sequence==i+1 && !f.proposals && !f.reads);
+  }
+  CHECK(f15_host_show_readonly(&h,F15_BOOTMOD3,102,7));
+  CHECK(!f15_host_show_readonly(&h,F15_BOOTMOD3,105,7));
+  CHECK(!view(&h).app && !f15_host_prompt(&h,F15_REFRESH,0,7));
+  CHECK(f15_host_show_readonly(&h,F15_BOOTMOD3,103,8));
+  CHECK(!f15_host_show_readonly(&h,F15_BOOTMOD3,104,7));
+  incident(&f,1,F15_STAGE_CLOCK,F15_REASON_INVALID,7);
+  CHECK(!view(&h).app && !f15_host_prompt(&h,F15_REFRESH,0,9));
+  CHECK(f.settings.sequence==4 && !f.proposals && !f.reads);
+  CHECK(f15_host_close(&h));
+  CHECK(f15_host_close(&other));
+}
+
+static void display_engine(void) {
+  f15_host h=F15_HOST_INIT,other=F15_HOST_INIT;
+  fixture f;
+  f15_config c=configure(&f,&h);
+  display d;
+  f15_status v;
+  memset(&d,0,sizeof d);
+  d.active=&h;
+  d.other=&other;
+  c.access=F15_READ_ENGINE;
+  CHECK(f15_host_open(&h,&c));
+  CHECK(f15_host_open(&other,&c));
+  CHECK(f15_host_show_readonly(&h,F15_ENGINE_CODES,101,1));
+  v=view(&h);
+  CHECK(v.app==F15_ENGINE_CODES && v.state==101 && !v.page);
+  CHECK(v.can_read && !v.can_clear && !v.can_refresh && !v.can_control);
+  CHECK(!f.reads && !f15_host_prompt(&h,F15_REFRESH,0,1));
+  CHECK(f15_host_action(&h,F15_ENGINE_CODES,101,23,2,0));
+  CHECK(!f15_host_action(&h,F15_ENGINE_CODES,101,25,2,0));
+  CHECK(f15_host_action(&h,F15_ENGINE_CODES,101,29,3,0));
+  CHECK(f15_host_show_readonly(&h,F15_ENGINE_CODES,101,3));
+  CHECK(view(&h).page==1 && f.reads==1);
+  CHECK(f15_host_render(&h,&d,update));
+  CHECK(d.calls==9 && !strcmp(d.labels[81],"P0420 Permanent"));
+  CHECK(!f15_host_show_readonly(&h,F15_ENGINE_CODES,102,4));
+  CHECK(!view(&h).app && !f15_host_action(&h,F15_ENGINE_CODES,101,23,4,0));
+  CHECK(f15_host_show_readonly(&h,F15_ENGINE_CODES,101,5));
+  CHECK(!view(&h).page && !view(&h).count && f15_host_back(&h));
+  CHECK(!view(&h).app && !view(&h).state);
+  CHECK(!f15_host_action(&h,F15_ENGINE_CODES,0,10,6,0));
+  CHECK(!f15_host_action(&h,F15_ENGINE_CODES,101,23,6,0));
+  CHECK(!f15_host_action(&h,F15_ENGINE_CODES,101,29,6,0));
+  CHECK(f.reads==1 && !f.settings.sequence && !f.saves && !f.clears);
+  CHECK(f15_host_close(&h));
+  CHECK(f15_host_close(&other));
+}
+
 static void controls(void) {
   f15_host h=F15_HOST_INIT;
   fixture f;
@@ -275,6 +399,8 @@ static void controls(void) {
     v=view(&h);
     CHECK(v.control_status==F15_CONTROL_PENDING && v.choice==choices[i]);
     CHECK(v.control_ticket && f.proposals==i);
+    CHECK(!f15_host_show_readonly(&h,F15_BOOTMOD3,104,now+30000));
+    CHECK(view(&h).control_ticket==v.control_ticket && view(&h).state==state);
     CHECK(f15_host_prompt(&h,F15_CONFIRM_CONTROL,v.control_ticket,++now));
     CHECK(!f15_host_prompt(&h,F15_CONFIRM_CONTROL,v.control_ticket,++now));
     CHECK(view(&h).control_status==F15_CONTROL_VERIFIED && f.proposals==i+1);
@@ -533,9 +659,20 @@ static void imported_text(void) {
   CHECK(f15_host_close(&h));
 }
 
+#ifdef F15_TEST_ARM_ENTRY
+int f15_vehicle_arm_check(void);
+#endif
+
 int main(void) {
+#ifdef F15_TEST_ARM_ENTRY
+  CHECK(f15_vehicle_arm_check()==1);
+  puts("Six C++98 My Vehicle pages exercised on ARM.");
+#endif
   imported_text();
   lifecycle();
+  display_policy();
+  display_settings();
+  display_engine();
   controls();
   diagnostics();
   rejected_reports();

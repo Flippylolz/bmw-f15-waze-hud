@@ -182,6 +182,12 @@ function mount() {
     addEventListener(name,fn) { events[name]=fn; },
     setInterval(fn,ms) { assert.equal(ms,15000); events.tick=fn; return 42; },
     clearInterval(id) { assert.equal(id,42); delete events.tick; },
+    setTimeout(fn,ms) {
+      assert.ok(ms===1205 || ms===1210 || ms===2010);
+      events.expiry={fn,ms};
+      return events.expiry;
+    },
+    clearTimeout(id) { assert.equal(id,events.expiry); delete events.expiry; },
     location:{href:localURL,protocol:'file:',hash:'#waze',reload(){ ++reloads; }},
     navigator:{clipboard:{ async writeText(text) { clipboardText=text; } }},
     localStorage:{
@@ -205,6 +211,8 @@ function mount() {
   assert.equal(el('unavailable').hidden,true);
 }
 beforeEach(() => {
+  now=5;
+  delete events.expiry;
   storage=new Map();
   writes=reloads=0;
   clipboardText='';
@@ -493,6 +501,168 @@ test('My Vehicle opens every feature without sending a command and Back restores
   el('vehicle-waze').click();
   assert.equal(el('route-grid').attrs['data-view'],'driver');
   assert.equal(writes,0);
+});
+
+test('Read-only mode uses the six descriptor targets with explicit reads, expiry and Back', () => {
+  window.location.hash='#prototype';
+  events.hashchange();
+  assert.equal(el('mode-prototype').attrs['aria-pressed'],'true');
+  assert.match(el('bmw-hint').textContent,/Proposed layout/);
+  el('vehicle-status').click();
+  assert.equal(el('bmw-status').hidden,false);
+  key('Escape');
+  assert.equal(document.activeElement,el('vehicle-status'));
+  el('vehicle-waze').click();
+  assert.equal(document.activeElement,el('bmw-back'));
+  assert.ok(el('entry-refresh').hidden && el('entry-read').hidden);
+  assert.equal(el('entry-model').textContent,'Waze guidance active');
+  key('ArrowDown');
+  assert.equal(document.activeElement,el('bmw-back'));
+  now+=events.expiry.ms;
+  events.expiry.fn();
+  assert.equal(el('entry-model').textContent,'No verified guidance');
+  key('Escape');
+  el('vehicle-waze').click();
+  assert.equal(el('entry-model').textContent,'No verified guidance');
+  assert.equal(events.expiry,undefined);
+  assert.equal(el('sample-source').hidden,false);
+  el('sample-turn').click();
+  assert.equal(el('entry-model').textContent,'Waze guidance active');
+  now+=events.expiry.ms;
+  events.expiry.fn();
+  assert.equal(el('entry-model').textContent,'No verified guidance');
+  key('Escape');
+  for (const [view,label] of [['map','Map 1'],['flap','Auto'],['sound','Off'],['burble','Off']]) {
+    const row=el('vehicle-'+view);
+    assert.equal(row.attrs['aria-controls'],'bmw-entry');
+    assert.equal(el('value-'+view).hidden,true);
+    row.click();
+    assert.equal(el('sample-source').hidden,true);
+    assert.equal(el('bmw-entry').hidden,false);
+    assert.equal(el('menu-title').textContent,el('feature-'+view).textContent);
+    assert.equal(document.activeElement,el('entry-refresh'));
+    assert.equal(el('entry-model').textContent,'Unknown');
+    key('Enter');
+    const previous=events.expiry;
+    assert.equal(el('entry-model').textContent,label);
+    key('Escape');
+    assert.equal(el('entry-model').textContent,'');
+    assert.equal(document.activeElement,row);
+    assert.equal(events.expiry,undefined);
+    key('Enter');
+    assert.equal(el('entry-model').textContent,'Unknown');
+    key('Enter');
+    previous.fn();
+    assert.equal(el('entry-model').textContent,label);
+    now+=events.expiry.ms;
+    events.expiry.fn();
+    assert.equal(el('entry-model').textContent,'Unknown');
+    key('Escape');
+  }
+  el('vehicle-codes').click();
+  assert.ok(el('entry-list').hidden && el('entry-page').disabled);
+  assert.equal(document.activeElement,el('entry-read'));
+  assert.equal(el('entry-model').textContent,'Read engine codes');
+  key('Enter');
+  assert.equal(el('sample-code0').textContent,'A00100 Stored');
+  assert.equal(el('sample-code3').textContent,'A00400 Stored');
+  assert.ok(!el('entry-list').hidden && !el('entry-page').disabled);
+  key('ArrowRight');
+  assert.equal(document.activeElement,el('entry-page'));
+  key('Enter');
+  assert.equal(el('sample-code0').textContent,'A00500 Stored');
+  assert.equal(el('sample-row1').hidden,true);
+  assert.equal(el('sample-text1').textContent,'');
+  select('bmw-language','ru');
+  assert.equal(el('menu-title').textContent,'Ошибки двигателя');
+  assert.equal(el('entry-page').textContent,'Следующая страница');
+  assert.equal(el('sample-code0').textContent,'A00500 Stored');
+  el('bmw-back').click();
+  assert.equal(document.activeElement,el('vehicle-codes'));
+  assert.equal(el('ask').open,false);
+  assert.equal(el('entries').children.length,0);
+  el('mode-demo').click();
+  assert.equal(el('vehicle-codes').attrs['aria-controls'],'faults');
+  el('vehicle-codes').click();
+  assert.equal(el('faults').hidden,false);
+  assert.equal(writes,0);
+});
+
+test('Leaving the read-only page cancels timers, sample results and hidden controls', () => {
+  el('nav-home').click();
+  el('bmw-vehicle').click();
+  el('mode-prototype').click();
+  el('vehicle-map').click();
+  el('entry-refresh').click();
+  scenario(3);
+  assert.equal(events.expiry,undefined);
+  assert.equal(el('bmw-entry').hidden,true);
+  el('vehicle-map').click();
+  el('entry-refresh').click();
+  assert.equal(el('entry-model').textContent,'Unknown');
+  document.hidden=true;
+  events.visibilitychange();
+  document.hidden=false;
+  assert.equal(el('bmw-entry').hidden,true);
+  el('vehicle-codes').click();
+  el('entry-read').click();
+  assert.equal(el('entry-page').disabled,true);
+  assert.equal(el('entry-list').hidden,true);
+  events.pagehide();
+  assert.equal(el('bmw-entry').hidden,true);
+  scenario(0);
+  el('bmw-back').click();
+  el('bmw-next').click();
+  el('bmw-maps').click();
+  el('bmw-guide').click();
+  key('Escape');
+  el('bmw-previous').click();
+  el('bmw-vehicle').click();
+  el('vehicle-waze').click();
+  assert.equal(el('entry-model').textContent,'BMW navigation active');
+  assert.equal(el('sample-turn').disabled,true);
+  el('sample-turn').onclick();
+  assert.equal(el('entry-model').textContent,'BMW navigation active');
+  assert.equal(events.expiry,undefined);
+  el('bmw-carplay').click();
+  assert.equal(el('bmw-entry').hidden,true);
+  assert.equal(writes,0);
+});
+
+test('Favorites inside the prototype never show a previously pasted demo report', () => {
+  el('nav-faults').click();
+  paste('Engine: 1 code\nAABC21  status 08\n');
+  window.location.hash='#prototype';
+  events.hashchange();
+  key('7');
+  assert.equal(el('faults').hidden,true);
+  assert.equal(el('entry-model').textContent,'Read engine codes');
+  el('entry-read').click();
+  assert.equal(el('sample-code0').textContent,'A00100 Stored');
+  key('7');
+  assert.equal(el('entry-list').hidden,true);
+  assert.equal(el('sample-code0').textContent,'');
+  assert.equal(el('entries').children.length,1);
+  for (const [shortcut,row] of [['1','waze'],['2','waze'],['3','map'],['4','flap'],['5','sound'],['6','burble']]) {
+    key(shortcut);
+    assert.equal(el('bmw-entry').hidden,false);
+    assert.equal(el('menu-title').textContent,el('feature-'+row).textContent);
+    assert.equal(el('controls').hidden,true);
+  }
+  key('Escape');
+  assert.equal(document.activeElement,el('vehicle-burble'));
+  assert.equal(writes,0);
+});
+
+test('An unexpected read-only callback rejection fails closed through recovery', () => {
+  window.location.hash='#prototype';
+  events.hashchange();
+  el('vehicle-map').click();
+  now-=1;
+  el('entry-refresh').click();
+  assert.equal(el('recovery').hidden,false);
+  assert.equal(el('deck').hidden,true);
+  assert.equal(writes,1);
 });
 
 test('Menu language covers both pages and detail views without resetting route or focus', () => {

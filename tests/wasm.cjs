@@ -9,8 +9,66 @@ assert.deepEqual(WebAssembly.Module.imports(mod), []);
 const api = new WebAssembly.Instance(mod, {}).exports;
 assert.deepEqual(Object.keys(api).sort(), [
   'clipHud','clipInput','clipSource','dropFrame','frameInput','input','memory',
-  'processClipFrame','processFrame','send'
+  'processClipFrame','processFrame','send','vehicleEvent','vehicleRoutes'
 ]);
+function response(ptr) {
+  assert.ok(ptr);
+  const data=Buffer.from(api.memory.buffer);
+  const end=data.indexOf(0,ptr);
+  assert.ok(end>ptr && end-ptr<2048);
+  return JSON.parse(data.toString('utf8',ptr,end));
+}
+const menu=response(api.vehicleRoutes());
+assert.deepEqual(menu.map(item=>[item.key,item.app,item.state,item.model]),[
+  ['waze',0,105,54],['map',111,100,50],['flap',111,102,51],
+  ['sound',111,103,52],['burble',111,104,53],['codes',102,101,80]
+]);
+for (const [index,route] of menu.entries()) {
+  const id=index+1;
+  assert.equal(route.feature,id);
+  assert.equal(route.weight,230+index);
+  for (const [i,lang] of ['en','ru'].entries()) {
+    const xml=fs.readFileSync('hmi/my-vehicle/'+lang+'/'+route.key+'.xml','utf8');
+    assert.ok(xml.includes('applicationWeight="'+route.weight+'" text="'+route.title[i]+'"'));
+    assert.ok(xml.includes('target="'+route.state+'"'));
+    assert.ok(xml.includes('model="'+route.model+'"'));
+  }
+  const show=response(api.vehicleEvent(id,10,100));
+  assert.ok(show[route.model] && show.reads===0);
+  for (const action of [21,22,24,25,26,27,28,30,31,32,33,42,0xffff_ffff])
+    assert.equal(api.vehicleEvent(id,action,100),0);
+  if (id===1) {
+    assert.equal(show[54],'Waze guidance active');
+    assert.equal(show.remaining,1100);
+    assert.equal(response(api.vehicleEvent(id,11,1200))[54],'No verified guidance');
+    response(api.vehicleEvent(id,0,1300));
+    assert.equal(response(api.vehicleEvent(id,10,1301))[54],'No verified guidance');
+  } else if (id===6) {
+    assert.equal(api.vehicleEvent(id,29,101),0);
+    assert.equal(response(api.vehicleEvent(id,23,102))[81],'A00100 Stored');
+    const more=response(api.vehicleEvent(id,29,103));
+    assert.equal(more[81],'A00500 Stored');
+    assert.equal(more[82],'');
+    assert.equal(more.reads,1);
+  } else {
+    assert.equal(show[route.model],'Unknown');
+    const current=response(api.vehicleEvent(id,41,101));
+    assert.equal(current.reads,1);
+    assert.notEqual(current[route.model],'Unknown');
+    assert.equal(response(api.vehicleEvent(id,11,2101))[route.model],'Unknown');
+  }
+  assert.deepEqual(response(api.vehicleEvent(id,0,3000)),{});
+  for (const action of [11,23,29,41]) assert.equal(api.vehicleEvent(id,action,3001),0);
+}
+console.log('Verified the six XML routes and read-only My Vehicle callbacks in WebAssembly.');
+response(api.send(9,0,4000));
+response(api.vehicleEvent(2,10,4001));
+assert.equal(response(api.vehicleEvent(2,41,4002))[50],'Map 1');
+response(api.send(9,0,4003));
+assert.equal(api.vehicleEvent(2,41,4004),0);
+response(api.vehicleEvent(2,10,4005));
+assert.equal(response(api.vehicleEvent(2,41,4006))[50],'Map 1');
+response(api.vehicleEvent(2,0,4007));
 function rgba(buffer) {
   for (let i=0;i<buffer.length;i+=4) {
     const blue=buffer[i]; buffer[i]=buffer[i+2]; buffer[i+2]=blue;

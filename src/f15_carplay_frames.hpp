@@ -41,6 +41,12 @@ class BitmapStream {
   bool active() const { return live; }
   bool pending() const { return queued; }
   bool showing() const { return visible; }
+  // Only an accepted picture has a deadline. Keep the original capture
+  // time even if a newer submission is waiting for the display.
+  uint64_t shown_until_ms() const noexcept {
+    if (!visible || shown_at>UINT64_MAX-MaxAgeMs) return 0;
+    return shown_at+MaxAgeMs;
+  }
   // Only for the most recent step. Oversized pictures are ordinary rejects.
   bool encoding_failed() const { return encoder_error; }
   // Distinguish an age deadline from a valid picture with no turn banner.

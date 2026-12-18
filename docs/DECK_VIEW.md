@@ -4,7 +4,11 @@
 
 **Beta, verified on a computer.** This C++98 bridge can bind Engine Fault Codes to a host display and render four Bootmod3 Suite values. The tests use invented data. The bridge has no vehicle provider, plugin factory, installer or control commands. It has never run on an F15. The dashboard labels alone cannot confirm actuator position, a current tune or compatibility with a specific car.
 
-## What the bridge does
+## Six independent My Vehicle entries
+
+The [direct entry prototype](MY_VEHICLE.md) is a separate path from the grouped display below. Each descriptor opens one root. The [entry owner](../src/f15_vehicle_entry.hpp) binds only that root and permitted read actions. An optional [typed event adapter](../src/f15_vehicle_dispatch.hpp) separates map visibility from action parcels. It requires an owner-provided boolean extractor. The upstream fake accepts the map registration but never delivers an event. A separate [typed dispatcher](../tests/vehicle_dispatch.cpp) tests map delivery and rejection of missing, malformed and delayed input.
+
+## What the grouped bridge does
 
 | Screen | Explicit request | Display |
 | --- | --- | --- |
@@ -74,6 +78,8 @@ build/deck_view
 ```
 
 ## Menu and guidance on one clock
+
+The Waze entry has its own scripted run. The [portable session](../src/f15_carplay.hpp) exposes only an accepted picture's absolute deadline through `guidance_expires_ms(now)`. The test passes a deadline to the status model without forwarding pixels, app credentials or a phone session. The fake user can leave and return to the menu without restarting the route. An explicit factory observation takes precedence. Expiry alone supplies no evidence of BMW ownership.
 
 The [C++98 menu test](../tests/deck_compat.cpp) shares a simulated monotonic clock with the [C++14 CarPlay session](../tests/carplay.cpp). A [test-only C interface](../tests/deck_route.h) carries scripted events and counters. The route uses two different synthetic I420 images, the F15 encoder and a simulated HUD. The two apps take turns using the same fake dispatcher.
 

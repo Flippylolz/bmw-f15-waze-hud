@@ -184,6 +184,30 @@ async function verify(c, server, folder) {
         get('back-'+index).click();
         if (get('bmw-features').hidden || document.activeElement!==get('vehicle-'+view)) return false;
       }
+      get('mode-prototype').click();
+      for (const view of ['waze','map','flap','sound','burble','codes']) {
+        get('vehicle-'+view).click();
+        if (!fits() || get('bmw-entry').hidden || !get('value-'+view).hidden ||
+            get('menu-title').textContent!==get('feature-'+view).textContent) return false;
+        if (view==='codes') {
+          if (!get('entry-page').disabled || !get('entry-list').hidden) return false;
+          get('entry-read').click();
+          if (!fits() || get('sample-code3').textContent!=='A00400 Stored') return false;
+          get('entry-page').click();
+          if (get('sample-code0').textContent!=='A00500 Stored' || !get('sample-row1').hidden) return false;
+        } else if (view!=='waze') {
+          if (get('entry-model').textContent!=='Unknown') return false;
+          get('entry-refresh').click();
+          if (!fits() || get('entry-model').textContent==='Unknown') return false;
+        } else {
+          if (!get('entry-refresh').hidden || !get('entry-read').hidden || get('sample-source').hidden) return false;
+          get('sample-turn').click();
+          if (get('entry-model').textContent!=='Waze guidance active') return false;
+        }
+        get('bmw-back').click();
+        if (get('bmw-features').hidden || document.activeElement!==get('vehicle-'+view)) return false;
+      }
+      get('mode-demo').click();
       get('bmw-back').click();
       get('bmw-next').click();
       get('bmw-maps').click();
@@ -349,6 +373,23 @@ async function verify(c, server, folder) {
     get('back-2').click();
     return document.activeElement===get('vehicle-codes') && !get('bmw-features').hidden;
   }), 'Offline My Vehicle link failed');
+  assert(await c.inspect(async () => {
+    const get=id=>document.getElementById(id);
+    await new Promise(resolve=>{
+      window.addEventListener('hashchange',resolve,{once:true});
+      window.location.hash='#prototype';
+    });
+    if (get('mode-prototype').getAttribute('aria-pressed')!=='true') return false;
+    get('vehicle-flap').click();
+    get('entry-refresh').click();
+    if (get('entry-model').textContent!=='Auto') return false;
+    await new Promise(resolve=>setTimeout(resolve,2200));
+    if (get('entry-model').textContent!=='Unknown') return false;
+    get('bmw-back').click();
+    get('vehicle-flap').click();
+    get('entry-refresh').click();
+    return get('entry-model').textContent==='Auto' && !get('ask').open;
+  }), 'Offline read-only entry did not refresh, expire and reopen');
   assert.equal(c.errors(), 0);
   assert(c.requests.every(url => url === root || url === root + 'cockpit.html'), 'Unexpected web request');
 }

@@ -1,0 +1,39 @@
+<?xml version='1.0' encoding='utf-8'?>
+<pluginApps>
+  <pluginApp applicationType="VehicleInformation" applicationWeight="231" text="bootmod3 maps">
+    <entryButton id="1" action="10">
+      <properties>
+        <property id="23" value="2" />
+      </properties>
+    </entryButton>
+    <actions>
+      <hmiAction id="10" target="100" />
+      <raAction id="41" />
+    </actions>
+    <models>
+      <raDataModel id="50" modelType="Richtext" />
+    </models>
+    <hmiStates>
+      <hmiState id="100" text="bootmod3 maps">
+        <components>
+          <label id="350" model="50">
+            <properties>
+              <property id="20" value="64" />
+              <property id="21" value="16" />
+              <property id="9" value="1024" />
+              <property id="10" value="56" />
+            </properties>
+          </label>
+          <button id="241" action="41" text="Refresh">
+            <properties>
+              <property id="20" value="64" />
+              <property id="21" value="352" />
+              <property id="9" value="496" />
+              <property id="10" value="56" />
+            </properties>
+          </button>
+        </components>
+      </hmiState>
+    </hmiStates>
+  </pluginApp>
+</pluginApps>

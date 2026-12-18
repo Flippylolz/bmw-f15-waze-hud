@@ -61,7 +61,7 @@ def assemble():
         def link(match):
             target = match.group(1)
             return "](" + by_path.get(target, origin + target) + ")"
-        data[doc] = re.sub(r"\]\((?:\.\./)?((?:vendor|patches|src|tests|docs)/[^)]+)\)",
+        data[doc] = re.sub(r"\]\((?:\.\./)?((?:vendor|patches|src|tests|tools|docs)/[^)]+)\)",
                            link, data[doc].decode()).encode()
     exe = data["f15-receiver"]
     library = data["libf15_carplay.a"]

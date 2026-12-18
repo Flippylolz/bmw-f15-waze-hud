@@ -88,6 +88,13 @@ class CarPlay {
       codec(decoder), sink(rescue), frames(session,{this,send,withdraw,nullptr}) {}
   ~CarPlay() noexcept { if (running) finish(Delivery::Ended); }
   bool active() const noexcept { return running; }
+  // Read between serial dispatches, using the same clock as step(). Opening
+  // a menu cannot poll the provider, advance the route or renew a turn.
+  uint64_t guidance_expires_ms(uint64_t now) const noexcept {
+    if (dispatching || !running || now<clock) return 0;
+    const uint64_t until=frames.shown_until_ms();
+    return now<until ? until : 0;
+  }
   const f15_incident& last_incident() const noexcept { return last; }
   bool incident_saved() const noexcept { return saved; }
   CarPlay(const CarPlay&)=delete;

@@ -2,6 +2,7 @@
 // Native CI and the browser run the same controllers and the same providers.
 #include "f15_suite.hpp"
 #include "f15_cockpit_frame.hpp"
+#include "f15_vehicle_entry.hpp"
 
 namespace f15 { namespace demo {
 using controls::Choice;
@@ -187,7 +188,10 @@ class Cockpit {
       suite.leave();
       // Starting BMW navigation ends the demo trip. A handback alone
       // is never a new CarPlay manoeuvre.
-      if (op==11 && !factory && value<=4) frame=value;
+      if (op==11 && !factory && value<=4) {
+        frame=value;
+        turnExpiry=uint64_t(now)+GuidanceLifetimeMs;
+      }
       if (op==12) {
         factory=value!=0;
         if (factory) frame=4;
@@ -239,15 +243,21 @@ class Cockpit {
     t.put('}');
     return t.ok() ? out : nullptr;
   }
+  uint32_t demoGuidance() const {
+    return factory ? GuidanceFactory : frame==4 ? GuidanceOff : GuidanceActive;
+  }
+  uint64_t demoDeadline() const { return turnExpiry; }
 
  private:
   char json[32768]={};
   unsigned frame=0;
+  uint64_t turnExpiry=0;
   bool factory=false;
   void reset(Scenario scenario,uint32_t now) {
     suite.disconnect();
     data.reset(scenario);
     suite.act(1,0,now);
+    turnExpiry=uint64_t(now)+GuidanceLifetimeMs;
     frame=0;
     factory=false;
   }
@@ -258,6 +268,8 @@ inline Cockpit& app() {
   return instance;
 }
 }} // namespace f15::demo
+
+#include "cockpit_menu.hpp"
 
 static f15::demo::LocalFrame local_frame;
 
@@ -293,5 +305,14 @@ extern "C" PUBLIC_NAME("input") char* cockpit_input() {
   return f15::demo::app().data.input;
 }
 extern "C" PUBLIC_NAME("send") const char* cockpit_send(uint32_t op,uint32_t value,uint32_t now) {
+  if (op==9 && value<=unsigned(f15::demo::Scenario::LostReadback))
+    f15::demo::vehicleMenu().disconnect();
   return f15::demo::app().step(op,value,now);
+}
+extern "C" PUBLIC_NAME("vehicleRoutes") const char* cockpit_vehicle_routes() {
+  static char routes[2048];
+  return f15::demo::menuRoutes(routes,sizeof routes);
+}
+extern "C" PUBLIC_NAME("vehicleEvent") const char* cockpit_vehicle_event(uint32_t feature,uint32_t action,uint32_t now) {
+  return f15::demo::vehicleMenu().dispatch(feature,action,now);
 }

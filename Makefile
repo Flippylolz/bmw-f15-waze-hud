@@ -28,7 +28,7 @@ ifeq ($(shell uname -s),Darwin)
   CP_OBJECTS += $(D)/src/f15_mac_decoder.o
 endif
 .PHONY: all test check card
-SUITES = controls faults idrive suite host host98 host_rescue deck_view carplay carplay_host carplay_host98 arbiter_compat \
+SUITES = controls faults idrive suite host host98 host_rescue deck_view vehicle_dispatch carplay carplay_host carplay_host98 arbiter_compat \
     receiver_reader receiver_writer recovery recovery_io
 all: $(D)/lab $(D)/profiles $(D)/most $(D)/card $(D)/replay $(D)/menu_replay $(addprefix $(D)/,$(SUITES))
 .PHONY: host-lib check-arm
@@ -60,10 +60,10 @@ $(D)/host: $(D)/tests/host.o $(D)/libf15_host.a
 $(D)/tests/host98.o: tests/host.c
 	@mkdir -p $(@D)
 	@$(CXX) $(COMMON) -std=c++98 -pedantic-errors -x c++ -MMD -MP -c $< -o $@
-$(D)/tests/deck_view.o: tests/deck_view.cpp
+$(D)/tests/deck_view.o $(D)/tests/vehicle_dispatch.o: $(D)/tests/%.o: tests/%.cpp
 	@mkdir -p $(@D)
 	@$(CXX) $(COMMON) -std=c++98 -pedantic-errors -MMD -MP -c $< -o $@
-$(D)/host98 $(D)/deck_view: $(D)/%: $(D)/tests/%.o $(D)/libf15_host.a
+$(D)/host98 $(D)/deck_view $(D)/vehicle_dispatch: $(D)/%: $(D)/tests/%.o $(D)/libf15_host.a
 	@$(CXX) $(COMMON) $^ -o $@
 ARM_CP_FLAGS = --target=armv7-none-eabi -ffreestanding -nostdlib -Oz -Wall -Wextra -Werror -pedantic-errors -Isrc -I$(CH)/include
 check-arm:
@@ -71,10 +71,12 @@ check-arm:
 	@clang++ -std=c++14 -Wall -Wextra -Werror -pedantic-errors -Isrc --target=armv7-none-eabi \
 	    -ffreestanding -fno-rtti -fno-exceptions -nostdlib -Oz -c src/f15_host.cpp -o $(D)/f15_host-armv7.o
 	@echo 'Built a freestanding ARMv7 host interface object (compile check only).'
+	@clang++ $(ARM_CP_FLAGS) -std=c++98 -fno-rtti -fno-exceptions -c tests/vehicle_arm.cpp -o $(D)/vehicle-armv7.o
+	@echo 'Compiled the independent My Vehicle entry caller for ARMv7.'
 	@clang $(ARM_CP_FLAGS) -std=c99 -c tests/carplay_arm.c -o $(D)/carplay-c-armv7.o
 	@clang++ $(ARM_CP_FLAGS) -std=c++98 -fno-rtti -fno-exceptions -x c++ -c tests/carplay_arm.c -o $(D)/carplay-cpp-armv7.o
 	@echo 'Checked the 32-bit CarPlay C99 and C++98 caller layouts (compile only).'
-$(D)/suite: $(D)/tests/suite.o $(D)/$(CH)/src/render/f15_6wa.o
+$(D)/suite: $(D)/tests/suite.o $(D)/$(CH)/src/render/f15_6wa.o $(D)/libf15_host.a
 	@$(CXX) $(COMMON) $^ -o $@
 $(D)/controls $(D)/faults $(D)/idrive: $(D)/%: $(D)/tests/%.o
 	@$(CXX) $(COMMON) $^ -o $@
@@ -141,8 +143,13 @@ $(D)/profiles: $(patsubst %.c,$(D)/%.o,$(PROFILES)) $(D)/$(CH)/src/maneuver/mane
 	@$(CC) $(COMMON) $^ -o $@
 $(D)/most: $(OBJ) $(D)/$(CH)/tests/most/test_most.o
 	@$(CC) $(COMMON) $^ -o $@
-test check: all
+test check: all check-vehicle
 	@python3 -I -B tests/run.py $(D)
+.PHONY: check-vehicle
+check-vehicle:
+	@python3 -I -B tools/menu_descriptors.py --check
+	@python3 -I -B tests/menu_descriptors.py
+	@python3 -I -B tests/menu_profile.py
 .PHONY: coverage ci ci-macos browser recovery-browser preview-browser
 browser: recovery-browser preview-browser
 recovery-browser:
@@ -193,6 +200,12 @@ check-arm-link:
 	    $(CH)/src/render/f15_6wa.c $(D)/carplay-linux-host.o -o $(D)/arbiter-arm-linux
 	@$(CP_LINUX_LINK) tests/receiver_reader.c src/f15_receiver_reader.c -o $(D)/reader-arm-linux
 	@$(CP_LINUX_LINK) tests/receiver_writer.c src/f15_receiver_writer.c -o $(D)/writer-arm-linux
+	@$(ZIG) c++ $(CP_LINUX_FLAGS) -std=c++14 -fno-rtti -fno-exceptions \
+	    -c src/f15_host.cpp -o $(D)/vehicle-linux-host.o
+	@$(ZIG) c++ $(CP_LINUX_FLAGS) -std=c++98 -fno-rtti -fno-exceptions \
+	    -c tests/vehicle_arm.cpp -o $(D)/vehicle-linux-entry.o
+	@$(CP_LINUX_LINK) -DF15_TEST_ARM_ENTRY tests/host.c $(D)/vehicle-linux-host.o $(D)/vehicle-linux-entry.o -o $(D)/vehicle-arm-linux
+	@echo 'Linked the read-only My Vehicle C++98 entry with the C host for ARMv7 Linux.'
 	@echo 'Linked C99, C++98 and ownership tests for ARMv7 Linux with musl (no execution).'
 	@echo 'Linked the pipe reader and writer tests for ARMv7 Linux with musl.'
 # Optional local execution. Send just the test executables to a local builder.
@@ -204,22 +217,26 @@ check-arm-run: check-arm-link
 	  dir=$$(mktemp -d "$(D)/arm-tests.XXXXXXXX"); \
 	  trap 'for f in "$$dir"/*-arm-linux; do test ! -f "$$f" || unlink "$$f"; done; rmdir "$$dir"' EXIT; \
 	  cp $(D)/carplay-arm-linux $(D)/carplay98-arm-linux $(D)/arbiter-arm-linux "$$dir/"; \
-	  cp $(D)/reader-arm-linux $(D)/writer-arm-linux "$$dir/"; \
+	  cp $(D)/reader-arm-linux $(D)/writer-arm-linux $(D)/vehicle-arm-linux "$$dir/"; \
 	  printf '%s\n' 'FROM scratch' 'COPY *-arm-linux /' 'USER 65534:65534' \
 	    'RUN ["/carplay-arm-linux"]' 'RUN ["/carplay98-arm-linux"]' 'RUN ["/arbiter-arm-linux"]' \
-	    'RUN ["/reader-arm-linux"]' 'RUN ["/writer-arm-linux"]' | \
+	    'RUN ["/reader-arm-linux"]' 'RUN ["/writer-arm-linux"]' 'RUN ["/vehicle-arm-linux"]' | \
 	    docker --context "$$context" buildx build --builder "$$context" --no-cache --network=none \
 	      --progress=plain --platform=linux/arm/v7 --output=type=cacheonly -f - "$$dir"
-$(D)/cockpit.wasm: tools/cockpit.cpp src/f15_suite.hpp src/f15_controls.hpp src/f15_faults.hpp \
+$(D)/cockpit.wasm: tools/cockpit.cpp tools/cockpit_menu.hpp src/f15_vehicle_entry.hpp src/f15_vehicle_routes.h \
+    src/f15_host.cpp src/f15_host.h src/f15_idrive_host.hpp src/f15_idrive.hpp src/f15_rescue.h \
+    src/f15_suite.hpp src/f15_controls.hpp src/f15_faults.hpp \
     src/f15_cockpit_frame.hpp src/f15_cockpit_frame.h src/f15_player.hpp vendor/carplay/bar_crop.hpp vendor/carplay/secondary.hpp \
     $(CH)/src/render/f15_6wa.c $(CH)/src/render/render.h $(CH)/include/clusterhud.h Makefile
 	@mkdir -p $(D)
 	@test "$$($(ZIG) version)" = "0.15.2" || { echo 'The cockpit build requires Zig 0.15.2.'; exit 1; }
 	@$(ZIG) cc $(WASM_FLAGS) -std=c99 $(WASM_INCLUDES) -c $(CH)/src/render/f15_6wa.c -o $(D)/encoder-wasm.o
-	@$(ZIG) c++ $(WASM_FLAGS) -std=c++14 -fno-exceptions -fno-rtti -fno-threadsafe-statics \
+	@$(ZIG) c++ $(WASM_FLAGS) -std=c++14 -fno-exceptions -fno-rtti \
+	    -Wall -Wextra -Werror $(WASM_INCLUDES) -c src/f15_host.cpp -o $(D)/host-wasm.o
+	@$(ZIG) c++ $(WASM_FLAGS) -std=c++14 -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-c++-static-destructors \
 	    -Wall -Wextra -Werror $(WASM_INCLUDES) -c tools/cockpit.cpp -o $(D)/driver-wasm.o
 	@$(ZIG) wasm-ld --no-entry --export-memory -z stack-size=1048576 --strip-all \
-	    $(D)/driver-wasm.o $(D)/encoder-wasm.o -o $@
+	    $(D)/driver-wasm.o $(D)/host-wasm.o $(D)/encoder-wasm.o -o $@
 cockpit: check-preview $(D)/cockpit.wasm
 	@python3 -I -B tools/cockpit.py $(D) --write
 check-cockpit: check-preview $(D)/cockpit.wasm

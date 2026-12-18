@@ -14,7 +14,7 @@ struct Access {
 class IDriveHost {
  public:
   IDriveHost(controls::Provider controls,faults::Provider faults,Access policy)
-    : suite(controls,faults),access(policy) {
+    : suite(controls,faults),configured(policy),access(policy) {
     if (!controls.read) access.readSettings=false;
     if (!controls.submit) access.changeSettings=false;
     if (!faults.read) access.readEngine=false;
@@ -22,6 +22,19 @@ class IDriveHost {
   }
   const Suite& result() const { return suite; }
   const idrive::Menu& menu() const { return ui; }
+
+  // Check requested permissions even when no callbacks are installed.
+  bool dedicatedDisplay() const {
+    return !configured.changeSettings && !configured.clearEngine &&
+           !(configured.readSettings && configured.readEngine);
+  }
+  bool showReadOnly(idrive::App app,uint32_t state) {
+    if (!dedicatedDisplay()) return false;
+    if ((configured.readSettings && app!=idrive::App::Bootmod3Suite) ||
+        (configured.readEngine && app!=idrive::App::EngineCodes))
+      app=idrive::App::None;
+    return ui.showReadOnly(app,state);
+  }
 
   // UI identifiers are narrower than provider identifiers. Never truncate a
   // report or ticket into an earlier one. Recreate the host before exhaustion.
@@ -82,17 +95,26 @@ class IDriveHost {
     return cmd.op!=0;
   }
   void back() {
-    suite.leave();
+    if (ui.isDirect()) {
+      suite.hideDisplay();
+      clearRows();
+    }
+    else suite.leave();
     ui.back();
   }
   void disconnect() {
     suite.disconnect();
+    clearRows();
     ui.reset();
   }
 
  private:
+  void clearRows() {
+    for (auto& row:rows) row={};
+    for (auto& label:labels) for (auto& byte:label) byte=0;
+  }
   Suite suite;
-  Access access;
+  Access configured, access;
   idrive::Menu ui;
   idrive::Row rows[faults::Capacity]{};
   // Validated six-character DTC, space, longest kind "Permanent", NUL.

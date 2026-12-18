@@ -105,6 +105,37 @@ void navigation() {
   CHECK(m.app()==App::None);
 }
 
+void directDisplay() {
+  // Even a stale view advertising writable capabilities cannot rearm a
+  // proposal, open a clear prompt or navigate away from a direct page.
+  Menu settings,diagnostics;
+  View v=capabilities();
+  expect(settings.translate(bm,0,10,v));
+  expect(settings.translate(bm,100,21,v),2,4);
+  CHECK(settings.showReadOnly(bm,100));
+  v.controlTicket=9;
+  expect(settings.prompt(Prompt::ConfirmControl,9,v));
+  v.controlTicket=0;
+  expect(settings.translate(bm,100,12,v));
+  CHECK(settings.state()==100);
+  CHECK(settings.showReadOnly(bm,103));
+  expect(settings.translate(bm,103,29,v));
+  expect(settings.prompt(Prompt::Refresh,0,v),1);
+  CHECK(settings.state()==103);
+  const Row rows[]={{"A00100 Stored","Synthetic"}};
+  v.rows=rows;
+  v.count=1;
+  v.reportId=7;
+  CHECK(diagnostics.showReadOnly(engine,101));
+  expect(diagnostics.translate(engine,101,25,v));
+  CHECK(diagnostics.state()==101);
+  expect(diagnostics.prompt(Prompt::RepairConfirmed,7,v));
+  expect(diagnostics.translate(engine,101,23,v),5);
+  diagnostics.back();
+  expect(diagnostics.translate(engine,0,10,v));
+  CHECK(!diagnostics.state() && diagnostics.app()==App::None);
+}
+
 void choices() {
   // IDs 23, 25, 27 and 29 also have completely different EngineCodes meanings.
   struct Page { unsigned option,state,model,action,first,count; };
@@ -337,6 +368,7 @@ void clearFlow() {
 
 int main() {
   navigation();
+  directDisplay();
   choices();
   confirmation();
   reports();

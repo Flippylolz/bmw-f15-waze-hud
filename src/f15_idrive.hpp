@@ -26,19 +26,42 @@ struct View {
 class Menu {
  public:
   App app() const { return current; }
+  bool isDirect() const { return direct!=App::None; }
   uint32_t state() const { return screen; }
   uint32_t page() const { return selected; }
-  void reset() { *this=Menu{}; }
+  void reset() {
+    const App owner=direct;
+    *this=Menu{};
+    direct=owner; // Hiding a dedicated display does not release its binding.
+  }
+  // Only repeated visibility of the same direct page keeps report pagination.
+  bool showReadOnly(App appId, uint32_t stateId) {
+    const bool page=appId==App::Bootmod3Suite
+      ? stateId==100 || (stateId>=102 && stateId<=104)
+      : appId==App::EngineCodes && stateId==101;
+    if (!page || (direct!=App::None && direct!=appId)) {
+      reset();
+      return false;
+    }
+    if (direct==App::None || screen!=stateId) reset();
+    direct=current=appId;
+    screen=stateId;
+    return true;
+  }
   void back() {
     proposal=review=0;
     prepared=false;
-    if (screen>=102) screen=current==App::Bootmod3Suite ? 100 : 101;
+    if (direct==App::None && screen>=102) screen=current==App::Bootmod3Suite ? 100 : 101;
     else reset();
   }
 
   // The host can grey out controls before sending events. Always check again
   // with fresh data on selection. A visibility event never initiates a read.
   bool enabled(App appId, uint32_t stateId, uint32_t action, const View& v) const {
+    // Only the explicit engine read and page events can follow a direct show.
+    // An old root-entry action must never bring back a hidden page.
+    if (direct!=App::None && (current!=App::EngineCodes || (action!=23 && action!=29)))
+      return false;
     if (!stateId && action==10)
       return appId==App::Bootmod3Suite || appId==App::EngineCodes;
     if (appId!=current || stateId!=screen || v.controlTicket) return false;
@@ -198,7 +221,7 @@ class Menu {
     return displayed==v.reportId && selected*RowsPerPage<v.count ? selected : 0;
   }
 
-  App current=App::None;
+  App current=App::None, direct=App::None;
   uint32_t screen=0, selected=0, displayed=0;
   uint32_t proposal=0, review=0;
   bool prepared=false;

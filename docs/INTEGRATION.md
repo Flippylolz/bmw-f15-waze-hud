@@ -12,6 +12,8 @@
 | BMW controls | The [cockpit](COCKPIT.md#main-menu) simulates all six tiles and the proposed My Vehicle entries. Browsing status and maps keeps Waze active. Starting BMW guidance ends the demo route. | A supported entry point on the host. Verify the six existing tiles, Vehicle status, BMW maps, MENU, Back, warning priority and unmodified behavior after a restart. |
 | Deployment | A versioned Mac package can be installed, checked, switched and removed locally. C99, C++98 and ownership tests also [run on 32-bit ARM Linux](VERIFICATION.md#arm-compatibility). | Supported vehicle runtime, matching binary and loader, exact component inventory, recovery method and a successful matching hardware bench test. |
 
+The [My Vehicle study](MY_VEHICLE.md) covers the N18032I reference, menu evidence, read-only host and remaining checks. A working menu entry establishes neither the presence of a live Waze feed nor the ability to send to a physical display.
+
 ## Check the source before touching the car
 
 The [C pipe interfaces](PIPE_SDK.md) handle incoming evidence and outgoing pixels separately. A provider with an independent route observation, screen readback and authorized frame callback can use these interfaces to connect to the Mac process. A display can withdraw a picture on its own timer, including when a new frame stalls. The installed self-test uses artificial inputs. Seeing its success message establishes no phone or vehicle support.

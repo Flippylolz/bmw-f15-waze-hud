@@ -4,7 +4,10 @@
 
 **[Open the six-tile preview](https://flippylolz.github.io/bmw-f15-waze-hud/)** · [Go straight to My Vehicle](https://flippylolz.github.io/bmw-f15-waze-hud/#vehicle) · [Standalone HTML](https://flippylolz.github.io/bmw-f15-waze-hud/cockpit.html) · [Simulator guide](docs/COCKPIT.md)
 
-Select **My Vehicle** in the middle of the [first page](https://flippylolz.github.io/bmw-f15-waze-hud/#bmw). **Vehicle status** stays at the top. Under **F15 features**, select **Waze HUD** to see a turn on the windshield, or open **bootmod3 maps**, **Exhaust flap**, **Active Sound**, **Burble** or **Engine codes**. These entries show how the features could fit into iDrive. Opening one never changes a setting or clears a code.
+Select **My Vehicle** on the [first page](https://flippylolz.github.io/bmw-f15-waze-hud/#bmw). The preview puts six proposed entries below a sample **Vehicle status** row. The [placement study](docs/MY_VEHICLE.md) explains why native ID6 entries look feasible and which details still need a head-unit test.
+
+- **[Read-only prototype](https://flippylolz.github.io/bmw-f15-waze-hud/#prototype)** opens each entry on its own page. Try **Waze HUD → Play a sample turn**, **Exhaust flap → Refresh** or **Engine codes → Read engine codes → Next page**. Only synthetic data is available. The read-only pages have no tuning or fault-clearing handlers.
+- **[Demo](https://flippylolz.github.io/bmw-f15-waze-hud/#vehicle)** opens the simulated windshield, bootmod3 maps, exhaust flap, Active Sound, burble and diagnostics controls. The switch changes how these six rows open in the browser.
 
 [![First page of the F15 simulator with My Vehicle selected between Media/Radio and ConnectedDrive](docs/assets/cockpit.png)](https://flippylolz.github.io/bmw-f15-waze-hud/)
 
@@ -14,7 +17,7 @@ Swipe left or use the red arrow for **Communication**, **Navigation** and **Noti
 
 The target is a BMW X5 F15 with NBT Evo and a 6WA cluster. **No feature has been verified on the target car.** The illustration shows the intended experience. Actual display geometry and menus can differ. The simulator runs the compiled C++ logic in your browser and never connects to a vehicle. The [Mac receiver](docs/RECEIVER.md) can process real-time pictures from a separate provider. The [Mac installer](docs/BENCH_INSTALL.md) installs that desktop build only. A compatible iPhone session, vehicle transport and iDrive installer are still missing.
 
-> **Before any vehicle work, [back up and verify the current setup](docs/BACKUPS.md).** Keep a private, dated iDrive backup. Record the active bootmod3 map, slot settings and diagnostic evidence separately. Test the backup and confirm a recovery plan before approving any change.
+> **Before any vehicle work, [record the original My Vehicle list and verify the backup](docs/BACKUPS.md).** Keep a private, dated iDrive backup. Record the active bootmod3 map, slot settings and diagnostic evidence separately. Test the backup and confirm a recovery plan before approving any change.
 
 ## Test existing material privately
 
@@ -22,6 +25,7 @@ These desktop tools work on files you already have. Keep private files outside t
 
 | What you have | Offline check | What remains unknown |
 | --- | --- | --- |
+| An existing AppFramework and CoreFramework measurement report | [Compare two SHA-256 values](docs/MENU_PROFILE.md) to the published N18032I reference | A match leaves native placement, available slots, existing modifications and actual behavior unverified |
 | Two local copies of an export | [Compare backup folders](docs/BACKUP_CHECK.md) using SHA-256 without printing names or contents | What the original export omitted and whether it can restore a unit |
 | An existing decoded secondary-display clip without labels | [Review each frame](docs/COCKPIT.md#review-a-clip) in the offline cockpit. Record expected turn visibility before revealing the computed HUD. | Frame rate, route ownership and the actual windshield image |
 | A decoded Waze sequence and independent visibility labels | [Check the sequence](docs/ROUTE_CHECK.md) for missing, unexpected or retained cards. Add optional reviewed HUD frames to detect altered arrows and lost text. | The checker cannot read street names, infer a turn or verify physical HUD ownership and timing |
@@ -36,6 +40,7 @@ These desktop tools work on files you already have. Keep private files outside t
 | [Driver view and comparison](docs/COCKPIT.md) | **100% passing · simulator** | Both views share the same turn pixels and factory navigation priority. The Pages preview offers a standalone HTML download with the same controls. |
 | [Customizable shortcuts and guidance](docs/COCKPIT.md#shortcuts) | **100% passing · simulator** | Keyboard navigation, changing tile order, status updates, direct return to the active demo turn, display handoff and private import handling. |
 | [BMW menus and My Vehicle](docs/COCKPIT.md#my-vehicle) | **100% passing · simulator** | Six tiles across two pages, English and Russian menus, return to each feature row and [BMW navigation handoff](docs/COCKPIT.md#bmw-menu-and-factory-navigation). Media, phone and online services use examples only. |
+| [Six independent My Vehicle entries](docs/MY_VEHICLE.md) | **100% passing · offline** / **Beta · vehicle** | Two sets of six XML descriptors, C++98 callback routing, typed visibility events, timed Waze status, manual sample reads and engine paging. Native registration, final order, right pane and in-car controls remain unverified. |
 | [Split screen and eight favorites](docs/COCKPIT.md#split-screen-and-favorites) | **100% passing · simulator** | Map, turn arrow, next demo junction, compact layout and editable view shortcuts. No physical preset keys are connected. Starting factory navigation discards the previous turn. |
 | [Waze turn extraction and encoding](docs/FEATURES.md) | **100% passing · offline** | Five scenes, incomplete arrows, torn banners and isolated marks. All 55 encoder comparisons match the reference byte for byte. |
 | [Private PNG import](docs/COCKPIT.md) and [raw video replay](docs/REPLAY.md) | **100% passing · offline** | WebAssembly and native pixels match on every fixture. The stream tool handles multiple frames, partial input and final withdrawal. |

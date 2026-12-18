@@ -212,6 +212,7 @@ static void menu_binding() {
   constexpr auto dtc=App::EngineCodes;
   constexpr Access all{true,true,true,true};
   IDriveHost absent({}, {},all);
+  CHECK(!absent.showReadOnly(bm,104));
   CHECK(!absent.view().canRead && !absent.view().canRefresh);
   for (int missing=0;missing<3;missing++) {
     auto provider=engine(d);
@@ -237,6 +238,7 @@ static void menu_binding() {
   CHECK(d.seq==0 && d.revision==0);
   CHECK(!locked.view().canControl && !locked.view().canClear);
   IDriveHost inspect(modes(d),engine(d),{true,false,true,false});
+  CHECK(!inspect.showReadOnly(dtc,101));
   inspect.action(bm,0,10,5);
   inspect.prompt(Prompt::Refresh,0,6);
   inspect.action(bm,100,22,7);
@@ -428,6 +430,68 @@ static void test_local_frame() {
   CHECK(p[offset]==0);
 }
 
+static void fail_model(Text&,unsigned,const char*) { throw 1; }
+
+static void vehicle_entries() {
+  char tiny[12];
+  CHECK(!menuRoutes(tiny,sizeof tiny));
+  const char *list=cockpit_vehicle_routes();
+  for (const auto& route:f15_vehicle_routes) {
+    CHECK(has(list,route.key) && has(list,route.english) && has(list,route.russian));
+  }
+  auto menu=cockpit_vehicle_event;
+  cockpit_send(9,0,10);
+  CHECK(!menu(0,10,10) && !menu(7,10,10) && !menu(2,41,10));
+  CHECK(has(menu(1,10,11),"Waze guidance active"));
+  CHECK(has(menu(1,11,1209),"Waze guidance active"));
+  CHECK(has(menu(1,11,1210),"No verified guidance"));
+  CHECK(menu(1,0,1210) && has(menu(1,10,1211),"No verified guidance"));
+  cockpit_send(11,2,1211);
+  CHECK(has(menu(1,11,1211),"Waze guidance active"));
+  CHECK(!menu(1,41,1211) && !menu(1,UINT32_MAX,1211));
+  cockpit_send(12,1,1212);
+  CHECK(has(menu(1,10,1212),"BMW navigation active"));
+  cockpit_send(12,0,1213);
+  CHECK(has(menu(1,10,1213),"No verified guidance"));
+  CHECK(!menu(1,10,1212)); // Backwards clock on re-entry
+  const char *const labels[]={"Map 1","Auto","Off","Off"};
+  for (unsigned i=2;i<=5;++i) {
+    CHECK(has(menu(i,10,2000),"Unknown"));
+    CHECK(!menu(i,23,2000) && !menu(i,25,2000) && !menu(i,29,2000));
+    const char *value=menu(i,41,2001);
+    CHECK(has(value,labels[i-2]) && has(value,"\"reads\":1"));
+    CHECK(has(menu(i,11,4000),labels[i-2]));
+    CHECK(has(menu(i,11,4001),"Unknown"));
+    CHECK(menu(i,0,4001) && !menu(i,41,4002));
+    CHECK(has(menu(i,10,4002),"Unknown"));
+    CHECK(has(menu(i,41,4003),labels[i-2]));
+  }
+  CHECK(has(menu(6,10,5000),"Read engine codes"));
+  CHECK(!menu(6,29,5001) && !menu(6,41,5001) && !menu(6,27,5001));
+  CHECK(has(menu(6,23,5002),"A00100"));
+  const char *second=menu(6,29,5003);
+  CHECK(has(second,"A00500") && has(second,"\"reads\":1") && !has(second,"A00100"));
+  CHECK(has(menu(6,29,5004),"A00100"));
+  CHECK(!app().data.submissions && !app().data.clears);
+  cockpit_send(9,3,5010);
+  CHECK(menu(6,10,5010) && !has(menu(6,23,5011),"A00100"));
+  CHECK(menu(3,10,5010) && has(menu(3,41,5011),"Unknown"));
+  cockpit_send(9,0,5012);
+  CHECK(!menu(3,41,5012) && menu(3,10,5012));
+  CHECK(has(menu(3,41,5012),"Auto"));
+  app().data.lostMode=true;
+  CHECK(has(menu(3,41,5012),"Unknown"));
+  cockpit_send(9,0,5013);
+  CHECK(has(cockpit_send(9,5,5013),"\"scenario\":0"));
+  // An owner that cannot paint must retire its callbacks and stop dispatch.
+  MenuScreen broken(fail_model);
+  Text output(tiny,sizeof tiny);
+  broken.output=&output;
+  broken.bind(f15_vehicle_routes[0]);
+  CHECK(!broken.begin() && !broken.entry.selected());
+  CHECK(!broken.entry.disconnect());
+}
+
 int main() {
   test_local_clip();
   test_local_frame();
@@ -435,5 +499,6 @@ int main() {
   faults_and_import();
   check_providers();
   menu_binding();
+  vehicle_entries();
   std::printf("Suite: %u checks, including native ID6 actions and the browser entry points.\n",checks);
 }
