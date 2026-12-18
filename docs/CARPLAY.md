@@ -72,6 +72,16 @@ Use heap or static storage for the large frame buffers. The host event loop can 
 - Compressed units are limited to 1 MiB and require a three- or four-byte Annex B start code and a following byte. The decoder owns syntax validation. On damage or two seconds without a picture, the optional callback requests a keyframe at most once per two seconds. Three unanswered requests end recovery on the next deadline. No vehicle or phone action is automatic outside the supplied callbacks.
 - A fresh picture that removes a turn also proves the decoder is still delivering pictures. A gap between turns can last longer than the recovery deadline. The [between-turns test](../tests/carplay.cpp) replays twenty seconds of blank maps, a new turn and a real stall. It checks that blank frames keep the stream alive while the HUD stays free and that a duplicate cannot postpone recovery.
 
+### Delayed video
+
+The picture's **capture time** decides the order of valid turns and blanks. A blank captured at 60 ms may reach the player at 100 ms. A later turn captured at 100 ms and delivered at 140 ms is still eligible. A repeated picture from 60 ms or earlier cannot bring the old arrow back.
+
+The **host clock** controls faults and timeouts. If a stale card expires at 1,220 ms, the player discards anything captured up to and including that tick, even a blocked replacement. A renderer rejection uses the same rule. A duplicate, an unrelated feed or a decoder waiting for more data can age a pending card without retrying it. Use a regular timer tick to retry while the card is fresh.
+
+After releasing its own card, the player can take time to reopen its display client. If a timer sees pending capabilities, the next eligible turn can still appear when capabilities return. If the player dropped pictures while waiting, all pictures captured up to that event remain blocked. An intervening factory takeover or changed display generation ends the route.
+
+The [provider tests](../tests/carplay.cpp) run these sequences on both the decoded and compressed paths. The [VideoToolbox test](../tests/video_mac.cpp) models a one-second delivery delay on all ten blanks and verifies that the decoder receives every access unit. The timestamps and delay are synthetic. Actual F15 latency remains unknown.
+
 ## Handling provider failures
 
 The optional final argument is a [diagnostic sink](../src/f15_rescue.h). Its `save` function receives a context pointer and a borrowed `const f15_incident*`. Copy the record synchronously, return 1 only when saved and keep the context valid through destruction. The adapter opens no files and sends no telemetry.

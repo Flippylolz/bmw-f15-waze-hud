@@ -104,6 +104,81 @@ void stream_tests(const f15::Selection& cfg,const std::vector<uint8_t>& first,
   EXPECT(push(b,230)==Delivery::Ignored);
   Input new_a(first);
 
+  // A repeated callback cannot deliver a pending card. A real timer can.
+  s=open();
+  sink.answer=0;
+  EXPECT(push(new_a,100)==Delivery::Busy);
+  sink.answer=1;
+  auto dupe=new_a.frame(100);
+  dupe.picture=nullptr;
+  EXPECT(s->step(cfg,&dupe,120)==Delivery::Waiting && sink.pictures==1);
+  dupe.captured_ms=99;
+  EXPECT(s->step(cfg,&dupe,121)==Delivery::Waiting && s->pending());
+  auto buffering=b.frame(121);
+  buffering.status=0;
+  buffering.picture=nullptr;
+  EXPECT(s->step(cfg,&buffering,121)==Delivery::Waiting && sink.pictures==1);
+  EXPECT(s->step(cfg,nullptr,122)==Delivery::Sent && sink.pictures==2);
+  auto delivered=b.frame(121);
+  EXPECT(s->step(cfg,&delivered,123)==Delivery::Sent && sink.last==newest);
+
+  // A valid no-turn picture sets the boundary at capture time. The next
+  // genuine turn can already be in the decoder queue when it arrives.
+  auto gap=blank.frame(150);
+  EXPECT(s->step(cfg,&gap,1150)==Delivery::Cleared && !s->expired());
+  auto following=b.frame(190);
+  EXPECT(s->step(cfg,&following,1190)==Delivery::Sent && sink.pictures==4);
+  EXPECT(s->step(cfg,nullptr,1390)==Delivery::Cleared && s->expired());
+  EXPECT(s->step(cfg,nullptr,1391)==Delivery::Waiting && !s->expired());
+
+  // Rejection drops *all* older work, including a queued item that the
+  // renderer rejected during a later retry. No delayed input can revive it.
+  for (int attempt=0;attempt<2;attempt++) {
+    s=open();
+    sink.answer=attempt==0?-1:0;
+    auto rejected=new_a.frame(100);
+    if (attempt==0) EXPECT(s->step(cfg,&rejected,350)==Delivery::Rejected);
+    else {
+      EXPECT(s->step(cfg,&rejected,110)==Delivery::Busy);
+      sink.answer=-1;
+      EXPECT(s->step(cfg,nullptr,350)==Delivery::Rejected);
+    }
+    const unsigned calls=sink.pictures;
+    sink.answer=1;
+    EXPECT(sink.ends==1 && !s->pending() && !s->showing());
+    for (auto captured:{349u,350u}) {
+      auto late=b.frame(captured);
+      EXPECT(s->step(cfg,&late,351)==Delivery::Waiting && sink.pictures==calls);
+    }
+    EXPECT(push(b,352)==Delivery::Sent && sink.pictures==calls+1);
+  }
+
+  // A busy source can deliver only unrelated or superseded video for a
+  // while. Host time still advances even when no new frame can be used.
+  for (auto feed:{Feed::Centre,Feed::Secondary}) {
+    for (int accepted=0;accepted<2;accepted++) {
+      s=open();
+      sink.answer=accepted;
+      EXPECT(push(new_a,100)==(accepted ? Delivery::Sent : Delivery::Busy));
+      other=new_a.frame(1000000);
+      other.feed=feed;
+      if (feed==Feed::Secondary) other.session=123;
+      // Neither this timestamp nor this borrowed picture may be consumed.
+      other.picture=nullptr;
+      EXPECT(s->step(cfg,&other,1299)==Delivery::Ignored);
+      EXPECT(s->showing()==bool(accepted) && s->pending()!=bool(accepted));
+      EXPECT(s->step(cfg,&other,1300)==Delivery::Cleared);
+      EXPECT(!s->showing() && !s->pending() && sink.pictures==1 && sink.ends==1);
+      EXPECT(s->step(cfg,&other,1301)==Delivery::Ignored && sink.ends==1);
+      auto late=b.frame(1299);
+      EXPECT(s->step(cfg,&late,1302)==Delivery::Waiting && sink.pictures==1);
+      sink.answer=1;
+      EXPECT(push(b,1303)==Delivery::Sent && sink.last==newest);
+      EXPECT(s->step(cfg,&other,1304)==Delivery::Ignored);
+      EXPECT(s->step(cfg,nullptr,1303)==Delivery::Ended && !s->active() && sink.ends==2);
+    }
+  }
+
   // Newer unaccepted frames must never keep the old visible arrow alive.
   s=open();
   EXPECT(push(new_a,1000)==Delivery::Sent);
@@ -136,6 +211,13 @@ void stream_tests(const f15::Selection& cfg,const std::vector<uint8_t>& first,
   occupied.state=State::Occupied;
   EXPECT(s->step(occupied,nullptr,120,true)==Delivery::Yielded && !s->pending());
   EXPECT(!s->active() && !sink.ends && sink.pictures==1 && sink.idles==1);
+  // Factory takeover still wins if a foreign picture coincides with expiry.
+  s=open();
+  EXPECT(push(b,100)==Delivery::Sent);
+  other=b.frame(1300);
+  other.feed=Feed::Centre;
+  EXPECT(s->step(occupied,&other,1300)==Delivery::Yielded);
+  EXPECT(!s->active() && !s->showing() && !sink.ends && sink.pictures==1 && sink.idles==1);
   s=open();
   auto incompatible=cfg;
   incompatible.state=State::Incompatible;

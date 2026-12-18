@@ -73,7 +73,21 @@ make host-lib build/deck_view
 build/deck_view
 ```
 
-For the separate framework compatibility check, use a checkout of [iDriveDeck installer-v0.7.20](https://github.com/inotbarnacle/iDriveDeck/releases/tag/installer-v0.7.20), pinned to [ce31e123ec4a20b44a8579f2da3d5a0af8463de1](https://github.com/inotbarnacle/iDriveDeck/tree/ce31e123ec4a20b44a8579f2da3d5a0af8463de1/source). The following command reads the local files, including the license one directory above `native`.
+## Menu and guidance on one clock
+
+The [C++98 menu test](../tests/deck_compat.cpp) shares a simulated monotonic clock with the [C++14 CarPlay session](../tests/carplay.cpp). A [test-only C interface](../tests/deck_route.h) carries scripted events and counters. The route uses two different synthetic I420 images, the F15 encoder and a simulated HUD. The two apps take turns using the same fake dispatcher.
+
+| Action | Expected result |
+| --- | --- |
+| Open EngineCodes and request a report | The phone source and display remain unopened. An independent route event starts guidance. |
+| Page the report, hide and close EngineCodes | The first card stays visible. No extra readback, picture or release occurs. |
+| Refresh settings once, then hide the menu | The HUD retains its card at 1,199 ms, withdraws it at 1,200 ms and accepts the second turn at 1,201 ms. No hidden menu update occurs. |
+| Show settings at 1,999 ms, then repaint at 2,000 ms | The simulated Map 3 changes to Unknown without another read. The second turn is still current. |
+| Start factory guidance during readback, close settings and deliver a late picture | The session yields without clearing the new owner's area. Neither display receives a late update. |
+
+These intervals are independent software limits. The replay exercises serial callbacks on a desktop. It cannot establish physical display timing, thread safety or a working phone session.
+
+To run it locally, use a checkout of [iDriveDeck installer-v0.7.20](https://github.com/inotbarnacle/iDriveDeck/releases/tag/installer-v0.7.20), pinned to [ce31e123ec4a20b44a8579f2da3d5a0af8463de1](https://github.com/inotbarnacle/iDriveDeck/tree/ce31e123ec4a20b44a8579f2da3d5a0af8463de1/source). The following command reads the local files, including the license one directory above `native`.
 
 ```sh
 make host-lib
