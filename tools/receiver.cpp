@@ -75,7 +75,7 @@ struct Record {
     stamp=be(header+16,8);
     size=size_t(be(header+24,4));
     if (std::memcmp(header,"F15\1",4) || be(header+6,2)!=F15_CP_STREAM ||
-        !session || stamp>now || now-stamp>=MaxAgeMs) return false;
+        !session || !stamp || stamp>now || now-stamp>=MaxAgeMs) return false;
     switch (type) {
       case Open: return size==0 && flag>=1 && flag<=4;
       case Observation: return size==Receipt && (flag==1 || flag==2);
@@ -156,7 +156,10 @@ struct Bench {
     if (h264) c.keyframe=key;
     if (!f15_cp_open(&host,&c)) throw F15_STAGE_SETUP;
     result(f15_cp_step(&host,now,F15_CP_WAZE_ACTIVE,nullptr));
-    line(requested==F15_CP_WAZE_NORMAL ? "plan normal\n" : "plan full\n",now+WriteBudget);
+    // The output budget starts when the reply is ready. Initializing a cold
+    // host must never extend the original observation's freshness deadline.
+    line(requested==F15_CP_WAZE_NORMAL ? "plan normal\n" : "plan full\n",
+         std::min(time_ms()+WriteBudget,in.stamp+MaxAgeMs));
     next_tick=now+Tick;
   }
   void observation() {
@@ -206,9 +209,10 @@ struct Bench {
     }
   }
 
-  void run(bool want_pixels) {
+  void run(bool want_pixels,bool announce) {
     started=time_ms();
     pixels=want_pixels;
+    if (announce) line("listening 1\n",started+WriteBudget);
     take(in.header,Header);
     if (!in.parse(now) || in.type!=Open) throw F15_STAGE_INPUT;
     start();
@@ -249,8 +253,9 @@ int main(int argc,char** argv) {
     std::puts("f15-receiver 1 " F15_BUILD_ID " macOS bench");
     return 0;
   }
-  if (argc!=2 || (std::strcmp(argv[1],"--stream") && std::strcmp(argv[1],"--pixels"))) {
-    std::fputs("Usage: f15-receiver --version | --stream | --pixels\n",stderr);
+  if ((argc!=2 && (argc!=3 || std::strcmp(argv[2],"--announce"))) ||
+      (std::strcmp(argv[1],"--stream") && std::strcmp(argv[1],"--pixels"))) {
+    std::fputs("Usage: f15-receiver --version | (--stream | --pixels) [--announce]\n",stderr);
     return 2;
   }
   f15_incident incident{F15_INCIDENT_ABI,F15_AREA_CARPLAY,F15_STAGE_SETUP,F15_REASON_FAILURE,0};
@@ -259,7 +264,7 @@ int main(int argc,char** argv) {
     private_pipe(STDIN_FILENO);
     private_pipe(STDOUT_FILENO);
     std::unique_ptr<Bench> bench(new Bench);
-    bench->run(!std::strcmp(argv[1],"--pixels"));
+    bench->run(!std::strcmp(argv[1],"--pixels"),argc==3);
     return 0;
   } catch (const f15_incident& failure) {
     incident=failure;

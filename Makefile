@@ -157,8 +157,10 @@ ci: ci-macos preview-browser
 ci-macos:
 	@$(MAKE) check-arm
 	@$(MAKE) check-arm-link
-	@$(MAKE) -j 4 D=build-memory SAN=1 verify receiver-test
-	@$(MAKE) -j 4 video receiver-test bench-package
+	@$(MAKE) -j 4 D=build-memory SAN=1 verify receiver
+	@$(MAKE) -j 4 D=build-memory SAN=1 receiver-test
+	@$(MAKE) -j 4 video bench-package
+	@$(MAKE) -j 4 receiver-test
 	@python3 -I -B tests/bench_package.py --stream
 	@$(MAKE) coverage
 	@$(MAKE) recovery-browser

@@ -283,7 +283,10 @@ def run():
                 env.pop(name, None)
             command("make", "-j", "4", "CC=clang", "CXX=clang++", "D=build", "COV=1",
                     "SAN=0", "verify", "build/fixturegen", "build/card_faults", "build/fixture_faults",
-                    "build/replay_faults", "build/cockpit.wasm", "receiver-test", "bench-release", env=env)
+                    "build/replay_faults", "build/cockpit.wasm", "receiver", "bench-release", env=env)
+            # Run the live deadline checks without competing with other suites.
+            command("make", "-j", "4", "CC=clang", "CXX=clang++", "D=build", "COV=1",
+                    "SAN=0", "receiver-test", env=env)
             # Make an obsolete member in this disposable release archive.
             # Rebuilding must discard it even if the archive looks up to date.
             archive = stage / "build-release" / "libf15_carplay.a"

@@ -25,6 +25,8 @@ Use one child process per route. Provide dedicated, private local stdin and stdo
 - `f15-receiver --pixels` adds a deadline and the private BGRA image after every `bitmap` line. Only use this with an authorized consumer. Do not pipe this into a public log.
 - `f15-receiver --version` prints the protocol, build identifier and Mac bench designation. It reads no input.
 
+For either streaming mode, append `--announce` to receive `listening 1\n` on stdout after the receiver initializes its local pipes and buffers. Consume this one line first. Then observe the current route and send Open with its true timestamp. A slow process launch should never make a stale sample look new. The announcement carries no phone, layout or display confirmation. Without the option the first response remains the plan.
+
 Each record begins with 28 bytes in network byte order. The Python format is `>4sBBHQQI`. Do not send a native structure with alignment padding.
 
 | Field | Bytes | Meaning |
@@ -33,7 +35,7 @@ Each record begins with 28 bytes in network byte order. The Python format is `>4
 | Type and flag | 1 + 1 | See record table |
 | Stream | 2 | Secondary stream 111 |
 | Session | 8 | Nonzero and fixed for the lifetime of the child |
-| Time | 8 | Local monotonic milliseconds of the actual observation or capture |
+| Time | 8 | Nonzero local monotonic milliseconds of the actual observation or capture |
 | Payload length | 4 | Bytes after this header |
 
 Use `time.clock_gettime_ns(time.CLOCK_MONOTONIC) // 1_000_000` on the same Mac. Other clocks, including the default Python monotonic clock on some versions of macOS, can have a different origin. A remote timestamp needs an independently established clock mapping. Never stamp a queued sample on receipt. Missing, future or stale evidence stops the stream.

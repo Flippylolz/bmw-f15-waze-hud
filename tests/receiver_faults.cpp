@@ -167,6 +167,21 @@ void boundaries() {
   ms=0;
 }
 
+void initial_plan() {
+  // Simulate descheduling between consuming Open and preparing the reply.
+  // A slow but fresh route can start. At the exact expiry it cannot.
+  for (const uint64_t delay:{uint64_t(WriteBudget+1),uint64_t(MaxAgeMs)}) {
+    std::unique_ptr<Bench> s(new Bench);
+    s->now=s->in.stamp=1;
+    s->in.flag=1;
+    s->in.session=8;
+    ms=s->now+delay;
+    if (delay<MaxAgeMs) s->start();
+    else fails([&]{ s->start(); },F15_STAGE_OUTPUT);
+  }
+  ms=0;
+}
+
 void interrupted_picture() {
   // Force a write failure after a successful conversion. A decoder success
   // cannot make a partially delivered preview valid.
@@ -174,6 +189,9 @@ void interrupted_picture() {
   auto& r=s->in;
   const uint8_t open[Header]={'F','1','5',1,Open,1,0,111,0,0,0,0,0,0,0,9};
   std::memcpy(r.header,open,Header);
+  assert(!r.parse(ms));
+  r.header[23]=1;
+  s->now=ms=1;
   assert(r.parse(ms));
   s->start();
   const uint8_t view[Receipt]={1,1,1,1,1,32,0,150,1,30,0,150,0,0,0,0};
@@ -233,6 +251,7 @@ void check_ownership() {
 
 int main() {
   boundaries();
+  initial_plan();
   interrupted_picture();
   check_ownership();
   char app[]="f15-receiver", option[]="--stream", other[]="--invalid";
