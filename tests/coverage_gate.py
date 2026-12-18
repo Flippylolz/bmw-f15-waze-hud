@@ -20,7 +20,8 @@ C_EXTENSIONS = {".c", ".h", ".cc", ".cpp", ".hpp", ".cxx", ".m", ".mm"}
 BINS = ("lab", "most", "profiles", "card", "fixturegen", "card_faults", "fixture_faults",
         "carplay", "controls", "faults", "idrive", "suite", "host", "host98", "host_rescue",
         "deck_view", "recovery", "recovery_io", "replay", "replay_faults", "menu_replay",
-        "carplay_host", "carplay_host98", "arbiter_compat", "mac_decoder", "f15-receiver", "receiver_faults")
+        "carplay_host", "carplay_host98", "arbiter_compat", "receiver_reader", "receiver_writer",
+        "mac_decoder", "f15-receiver", "receiver_faults")
 
 
 def require(ok, message):
@@ -297,7 +298,8 @@ def run():
             command("make", "-j", "4", "bench-release", env=env)
             members = command("ar", "-t", str(archive), capture=True).splitlines()
             require([m for m in members if not m.startswith("__.SYMDEF")] ==
-                    ["f15_carplay_host.o", "f15_6wa.o", "f15_mac_decoder.o"], "unexpected SDK member")
+                    ["f15_carplay_host.o", "f15_6wa.o", "f15_receiver_reader.o",
+                     "f15_receiver_writer.o", "f15_mac_decoder.o"], "unexpected SDK member")
             redraw = stage / "build" / "redraw"
             (redraw / "fixtures").mkdir(parents=True)
             command(str(stage / "build" / "fixturegen"), cwd=redraw,

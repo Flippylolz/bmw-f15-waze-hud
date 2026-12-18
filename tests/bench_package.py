@@ -67,6 +67,63 @@ def check_sdk(home, work):
         subprocess.run([str(executable)], cwd=work, check=True)
 
 
+def check_runner(target, expected, checker, home, work, stream):
+    # Measure the source and exercise the exact distributed copy separately.
+    tool = PACK["CHECKER"]
+    args = [str(target), expected]
+    with patch.object(sys, "argv", [str(tool), *args]):
+        runpy.run_path(str(tool), run_name="__main__")
+    for bad in ([], [str(target), "f" * 64]):
+        with patch.object(sys, "argv", [str(tool), *bad]):
+            try:
+                runpy.run_path(str(tool), run_name="__main__")
+            except SystemExit as exc:
+                assert "Bench check failed" in str(exc)
+            else:
+                raise AssertionError("Invalid self-test invocation")
+    session = runpy.run_path(str(tool))["test_session"]
+    with patch.object(subprocess, "Popen") as start:
+        child = start.return_value.__enter__.return_value
+        child.poll.return_value = None
+        with patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("synthetic", 7)):
+            try:
+                session("fake", "test", "end", {})
+            except subprocess.TimeoutExpired:
+                child.kill.assert_called_once_with()
+            else:
+                raise AssertionError("Missing timeout")
+    if stream:
+        # A partial extraction must never print the local working path.
+        incomplete = work / "incomplete-private-copy"
+        incomplete.mkdir(mode=0o700)
+        alone = incomplete / "bench_check.py"
+        alone.write_bytes(checker.read_bytes())
+        failure = subprocess.run([sys.executable, "-I", "-B", str(alone), *args],
+                                 cwd=work, text=True, capture_output=True, timeout=10)
+        assert failure.returncode != 0 and not failure.stdout
+        assert failure.stderr.startswith("Bench check failed.") and "Traceback" not in failure.stderr
+        assert str(work) not in failure.stderr and incomplete.name not in failure.stderr
+        command = [sys.executable, "-I", "-B", str(checker), *args]
+        result = subprocess.run(command, cwd=work, text=True, capture_output=True, timeout=90)
+        assert result.returncode == 0 and result.stdout.startswith("Mac bench passed.") and not result.stderr
+        probe = home / "receiver_check.c"
+        original = probe.read_bytes()
+        probe.write_bytes(original + b"\n")
+        try:
+            result = subprocess.run(command, cwd=work, text=True, capture_output=True, timeout=10)
+            assert result.returncode != 0 and not result.stdout and "Bench check failed" in result.stderr
+        finally:
+            probe.write_bytes(original)
+        # Also link and run a legacy caller with the published C objects.
+        compare = work / "echo-check.o"
+        legacy = work / "old-client"
+        subprocess.run(["c++", "-std=c++98", "-x", "c++", "-Werror", "-Wall", "-Wextra",
+                        "-pedantic-errors", "-c", str(probe), "-o", str(compare)], check=True)
+        subprocess.run(["c++", str(compare), str(home / "libf15_carplay.a"), "-o", str(legacy)], check=True)
+        for reason in ("end", "factory", "yield"):
+            session(home / "f15-receiver", legacy, reason, {"cwd": work})
+
+
 def check_install(archive, *, stream):
     arch, expected, raw = PACK["assemble"]()
     assert raw == archive.read_bytes()
@@ -77,7 +134,7 @@ def check_install(archive, *, stream):
             folder.mkdir(mode=0o700)
         prefix = "f15-bench/"
         expected_files = {"payload/" + name for name in (*RULES["FILES"], "manifest.json")}
-        expected_files.add("bench_install.py")
+        expected_files.update(("bench_install.py", "bench_check.py"))
         with zipfile.ZipFile(BytesIO(raw)) as z:
             assert z.testzip() is None
             assert sorted(z.namelist()) == sorted(prefix + name for name in expected_files)
@@ -87,7 +144,9 @@ def check_install(archive, *, stream):
                 assert info.external_attr >> 16 == 0o100600
                 (extracted / name).write_bytes(z.read(info))
         installer = extracted / "bench_install.py"
+        checker = extracted / "bench_check.py"
         assert installer.read_bytes() == PACK["INSTALLER"].read_bytes()
+        assert checker.read_bytes() == PACK["CHECKER"].read_bytes()
         source = extracted / "payload"
         home = target / RULES["APP"] / expected
 
@@ -103,7 +162,9 @@ def check_install(archive, *, stream):
         command("install", "ACTIVE")
         metadata = json.loads((home / "build.json").read_text())
         assert metadata["arch"] == arch and metadata["vehicle"] is False
+        assert metadata["format"] == json.loads((home / "manifest.json").read_text())["format"] == 2
         assert metadata["installer_sha256"] == sha256(installer.read_bytes()).hexdigest()
+        assert metadata["checker_sha256"] == sha256(checker.read_bytes()).hexdigest()
         assert metadata["vendor_inventory_sha256"] == sha256((ROOT / "vendor/origins.json").read_bytes()).hexdigest()
         for guide in home.glob("*.md"):
             for dest in re.findall(r"\]\(([^)]+)\)", guide.read_text()):
@@ -113,6 +174,7 @@ def check_install(archive, *, stream):
         runpy.run_path(str(ROOT / "tests" / "run.py"))["check_imports"](receiver)
         version = subprocess.check_output([str(receiver), "--version"], cwd=work, timeout=10)
         assert version.decode() == "f15-receiver 1 " + metadata["build"] + " macOS bench\n"
+        check_runner(target, expected, checker, home, work, stream)
         if stream:
             check_sdk(home, work)
             checks = runpy.run_path(str(ROOT / "tests" / "receiver_checks.py"))

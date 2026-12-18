@@ -21,13 +21,15 @@ ifeq ($(RELEASE),1)
   COMMON += -O2 -g0 -mmacosx-version-min=14.0 "-ffile-prefix-map=$(CURDIR)=."
 endif
 MAC_FRAMEWORKS = -framework VideoToolbox -framework CoreVideo -framework CoreMedia -framework CoreFoundation
-CP_OBJECTS = $(D)/src/f15_carplay_host.o $(D)/$(CH)/src/render/f15_6wa.o
+CP_OBJECTS = $(D)/src/f15_carplay_host.o $(D)/$(CH)/src/render/f15_6wa.o \
+    $(D)/src/f15_receiver_reader.o $(D)/src/f15_receiver_writer.o
 BENCH_HUD = $(D)/$(CH)/src/svc/arbiter.o $(D)/$(CH)/src/profile/bmw_f15_6wa.o
 ifeq ($(shell uname -s),Darwin)
   CP_OBJECTS += $(D)/src/f15_mac_decoder.o
 endif
 .PHONY: all test check card
-SUITES = controls faults idrive suite host host98 host_rescue deck_view carplay carplay_host carplay_host98 arbiter_compat recovery recovery_io
+SUITES = controls faults idrive suite host host98 host_rescue deck_view carplay carplay_host carplay_host98 arbiter_compat \
+    receiver_reader receiver_writer recovery recovery_io
 all: $(D)/lab $(D)/profiles $(D)/most $(D)/card $(D)/replay $(D)/menu_replay $(addprefix $(D)/,$(SUITES))
 .PHONY: host-lib check-arm
 host-lib: $(D)/libf15_host.a
@@ -96,6 +98,8 @@ $(D)/tools/receiver.o $(D)/tests/receiver_faults.o: $(D)/f15_build.h
 $(D)/tools/receiver.o $(D)/tests/receiver_faults.o: COMMON += -include $(D)/f15_build.h
 $(D)/arbiter_compat: $(D)/tests/arbiter_compat.o $(D)/libf15_carplay.a $(BENCH_HUD)
 	@$(CXX) $(COMMON) $^ -o $@
+$(D)/receiver_reader $(D)/receiver_writer: $(D)/%: $(D)/tests/%.o $(D)/libf15_carplay.a
+	@$(CC) $(COMMON) $^ -o $@
 $(D)/f15-receiver: $(D)/tools/receiver.o $(D)/libf15_carplay.a $(D)/src/f15_recovery_file.o $(BENCH_HUD)
 	@$(CXX) $(COMMON) $^ $(MAC_FRAMEWORKS) -o $@
 $(D)/mac_decoder: $(D)/tests/mac_decoder.o
@@ -187,7 +191,10 @@ check-arm-link:
 	    $(D)/carplay-linux-host.o -o $(D)/carplay98-arm-linux
 	@$(CP_LINUX_LINK) tests/arbiter_compat.c $(CH)/src/svc/arbiter.c $(CH)/src/profile/bmw_f15_6wa.c \
 	    $(CH)/src/render/f15_6wa.c $(D)/carplay-linux-host.o -o $(D)/arbiter-arm-linux
+	@$(CP_LINUX_LINK) tests/receiver_reader.c src/f15_receiver_reader.c -o $(D)/reader-arm-linux
+	@$(CP_LINUX_LINK) tests/receiver_writer.c src/f15_receiver_writer.c -o $(D)/writer-arm-linux
 	@echo 'Linked C99, C++98 and ownership tests for ARMv7 Linux with musl (no execution).'
+	@echo 'Linked the pipe reader and writer tests for ARMv7 Linux with musl.'
 # Optional local execution. Send just the test executables to a local builder.
 check-arm-run: check-arm-link
 	@set -e; context=$$(docker context show); \
@@ -197,8 +204,10 @@ check-arm-run: check-arm-link
 	  dir=$$(mktemp -d "$(D)/arm-tests.XXXXXXXX"); \
 	  trap 'for f in "$$dir"/*-arm-linux; do test ! -f "$$f" || unlink "$$f"; done; rmdir "$$dir"' EXIT; \
 	  cp $(D)/carplay-arm-linux $(D)/carplay98-arm-linux $(D)/arbiter-arm-linux "$$dir/"; \
+	  cp $(D)/reader-arm-linux $(D)/writer-arm-linux "$$dir/"; \
 	  printf '%s\n' 'FROM scratch' 'COPY *-arm-linux /' 'USER 65534:65534' \
-	    'RUN ["/carplay-arm-linux"]' 'RUN ["/carplay98-arm-linux"]' 'RUN ["/arbiter-arm-linux"]' | \
+	    'RUN ["/carplay-arm-linux"]' 'RUN ["/carplay98-arm-linux"]' 'RUN ["/arbiter-arm-linux"]' \
+	    'RUN ["/reader-arm-linux"]' 'RUN ["/writer-arm-linux"]' | \
 	    docker --context "$$context" buildx build --builder "$$context" --no-cache --network=none \
 	      --progress=plain --platform=linux/arm/v7 --output=type=cacheonly -f - "$$dir"
 $(D)/cockpit.wasm: tools/cockpit.cpp src/f15_suite.hpp src/f15_controls.hpp src/f15_faults.hpp \

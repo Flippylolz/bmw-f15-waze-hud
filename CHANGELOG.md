@@ -1,5 +1,11 @@
 # Change log
 
+## Mac provider, display reader and installed self-test · 2026-12-18
+
+- Added [C99 and C++98 interfaces](docs/PIPE_SDK.md) for independent source observations, picture headers and incremental display updates. The reader retires expired images during partial input and accepts an independent command to revoke the preview.
+- Added an [optional installed check](docs/BENCH_INSTALL.md#optional-test-on-your-mac) that sends synthetic I420 and H.264 through the Mac receiver. It checks six output images and their deadlines and exercises route end, BMW priority and competing guidance.
+- The new package includes both interfaces. Its installer verifies and switches between the original and expanded inventories. The receiver protocol remains at version 1. Vehicle deployment and a live Waze source remain unverified.
+
 ## Display priority and 32-bit compatibility · 2026-12-18
 
 - Added an optional [startup announcement](docs/RECEIVER.md#process-contract-version-1). A sender can wait for the local receiver before taking a fresh route observation. The original observation and picture deadlines remain in force.

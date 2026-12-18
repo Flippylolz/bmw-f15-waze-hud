@@ -14,6 +14,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools"
 INSTALLER = TOOLS / "bench_install.py"
+CHECKER = TOOLS / "bench_check.py"
 RULES = runpy.run_path(str(INSTALLER))
 require = RULES["require"]
 
@@ -23,9 +24,12 @@ def inputs():
     where = {}
     for folder, names in (
         ("build-release", ("f15-receiver", "libf15_carplay.a")),
-        ("src", ("f15_carplay_host.h", "f15_rescue.h", "f15_mac_decoder.h")),
+        ("src", ("f15_carplay_host.h", "f15_rescue.h", "f15_mac_decoder.h",
+                 "f15_receiver_reader.h", "f15_receiver_writer.h")),
+        ("tests", ("receiver_check.c",)),
         ("vendor/clusterhud/include", ("clusterhud.h",)),
-        ("docs", ("BENCH_INSTALL.md", "CARPLAY_HOST.md", "MAC_DECODER.md", "RECEIVER.md", "cockpit.html")),
+        ("docs", ("BENCH_INSTALL.md", "CARPLAY_HOST.md", "MAC_DECODER.md", "RECEIVER.md",
+                  "PIPE_SDK.md", "cockpit.html")),
         (".", ("SOURCES.md",)),
     ):
         for name in names:
@@ -69,15 +73,18 @@ def assemble():
         for marker in (os.fsencode(ROOT), b"/Users/", b"/private/var/", b"__llvm_prf", b"__asan_"):
             require(marker not in body)
     script = read(INSTALLER)
+    checker = read(CHECKER)
     origins = read(ROOT / "vendor" / "origins.json")
-    metadata = {"arch": arch, "build": build, "format": 1, "host": "macOS", "minimum": "14.0",
+    metadata = {"arch": arch, "build": build, "format": 2, "host": "macOS", "minimum": "14.0",
                 "vendor_inventory_sha256": sha256(origins).hexdigest(),
+                "checker_sha256": sha256(checker).hexdigest(),
                 "installer_sha256": sha256(script).hexdigest(), "target": "local-bench", "vehicle": False}
     data["build.json"] = (json.dumps(metadata, sort_keys=True, indent=2) + "\n").encode()
     manifest = RULES["manifest"](data)
     data["manifest.json"] = manifest
     files = {"payload/" + name: body for name, body in data.items()}
     files[INSTALLER.name] = script
+    files[CHECKER.name] = checker
     stream = BytesIO()
     with zipfile.ZipFile(stream, "w") as archive:
         for name in sorted(files):

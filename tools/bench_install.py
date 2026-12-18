@@ -9,12 +9,13 @@ import re
 import stat
 import sys
 
-FILES = (
+LEGACY_FILES = (
     "f15-receiver", "libf15_carplay.a", "f15_carplay_host.h", "f15_rescue.h",
     "clusterhud.h", "HUDPLUS-LICENSE", "HUDPLUS-NOTICE", "CARPLAY-LICENSE", "CARPLAY-NOTICE",
     "CLUSTERHUD-LICENSE", "SOURCES.md", "CARPLAY_HOST.md", "RECEIVER.md",
     "BENCH_INSTALL.md", "cockpit.html", "build.json", "f15_mac_decoder.h", "MAC_DECODER.md",
 )
+FILES = LEGACY_FILES + ("f15_receiver_reader.h", "f15_receiver_writer.h", "receiver_check.c", "PIPE_SDK.md")
 APP = "f15-carplay-bench"
 MARKER = "current"
 MANIFEST = "manifest.json"
@@ -30,16 +31,24 @@ def require(ok):
         raise ValueError
 
 
+def schema(names):
+    """Keep earlier verified builds reachable. No partial or mixed inventories."""
+    if names == set(LEGACY_FILES):
+        return 1, LEGACY_FILES
+    require(names == set(FILES))
+    return 2, FILES
+
+
 def manifest(data):
     """Build the exact inventory from file bytes. Never parse names out of a package."""
-    require(set(data) == set(FILES))
+    version, files = schema(set(data))
     records = {}
-    for name in FILES:
+    for name in files:
         body = data[name]
         require(0 < len(body) <= MAX_FILE)
         records[name] = {"bytes": len(body), "sha256": hashlib.sha256(body).hexdigest()}
     require(sum(len(value) for value in data.values()) <= MAX_BUNDLE)
-    result = json.dumps({"format": 1, "files": records}, sort_keys=True, separators=(",", ":"))
+    result = json.dumps({"format": version, "files": records}, sort_keys=True, separators=(",", ":"))
     return (result + "\n").encode("ascii")
 
 
@@ -120,12 +129,14 @@ def inventory(fd, limit):
 
 def payload(fd, expected, installed=True):
     before = stamp(os.fstat(fd))
-    require(inventory(fd, len(FILES) + 1) == {*FILES, MANIFEST})
+    names = inventory(fd, len(FILES) + 1)
+    require(MANIFEST in names)
+    _, files = schema(names - {MANIFEST})
     record = read(fd, MANIFEST, 4096, installed)
     require(hashlib.sha256(record).hexdigest() == expected)
     data = {}
     remaining = MAX_BUNDLE
-    for name in FILES:
+    for name in files:
         data[name] = read(fd, name, min(remaining, MAX_FILE), installed)
         remaining -= len(data[name])
     require(record == manifest(data) and stamp(os.fstat(fd)) == before)
