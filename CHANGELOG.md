@@ -1,5 +1,11 @@
 # Change log
 
+## Independent My Vehicle pages · 2026-12-18
+
+- Added a [read-only prototype](https://flippylolz.github.io/bmw-f15-waze-hud/#prototype) beside the existing Demo. Six proposed entries share titles, order and targets with the original [English and Russian XML](hmi/my-vehicle/README.md).
+- Added [direct display callbacks](docs/MY_VEHICLE.md), typed visibility handling, explicit reads, expiry, failure isolation and a scripted handoff between Waze and factory guidance. The browser and native tests use the same read-only code.
+- Added an [offline reference comparison](docs/MENU_PROFILE.md) and a [parked menu worksheet](docs/MY_VEHICLE.md#parked-menu-worksheet) to the [backup checklist](docs/BACKUPS.md). Live menu registration and vehicle installation remain unverified.
+
 ## Six BMW tiles and My Vehicle · 2026-12-18
 
 - The [preview](https://flippylolz.github.io/bmw-f15-waze-hud/) now opens the first of two BMW pages with **My Vehicle** highlighted. Swipe, use the arrows or select a page indicator. The original configurable tiles remain under **Shortcuts**.

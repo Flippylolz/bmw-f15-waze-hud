@@ -17,6 +17,8 @@ struct deck_counts {
 extern "C" {
 #endif
 void deck_replay(struct deck_route *route);
+void deck_guidance_replay(struct deck_route *route);
+uint64_t deck_guidance_expires_ms(const struct deck_route *route, uint64_t now);
 struct deck_counts deck_step(struct deck_route *route, uint64_t now, enum deck_input input);
 #ifdef __cplusplus
 }

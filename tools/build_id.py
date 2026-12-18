@@ -9,6 +9,7 @@ def build_id():
     digest = sha256()
     files = {ROOT / p for p in ("Makefile", "docs/assets/x5-silver.webp", "vendor/carplay/bar_crop.hpp",
                                  "vendor/carplay/secondary.hpp", "vendor/clusterhud/src/render/f15_6wa.c")}
+    files.update((ROOT / "hmi" / "my-vehicle").glob("*/*.xml"))
     for subtree in ("src", "tools"):
         files.update(p for p in (ROOT / subtree).rglob("*")
                      if p.suffix in {".c", ".cpp", ".h", ".hpp", ".html"})

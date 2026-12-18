@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 C_EXTENSIONS = {".c", ".h", ".cc", ".cpp", ".hpp", ".cxx", ".m", ".mm"}
 BINS = ("lab", "most", "profiles", "card", "fixturegen", "card_faults", "fixture_faults",
         "carplay", "controls", "faults", "idrive", "suite", "host", "host98", "host_rescue",
-        "deck_view", "recovery", "recovery_io", "replay", "replay_faults", "menu_replay",
+        "deck_view", "vehicle_dispatch", "recovery", "recovery_io", "replay", "replay_faults", "menu_replay",
         "carplay_host", "carplay_host98", "arbiter_compat", "receiver_reader", "receiver_writer",
         "mac_decoder", "f15-receiver", "receiver_faults")
 
@@ -161,7 +161,7 @@ def measured_python():
     execute("audit.py")
     execute("build_id.py")
     for suite in ("upstream.py", "refresh_pr.py", "scan_cases.py", "route_check.py", "backup_check.py",
-                  "bench_install.py", "bench_package.py"):
+                  "bench_install.py", "bench_package.py", "menu_descriptors.py", "menu_profile.py"):
         runpy.run_path(str((Path("tests") / suite).resolve()), run_name="__main__")
     execute("preview.py", error="Run make preview")
     execute("preview.py", "other", "--check", error="Expected a local build")
@@ -268,7 +268,7 @@ def run():
     original = Path.cwd()
     with tempfile.TemporaryDirectory(prefix="f15-coverage-") as tmp:
         stage = Path(tmp).resolve()
-        for directory in ("src","tools","tests","docs","patches","fixtures","vendor"):
+        for directory in ("src","tools","tests","docs","hmi","patches","fixtures","vendor"):
             shutil.copytree(ROOT / directory, stage / directory,
                             ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
         for file in ("Makefile", "SOURCES.md"):

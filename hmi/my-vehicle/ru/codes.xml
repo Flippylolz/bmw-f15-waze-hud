@@ -1,0 +1,120 @@
+<?xml version='1.0' encoding='utf-8'?>
+<pluginApps>
+  <pluginApp applicationType="VehicleInformation" applicationWeight="235" text="Ошибки двигателя">
+    <entryButton id="1" action="10">
+      <properties>
+        <property id="23" value="2" />
+      </properties>
+    </entryButton>
+    <actions>
+      <hmiAction id="10" target="101" />
+      <raAction id="23" />
+      <raAction id="29" />
+    </actions>
+    <models>
+      <raDataModel id="80" modelType="Richtext" />
+      <raDataModel id="81" modelType="Richtext" />
+      <raDataModel id="91" modelType="Richtext" />
+      <raDataModel id="82" modelType="Richtext" />
+      <raDataModel id="92" modelType="Richtext" />
+      <raDataModel id="83" modelType="Richtext" />
+      <raDataModel id="93" modelType="Richtext" />
+      <raDataModel id="84" modelType="Richtext" />
+      <raDataModel id="94" modelType="Richtext" />
+    </models>
+    <hmiStates>
+      <hmiState id="101" text="Ошибки двигателя">
+        <components>
+          <label id="380" model="80">
+            <properties>
+              <property id="20" value="64" />
+              <property id="21" value="16" />
+              <property id="9" value="1024" />
+              <property id="10" value="56" />
+            </properties>
+          </label>
+          <label id="381" model="81">
+            <properties>
+              <property id="20" value="64" />
+              <property id="21" value="80" />
+              <property id="9" value="288" />
+              <property id="10" value="56" />
+            </properties>
+          </label>
+          <label id="391" model="91">
+            <properties>
+              <property id="20" value="368" />
+              <property id="21" value="80" />
+              <property id="9" value="720" />
+              <property id="10" value="56" />
+            </properties>
+          </label>
+          <label id="382" model="82">
+            <properties>
+              <property id="20" value="64" />
+              <property id="21" value="144" />
+              <property id="9" value="288" />
+              <property id="10" value="56" />
+            </properties>
+          </label>
+          <label id="392" model="92">
+            <properties>
+              <property id="20" value="368" />
+              <property id="21" value="144" />
+              <property id="9" value="720" />
+              <property id="10" value="56" />
+            </properties>
+          </label>
+          <label id="383" model="83">
+            <properties>
+              <property id="20" value="64" />
+              <property id="21" value="208" />
+              <property id="9" value="288" />
+              <property id="10" value="56" />
+            </properties>
+          </label>
+          <label id="393" model="93">
+            <properties>
+              <property id="20" value="368" />
+              <property id="21" value="208" />
+              <property id="9" value="720" />
+              <property id="10" value="56" />
+            </properties>
+          </label>
+          <label id="384" model="84">
+            <properties>
+              <property id="20" value="64" />
+              <property id="21" value="272" />
+              <property id="9" value="288" />
+              <property id="10" value="56" />
+            </properties>
+          </label>
+          <label id="394" model="94">
+            <properties>
+              <property id="20" value="368" />
+              <property id="21" value="272" />
+              <property id="9" value="720" />
+              <property id="10" value="56" />
+            </properties>
+          </label>
+          <button id="223" action="23" text="Считать коды">
+            <properties>
+              <property id="20" value="64" />
+              <property id="21" value="352" />
+              <property id="9" value="496" />
+              <property id="10" value="56" />
+            </properties>
+          </button>
+          <button id="229" action="29" text="Следующая страница">
+            <properties>
+              <property id="20" value="592" />
+              <property id="21" value="352" />
+              <property id="9" value="496" />
+              <property id="10" value="56" />
+            </properties>
+          </button>
+        </components>
+      </hmiState>
+    </hmiStates>
+  </pluginApp>
+</pluginApps>

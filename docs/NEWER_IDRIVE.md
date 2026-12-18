@@ -18,6 +18,8 @@ BMW’s [upgrade guidance](https://www.bmw.co.uk/uk/s/article/old-idrive-to-idri
 
 ## What survives the move back to ID6
 
+The [read-only My Vehicle prototype](MY_VEHICLE.md) keeps the six main tiles and opens one proposed feature per row. ID6 controls how each app is sorted and which factory previews remain visible. The exact order, sidebar and controller behavior still require a matching head-unit test.
+
 **Keep the control in its familiar place.** [BMW documents split screen on the tiled ID6 system](https://faq.bmwusa.com/s/article/BMW-iDrive-Displays-and-operation-Split-screen-activate-euW4r?language=en_US). [OS 7 can put a route preview in the split area](https://faq.bmwusa.com/s/article/FAQ-Route-Guidance-Information-OS-7-BMW-USA-9pAf8?language=en_US). The [F15 preview](COCKPIT.md#split-screen-and-favorites) borrows both ideas. Choose **Options** to keep an actual demo map or an original white arrow beside settings and diagnostics. The pane distinguishes approaching one junction from making the next turn. It never generates lane advice.
 
 **Make destinations easy to reach.** [BMW’s OS 7 favorites](https://faq.bmwusa.com/s/article/FAQ-How-to-Set-Favorite-Buttons-in-my-BMW-BMW-USA-ZyJ0V?language=en_US) use physical buttons. [The OS X iX3 supports eight on-screen shortcuts](https://faq.bmwusa.com/s/article/BMW-iX3-from-112025-BMW-Operating-System-X-Operation-Quick-access-Shortcuts-xs5pB?language=en_US). Eight visible keys in the simulator open views, with a matching keyboard shortcut for each. They carry no action or confirmation data. An automatic map change or fault clear would have different consequences from opening a view.

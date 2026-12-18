@@ -4,6 +4,7 @@
 
 namespace f15 {
 namespace controls {
+constexpr uint64_t FreshMs=2000;
 
 // Menu choices only. Never pass these ordinals through to a vehicle.
 enum class Choice : uint8_t {
@@ -63,6 +64,11 @@ class Controller {
 
   Status disconnect() {
     retired=session;
+    return hide();
+  }
+  // A display can lose focus while its provider stays connected. Forget
+  // the displayed value but retain the high-water marks for the next read.
+  Status hide() {
     target=Choice::Unknown;
     return forget(Status::Unavailable);
   }
@@ -138,7 +144,6 @@ class Controller {
   }
 
  private:
-  static constexpr uint64_t FreshMs=2000;
   const Provider io;
   Snapshot view{};
   Choice target=Choice::Unknown;

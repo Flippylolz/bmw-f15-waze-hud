@@ -61,6 +61,7 @@ struct Script {
   std::vector<f15_incident> log;
   int saved=1;
   CarPlay* recursive=nullptr;
+  const CarPlay* observe_during_readback=nullptr;
   struct chs handle{};
   struct chs_caps caps{};
   struct chs_bitmap_info info{};
@@ -207,6 +208,11 @@ bool begin(void* ctx,const SecondaryPlan& request) {
 SecondaryReceipt readback(void* ctx,uint64_t now) {
   EXPECT(ctx==&s && s.begins==1 && !s.ends);
   ++s.readbacks;
+  if (s.observe_during_readback) {
+    const auto* player=s.observe_during_readback;
+    s.observe_during_readback=nullptr;
+    EXPECT(!player->guidance_expires_ms(now));
+  }
   fault(Readback);
   auto r=s.actual;
   if (s.current_time) r.observed_ms=now;
@@ -250,6 +256,10 @@ Delivery push(CarPlay& player,const Image& img,uint64_t time) {
 // frame consumer on the C++14 side. Only this test owns the route.
 struct deck_route { CarPlay& player; };
 
+extern "C" uint64_t deck_guidance_expires_ms(const deck_route *route,uint64_t now) {
+  return route->player.guidance_expires_ms(now);
+}
+
 extern "C" deck_counts deck_step(deck_route *route,uint64_t now,deck_input input) {
   CarPlay& player=route->player;
   switch (input) {
@@ -260,8 +270,9 @@ extern "C" deck_counts deck_step(deck_route *route,uint64_t now,deck_input input
     case DECK_EXPIRE: EXPECT(player.step(now,true)==Delivery::Cleared); break;
     case DECK_NEXT: EXPECT(push(player,next,now)==Delivery::Sent); break;
     case DECK_FACTORY:
+      s.queued_event=CHS_EV_FACTORY;
       s.enqueue_at=Readback;
-      EXPECT(push(player,first,now)==Delivery::Yielded && !s.enqueue_at);
+      EXPECT(push(player,first,now)==Delivery::Yielded && !s.enqueue_at && s.index==s.events.size());
       break;
     case DECK_LATE: EXPECT(push(player,first,now)==Delivery::Ignored); break;
   }
@@ -277,6 +288,15 @@ int main() {
   EXPECT(s.opens==1 && s.begins==1 && s.closes==1 && s.ends==1);
   EXPECT(s.sends==2 && s.claims==2 && s.releases==1 && !s.keys && s.log.empty());
   std::printf("Shared clock: %u CarPlay checks passed, two cards, one expiry and one takeover.\n",checks);
+  const unsigned previous=checks;
+  {
+    auto player=open(false,true,{&s,record});
+    deck_route route{*player};
+    deck_guidance_replay(&route);
+  }
+  EXPECT(s.opens==1 && s.begins==1 && s.closes==1 && s.ends==1);
+  EXPECT(s.sends==2 && s.claims==2 && s.releases==1 && !s.keys && s.log.empty());
+  std::printf("Waze status replay: %u CarPlay checks passed.\n",checks-previous);
 }
 #else
 void negotiation() {
@@ -381,6 +401,60 @@ Delivery arrive(CarPlay& p,bool compressed,const Image& img,uint64_t capture,uin
   auto frame=img.sample(capture);
   frame.status=status;
   return p.step(now,true,&frame);
+}
+
+void guidance_deadlines() {
+  for (bool encoded:{false,true}) {
+    auto p=open(encoded);
+    EXPECT(!p->guidance_expires_ms(1));
+    EXPECT(p->step(1,true)==Delivery::Ready && !p->guidance_expires_ms(1));
+    s.answer=CHS_E_BUSY;
+    EXPECT(arrive(*p,encoded,first,20,60)==Delivery::Busy && !p->guidance_expires_ms(60));
+    s.answer=CHS_OK;
+    EXPECT(p->step(80,true)==Delivery::Sent);
+    EXPECT(!p->guidance_expires_ms(79)); // older than the last dispatch
+    EXPECT(p->guidance_expires_ms(80)==1220); // 1,200 ms from capture
+    s.observe_during_readback=p.get();
+    EXPECT(p->step(81,true)==Delivery::Waiting && !s.observe_during_readback);
+    EXPECT(p->guidance_expires_ms(81)==1220);
+
+    // A pending replacement cannot renew the accepted card.
+    s.answer=CHS_E_BUSY;
+    EXPECT(arrive(*p,encoded,next,100,140)==Delivery::Busy && p->guidance_expires_ms(140)==1220);
+    s.answer=CHS_OK;
+    EXPECT(p->step(160,true)==Delivery::Sent && p->guidance_expires_ms(160)==1300);
+    const unsigned reads=s.readbacks,polls=s.polls,sends=s.sends;
+    EXPECT(p->guidance_expires_ms(1299)==1300 && !p->guidance_expires_ms(1300));
+    EXPECT(reads==s.readbacks && polls==s.polls && sends==s.sends && !s.releases && !s.ends);
+    EXPECT(p->step(1300,true)==Delivery::Cleared && !p->guidance_expires_ms(1300));
+    EXPECT(arrive(*p,encoded,first,1301,1302)==Delivery::Sent);
+    EXPECT(arrive(*p,encoded,blank,1303,1304)==Delivery::Cleared && !p->guidance_expires_ms(1304));
+    EXPECT(arrive(*p,encoded,next,1305,1306)==Delivery::Sent);
+    EXPECT(arrive(*p,encoded,first,1307,1308,-1)==Delivery::Rejected);
+    EXPECT(p->active() && !p->guidance_expires_ms(1308));
+  }
+  for (unsigned cause=0;cause<3;++cause) {
+    auto p=open();
+    EXPECT(p->step(10,true)==Delivery::Ready);
+    EXPECT(push(*p,first,20)==Delivery::Sent && p->guidance_expires_ms(20)==1220);
+    if (cause==0) EXPECT(p->step(21,false)==Delivery::Ended);
+    if (cause==1) {
+      s.event(CHS_EV_FACTORY);
+      EXPECT(p->step(21,true)==Delivery::Yielded);
+    }
+    if (cause==2) {
+      s.actual.status=SecondaryStatus::Missing;
+      EXPECT(p->step(21,true)==Delivery::Rejected);
+    }
+    EXPECT(!p->active() && !p->guidance_expires_ms(21));
+  }
+  // The maximum representable deadline is valid. The very next capture
+  // would wrap that deadline to zero and must never advertise guidance.
+  auto p=open();
+  const uint64_t last=UINT64_MAX-MaxAgeMs;
+  EXPECT(p->step(last-1,true)==Delivery::Ready);
+  EXPECT(push(*p,first,last)==Delivery::Sent && p->guidance_expires_ms(last)==UINT64_MAX);
+  EXPECT(push(*p,next,last+1)==Delivery::Sent && !p->guidance_expires_ms(last+1));
 }
 
 void delayed_pictures() {
@@ -593,6 +667,9 @@ void deadline() {
   auto input=first.sample(100);
   EXPECT(stream->step(cfg,&input,100)==Delivery::Sent);
   EXPECT(stream->step(cfg,&input,1300)==Delivery::Cleared && s.releases==1);
+  input=first.sample(UINT64_MAX-MaxAgeMs+2);
+  EXPECT(stream->step(cfg,&input,input.captured_ms)==Delivery::Sent);
+  EXPECT(!stream->shown_until_ms()); // a wrapping sum would expose 1
 
   for(unsigned i=0;i<3;i++) {
     auto p=open();
@@ -1155,6 +1232,7 @@ void exceptions() {
 int main() {
   negotiation();
   between_turns();
+  guidance_deadlines();
   delayed_pictures();
   delayed_reopen();
   withdrawal_barriers();
