@@ -418,12 +418,26 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
 .menu-tools{gap:12px;margin:12px 0 3px}
 .menu-tools .actions{flex-wrap:nowrap;gap:8px}
 #menu-hint{font-size:15px}
+#open-bmw{border-color:#686a70}
+#bmw-back{width:36px;min-height:40px}
+.menu-head .page-title{gap:9px}
 #sort-tiles{color:#ebecf0}
 #tile-next .icon{transform:rotate(180deg)}
 #tile-next,#tile-prev{padding:9px}
 #sort-tiles[aria-pressed=true]{border-color:#ff6041;background:#521016}
 #highlights{font-size:14px;max-width:76ch;padding:5px 0}
 #highlights p{margin-top:8px}
+.bmw-note{margin-top:14px}
+.bmw-detail{display:grid;grid-template-columns:42% minmax(0,1fr);align-items:center;gap:4%;padding:22px 0}
+.bmw-detail svg{width:100%;height:auto}
+.bmw-detail h2{margin-bottom:15px;font-weight:470}
+.bmw-detail .eyebrow{margin-bottom:8px}
+.bmw-detail dl{display:grid;grid-template-columns:1fr auto;margin-top:12px;padding:0}
+.bmw-detail dt,.bmw-detail dd{border-top:1px solid #494b4e;padding:12px 0;font-size:clamp(14px,1.52vw,20px)}
+.bmw-detail dd{padding-left:12px;text-align:right}
+#bmw-guide{margin-top:22px;border-color:#ef452e;background:var(--selected)}
+#bmw-guide:hover{border-color:#ffb39e}
+#bmw-info{max-width:42ch}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
   clip-path:inset(50%);white-space:nowrap;border:0}
 @media(min-width:896px) and (max-width:1130px){
@@ -457,7 +471,13 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
   .tile-copy{grid-column:1;grid-row:2;min-height:75px;gap:4px;padding:9px 10px 12px}
   .tile-copy small{font-size:13px}.tile-copy strong{font-size:16px}
   .menu-tools{flex-wrap:wrap;gap:9px}
-  #menu-hint{font-size:13px}#sort-tiles{font-size:14px}
+  #menu-hint{font-size:13px}#sort-tiles,#open-bmw{font-size:14px}
+  .bmw-detail{grid-template-columns:1fr;gap:20px;padding:15px 0 0}
+  .bmw-detail h2{font-size:21px;margin-bottom:9px}
+  .bmw-detail svg{max-width:430px;justify-self:center}
+  .bmw-detail dt,.bmw-detail dd{padding-block:9px}
+  #bmw-guide{margin-top:13px}
+  .bmw-note{font-size:13px}
   #turn-shortcut{font-size:14px;padding-inline:8px;gap:9px}
   .menu-tools .actions{gap:6px}#menu-mode{font-size:13px}
   #turn-shortcut .return-text{display:none}
@@ -632,6 +652,82 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
   <symbol id="back" viewBox="0 0 24 24"><path d="m16 2-7 10 7 10" stroke-width="3.5"/></symbol>
   <symbol id="move" viewBox="0 0 24 24"><path d="M2 12h20m-5-5 5 5-5 5M7 7l-5 5 5 5"/></symbol>
   <symbol id="panel" viewBox="0 0 24 24"><path d="M3 6h18v13H3zM9 6v13m6-13v13"/></symbol>
+  <defs>
+    <linearGradient id="slot-rim" x1="0" y1="0" x2="0.74" y2="1">
+      <stop stop-color="#292e36"/><stop offset=".22" stop-color="#fcfaf4"/><stop offset=".51" stop-color="#595e67"/>
+      <stop offset=".68" stop-color="#e0e0e4"/><stop offset=".86" stop-color="#3e444d"/><stop offset="1" stop-color="#969ea9"/>
+    </linearGradient>
+    <linearGradient id="paint" x1="0" y1="0" x2=".12" y2="1">
+      <stop stop-color="#e3e5e9"/><stop offset=".12" stop-color="#808893"/><stop offset=".4" stop-color="#333942"/>
+      <stop offset=".46" stop-color="#e3e7ed"/><stop offset=".53" stop-color="#a1abb9"/><stop offset=".7" stop-color="#606b7a"/>
+      <stop offset=".77" stop-color="#363e49"/><stop offset=".88" stop-color="#8493a6"/><stop offset="1" stop-color="#181c21"/>
+    </linearGradient>
+    <linearGradient id="windshield" x1="0" y1="0" x2=".4" y2="1">
+      <stop stop-color="#4f5c69"/><stop offset=".06" stop-color="#242b33"/><stop offset=".65" stop-color="#10151b"/>
+      <stop offset="1" stop-color="#222b34"/>
+    </linearGradient>
+    <radialGradient id="road-light">
+      <stop stop-color="#9ca6b7" stop-opacity=".45"/><stop offset="1" stop-color="#717781" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="light-beam">
+      <stop stop-color="#edfaff" stop-opacity=".84"/><stop offset=".33" stop-color="#92dbff" stop-opacity=".32"/><stop offset="1" stop-color="#72adf2" stop-opacity="0"/>
+    </radialGradient>
+    <g id="car-side">
+      <rect x="76" y="140" width="32" height="42" rx="8" fill="#07090e" stroke="#353942"/>
+      <path d="M94 82l-6-12-17-2q-8 3-5 11l20 5 5 5" fill="url(#paint)" stroke="#262c32" stroke-width="2"/>
+      <path d="M73 109l-2 13 7 11 3 19 56-3 7-25-7-13Z" fill="#141921"/>
+      <path d="M74 98l8-5 44 6 14 8-7 12-36-2-12-5Z" fill="#02070d" stroke="#8f9dad" stroke-width="1.5"/>
+      <path d="M84 101l20 1 26 4 4 5m-44-9 4 8 8 1 4-7m4 0 4 8 10 1 4-6" fill="none" stroke="#f6fbff" stroke-width="2.1"/>
+      <path d="M75 100l4 9 5 2-3-10Z" fill="#faa643"/>
+      <path d="M129 100q1-3 7-3l36 1q5 1 5 9l-3 15-6 3-28-1-6-4Z" fill="#020508" stroke="url(#slot-rim)" stroke-width="3.3"/>
+      <path d="M136 100l4 20m1-20 4 22m1-22 3 22m2-22 2 22m3-22 1 22m4-22v22m5-22-1 22m6-22-2 22" stroke="#56606a" stroke-width="1.3"/>
+      <path d="M74 115l18 11 35 1 10-4m-57 24h36l9-10-37-4" stroke="#c6d3e2" fill="none" stroke-width="1.5"/>
+      <path d="M81 135l42 3-8 13-27 4-4-10Z" fill="#0a0d11"/>
+      <path d="M88 141h27" stroke="#71787f" stroke-width="2"/>
+      <circle cx="92" cy="140" r="5" fill="#1e262e" stroke="#939ca3"/>
+      <path d="M119 155l16-18 17-2-19 24H95" stroke="#c1cbd4" fill="none" stroke-width="2"/>
+      <path d="M97 84l25-3 22 13-40-7Z" fill="#e3ebf7" opacity=".8"/>
+      <path d="M106 80l41 2 22 12-36-4Z" fill="#4a545f" opacity=".75"/>
+      <ellipse cx="106" cy="108" rx="47" ry="15" fill="url(#light-beam)"/>
+    </g>
+    <g id="vehicle-front">
+      <ellipse cx="180" cy="175" rx="182" ry="26" fill="url(#road-light)"/>
+      <ellipse cx="180" cy="174" rx="117" ry="11" fill="#050607"/>
+      <path d="M88 84l22-44 9-5q61-7 122 0l9 5 22 44 14 9 4 13-4 38-4 16-9 7-93 2-93-2-9-7-4-16-4-38 4-13Z" stroke="#717982" fill="url(#paint)"/>
+      <path d="M95 81l20-38 5-4q60-5 120 0l5 4 20 38q-85-7-170 0Z" fill="url(#windshield)" stroke="#151a20" stroke-width="2"/>
+      <path d="M100 78l18-33q60-6 120-3l-75 7Z" fill="#9db0c0" opacity=".17"/>
+      <path d="M125 154l19-20h72l19 20-6 5h-98Z" fill="#05070c" stroke="#a9b5c3"/>
+      <path d="M136 151h88m-84-5h80m-76-5h72" stroke="#333a43" stroke-width="2"/>
+      <use href="#car-side"/><use href="#car-side" transform="translate(360 0) scale(-1 1)"/>
+      <path d="M84 162l96 3 96-3" stroke="#a4abb3" stroke-width="2" fill="none"/>
+      <circle cx="180" cy="94" r="4" fill="#2b3846" stroke="#e4ecf7" stroke-width="1.5"/>
+    </g>
+  </defs>
+  <symbol id="car-icon" viewBox="0 0 24 24"><path d="M3 10 5 5h14l2 5 1 1v8h-3v-2H5v2H2v-8l1-1ZM3 10h18M5 13h3m8 0h3"/></symbol>
+  <symbol id="nav-icon" viewBox="0 0 24 24"><path d="m3 20 9-17 9 17-9-5Z"/></symbol>
+  <symbol id="bmw-map-art" viewBox="0 0 360 204">
+    <path fill="#202c39" d="M0 0h360v204H0z"/>
+    <path fill="#334b45" d="M0 154l49-27 53 34-48 43H0Zm226-98 8-56h126v47l-45 20-44-31Z"/>
+    <path fill="none" stroke="#1b5277" stroke-width="26" d="M-20 174C90 157 160 60 290 105S378 244 408 248"/>
+    <g fill="none">
+      <path stroke="#4c5d6c" stroke-width="2.5" d="M-5 86h164M0 28h242M34 0v139m67-139v89L63 131M0 56h172m-40-56v142m-47 21 112-28 11 69m42 0-19-74 78 21 20-55m32-20-118-6 7-72M88 8l61 111 66 64 145-4"/>
+      <path stroke="#8b9292" stroke-width="5" d="M0 134l69-33 23-45h87l42-46 36 42h112M44 210l122-94 49-7 12 95M294 204l-17-62 56-94V0"/>
+      <path stroke="#0f1822" stroke-width="10" d="M0 143l27-13 142-18-8-112M0 180l181-21-9-111 91 5 45-53"/>
+      <path stroke="#c8b994" stroke-width="5" d="M0 143l27-13 142-18-8-112M0 180l181-21-9-111 91 5 45-53"/>
+    </g>
+    <g id="bmw-route" fill="none" stroke-linejoin="round" visibility="hidden">
+      <path stroke="#372614" stroke-width="10" d="M180 144l-8-96 91 5"/>
+      <path stroke="#ffb237" stroke-width="6" d="M180 144l-8-96 91 5"/>
+    </g>
+    <path d="M261 54V26l22 4-5 6 4 7-21-4" stroke="#18242c" stroke-width="2" fill="#ef442c"/>
+    <circle cx="180" cy="145" r="20" fill="#0c121c" stroke="#ddd" stroke-width="1.5"/>
+    <path d="M180 130l10 26-10-5-10 5Z" fill="#ef442c" stroke="#fff" stroke-width="1.5"/>
+    <rect x="11" y="160" width="70" height="29" rx="3" fill="#061019" opacity=".8"/>
+    <path stroke="#fff" stroke-width="2" fill="none" d="M17 178v5h58v-5"/>
+    <text x="46" y="174" fill="#fff" font-size="12" text-anchor="middle">200 m</text>
+    <circle cx="332" cy="28" r="16" stroke="#8c9fb0" fill="#10212a"/>
+    <text x="327" y="33" fill="#fff" font-weight="570" font-size="14">N</text>
+  </symbol>
 </svg>
 <main>
 <header>
@@ -678,9 +774,13 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
 <div id="deck" hidden>
 <section id="home" aria-labelledby="menu-title" hidden>
   <div class="menu-head">
-    <h1 id="menu-title">Main menu</h1>
+    <div class="page-title">
+      <button id="bmw-back" class="back" aria-label="Back to main menu" hidden><svg class="icon" aria-hidden="true"><use href="#back"/></svg></button>
+      <h1 id="menu-title">Main menu</h1>
+    </div>
     <div class="menu-status"><span id="menu-mode"></span><svg class="icon" aria-hidden="true"><use href="#panel"/></svg><time id="clock"></time></div>
   </div>
+<div id="app-menu">
   <div class="tiles" id="tiles" role="group" aria-label="Live tiles">
     <button class="tile" id="tile-0" aria-controls="navigation">
       <span class="tile-cap"><svg class="icon" aria-hidden="true"><use href="#hud"/></svg>Waze HUD</span>
@@ -692,10 +792,6 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
       <span class="art slot-art">
         <svg viewBox="0 0 360 204" aria-hidden="true">
           <defs>
-            <linearGradient id="slot-rim" x1="0" y1="0" x2="0.74" y2="1">
-              <stop stop-color="#292e36"/><stop offset=".22" stop-color="#fcfaf4"/><stop offset=".51" stop-color="#595e67"/>
-              <stop offset=".68" stop-color="#e0e0e4"/><stop offset=".86" stop-color="#3e444d"/><stop offset="1" stop-color="#969ea9"/>
-            </linearGradient>
             <radialGradient id="slot-face">
               <stop stop-color="#292c36"/><stop offset=".58" stop-color="#191a1f"/><stop offset=".88" stop-color="#050506"/><stop offset="1" stop-color="#191d23"/>
             </radialGradient>
@@ -725,51 +821,7 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
       <span class="tile-cap"><svg class="icon" aria-hidden="true"><use href="#engine"/></svg>Engine codes</span>
       <span class="art car-art">
         <svg viewBox="0 0 360 204" aria-hidden="true">
-          <defs>
-            <linearGradient id="paint" x1="0" y1="0" x2=".12" y2="1">
-              <stop stop-color="#e3e5e9"/><stop offset=".12" stop-color="#808893"/><stop offset=".4" stop-color="#333942"/>
-              <stop offset=".46" stop-color="#e3e7ed"/><stop offset=".53" stop-color="#a1abb9"/><stop offset=".7" stop-color="#606b7a"/>
-              <stop offset=".77" stop-color="#363e49"/><stop offset=".88" stop-color="#8493a6"/><stop offset="1" stop-color="#181c21"/>
-            </linearGradient>
-            <linearGradient id="windshield" x1="0" y1="0" x2=".4" y2="1">
-              <stop stop-color="#4f5c69"/><stop offset=".06" stop-color="#242b33"/><stop offset=".65" stop-color="#10151b"/>
-              <stop offset="1" stop-color="#222b34"/>
-            </linearGradient>
-            <radialGradient id="road-light">
-              <stop stop-color="#9ca6b7" stop-opacity=".45"/><stop offset="1" stop-color="#717781" stop-opacity="0"/>
-            </radialGradient>
-            <radialGradient id="light-beam">
-              <stop stop-color="#edfaff" stop-opacity=".84"/><stop offset=".33" stop-color="#92dbff" stop-opacity=".32"/><stop offset="1" stop-color="#72adf2" stop-opacity="0"/>
-            </radialGradient>
-            <g id="car-side">
-              <rect x="76" y="140" width="32" height="42" rx="8" fill="#07090e" stroke="#353942"/>
-              <path d="M94 82l-6-12-17-2q-8 3-5 11l20 5 5 5" fill="url(#paint)" stroke="#262c32" stroke-width="2"/>
-              <path d="M73 109l-2 13 7 11 3 19 56-3 7-25-7-13Z" fill="#141921"/>
-              <path d="M74 98l8-5 44 6 14 8-7 12-36-2-12-5Z" fill="#02070d" stroke="#8f9dad" stroke-width="1.5"/>
-              <path d="M84 101l20 1 26 4 4 5m-44-9 4 8 8 1 4-7m4 0 4 8 10 1 4-6" fill="none" stroke="#f6fbff" stroke-width="2.1"/>
-              <path d="M75 100l4 9 5 2-3-10Z" fill="#faa643"/>
-              <path d="M129 100q1-3 7-3l36 1q5 1 5 9l-3 15-6 3-28-1-6-4Z" fill="#020508" stroke="url(#slot-rim)" stroke-width="3.3"/>
-              <path d="M136 100l4 20m1-20 4 22m1-22 3 22m2-22 2 22m3-22 1 22m4-22v22m5-22-1 22m6-22-2 22" stroke="#56606a" stroke-width="1.3"/>
-              <path d="M74 115l18 11 35 1 10-4m-57 24h36l9-10-37-4" stroke="#c6d3e2" fill="none" stroke-width="1.5"/>
-              <path d="M81 135l42 3-8 13-27 4-4-10Z" fill="#0a0d11"/>
-              <path d="M88 141h27" stroke="#71787f" stroke-width="2"/>
-              <circle cx="92" cy="140" r="5" fill="#1e262e" stroke="#939ca3"/>
-              <path d="M119 155l16-18 17-2-19 24H95" stroke="#c1cbd4" fill="none" stroke-width="2"/>
-              <path d="M97 84l25-3 22 13-40-7Z" fill="#e3ebf7" opacity=".8"/>
-              <path d="M106 80l41 2 22 12-36-4Z" fill="#4a545f" opacity=".75"/>
-              <ellipse cx="106" cy="108" rx="47" ry="15" fill="url(#light-beam)"/>
-            </g>
-          </defs>
-          <ellipse cx="180" cy="175" rx="182" ry="26" fill="url(#road-light)"/>
-          <ellipse cx="180" cy="174" rx="117" ry="11" fill="#050607"/>
-          <path d="M88 84l22-44 9-5q61-7 122 0l9 5 22 44 14 9 4 13-4 38-4 16-9 7-93 2-93-2-9-7-4-16-4-38 4-13Z" stroke="#717982" fill="url(#paint)"/>
-          <path d="M95 81l20-38 5-4q60-5 120 0l5 4 20 38q-85-7-170 0Z" fill="url(#windshield)" stroke="#151a20" stroke-width="2"/>
-          <path d="M100 78l18-33q60-6 120-3l-75 7Z" fill="#9db0c0" opacity=".17"/>
-          <path d="M125 154l19-20h72l19 20-6 5h-98Z" fill="#05070c" stroke="#a9b5c3"/>
-          <path d="M136 151h88m-84-5h80m-76-5h72" stroke="#333a43" stroke-width="2"/>
-          <use href="#car-side"/><use href="#car-side" transform="translate(360 0) scale(-1 1)"/>
-          <path d="M84 162l96 3 96-3" stroke="#a4abb3" stroke-width="2" fill="none"/>
-          <circle cx="180" cy="94" r="4" fill="#2b3846" stroke="#e4ecf7" stroke-width="1.5"/>
+          <use href="#vehicle-front"/>
         </svg>
       </span>
       <span class="tile-copy"><strong id="tile-count"></strong><small id="tile-quality"></small></span>
@@ -778,6 +830,7 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
   <div class="menu-tools">
     <p id="menu-hint">Choose a tile to open it.</p>
     <div class="actions">
+      <button id="open-bmw" aria-controls="bmw-menu"><svg class="icon" aria-hidden="true"><use href="#car-icon"/></svg>BMW menu</button>
       <button id="tile-prev" aria-label="Move selected tile earlier" hidden><svg class="icon" aria-hidden="true"><use href="#back"/></svg></button>
       <button id="tile-next" aria-label="Move selected tile later" hidden><svg class="icon" aria-hidden="true"><use href="#back"/></svg></button>
       <button id="sort-tiles" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#move"/></svg><span id="sort-label">Arrange tiles</span></button>
@@ -789,6 +842,50 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
     <p>Arrange the tiles, choose a split screen or assign a favorite in Options. Number keys 1–8 open views without applying a setting. Esc returns to the menu.</p>
     <p>Tap the demo turn beside bootmod3 or Engine codes to return to Waze. Starting factory navigation ends the demo trip. Local images stay off the menu.</p>
   </details>
+</div>
+  <div id="bmw-menu" hidden>
+    <div class="tiles" role="group" aria-label="BMW menu demo">
+      <button class="tile" id="bmw-vehicle" aria-controls="bmw-status">
+        <span class="tile-cap"><svg class="icon" aria-hidden="true"><use href="#car-icon"/></svg>My Vehicle</span>
+        <span class="art"><svg viewBox="0 0 360 204" aria-hidden="true"><use href="#vehicle-front"/></svg></span>
+        <span class="tile-copy"><strong>Vehicle status</strong><small>Sample readings</small></span>
+      </button>
+      <button class="tile" id="bmw-maps" aria-controls="bmw-navigation">
+        <span class="tile-cap"><svg class="icon" aria-hidden="true"><use href="#nav-icon"/></svg>Navigation</span>
+        <span class="art"><svg viewBox="0 0 360 204" aria-hidden="true"><use href="#bmw-map-art"/></svg></span>
+        <span class="tile-copy"><strong>BMW map</strong><small id="bmw-guidance"></small></span>
+      </button>
+      <button class="tile" id="bmw-carplay" aria-controls="navigation">
+        <span class="tile-cap"><svg class="icon" aria-hidden="true"><use href="#hud"/></svg>Apple CarPlay</span>
+        <span class="art nav-art"><img id="bmw-waze-art" alt=""><span class="map-edge"></span></span>
+        <span class="tile-copy"><strong>Return to Waze</strong><small id="bmw-waze-state"></small></span>
+      </button>
+    </div>
+    <p class="bmw-note">Explore the simulated BMW screens. Use the red arrow or Esc to return to the app menu.</p>
+  </div>
+  <div class="bmw-detail" id="bmw-status" hidden>
+    <div>
+      <p class="eyebrow">BMW X5 · Sample data</p>
+      <h2>Vehicle status</h2>
+      <dl id="bmw-samples">
+        <dt>Range</dt><dd>430 km</dd>
+        <dt>Engine oil level</dt><dd>Not measured</dd>
+        <dt>Vehicle check</dt><dd>In 6,400 km</dd>
+      </dl>
+      <p id="bmw-unavailable" hidden>Vehicle status unavailable in this scenario.</p>
+      <p class="bmw-note">All readings are simulated. This page cannot read your car.</p>
+    </div>
+    <svg viewBox="0 0 360 204" aria-hidden="true"><use href="#vehicle-front"/></svg>
+  </div>
+  <div class="bmw-detail" id="bmw-navigation" hidden>
+    <div>
+      <p class="eyebrow">BMW map · Demo route</p>
+      <h2>Riverside Park</h2>
+      <p id="bmw-info" role="status"></p>
+      <button id="bmw-guide" aria-describedby="bmw-info"></button>
+    </div>
+    <svg viewBox="0 0 360 204" role="img" aria-label="Illustrative BMW map with a flag at Riverside Park"><use href="#bmw-map-art"/></svg>
+  </div>
 </section>
 <button id="turn-shortcut" hidden aria-controls="navigation">
   <svg class="icon" aria-hidden="true"><use id="shortcut-icon" href="#right"/></svg>
@@ -1461,6 +1558,10 @@ function cockpit() {
   const pages = [['nav-waze','navigation'],['nav-bm3','controls'],['nav-faults','faults']];
   const home = pages.length;
   const tiles = pages.map((_,i) => byId('tile-'+i));
+  const menuPanels = ['app-menu','bmw-menu','bmw-status','bmw-navigation'];
+  const menuTitles = ['Main menu','BMW menu','My Vehicle','Navigation'];
+  const bmwTiles = ['bmw-vehicle','bmw-maps','bmw-carplay'].map(byId);
+  let panel = 0, bmwCursor = 0;
   const titles = ['Waze HUD','bootmod3','Engine codes'];
   const modes = ['Parked','Moving','Limited support','No response','Failed readback'];
   let order = [0,1,2], cursor = 0, editing = false;
@@ -1505,6 +1606,7 @@ function cockpit() {
   }
   function arrange(on) {
     editing = on;
+    byId('open-bmw').hidden = on;
     byId('edit-options').disabled = on;
     drawFavorites();
     byId('sort-tiles').setAttribute('aria-pressed',String(on));
@@ -1545,6 +1647,51 @@ function cockpit() {
     showTime();
     tiles[cursor].focus();
   }
+  // The BMW screens are views within Menu. They never read a vehicle or
+  // change route ownership until the explicit start/stop action.
+  function showPanel(index) {
+    panel = index;
+    menuPanels.forEach((id,i) => { byId(id).hidden = i!==panel; });
+    byId('menu-title').textContent = menuTitles[panel];
+    byId('bmw-back').hidden = panel===0;
+    byId('bmw-back').setAttribute('aria-label',panel>1 ? 'Back to BMW menu' : 'Back to app menu');
+  }
+  function openBMW() {
+    navigate(home);
+    showTime();
+    showPanel(1);
+    bmwTiles[0].focus();
+  }
+  function back() {
+    if (!panel) return goHome();
+    if (panel===1) {
+      showPanel(0);
+      byId('open-bmw').focus();
+    } else {
+      showPanel(1);
+      bmwTiles[bmwCursor].focus();
+    }
+  }
+  function moveBMW(move) {
+    if (panel===1) bmwTiles[(bmwCursor+move+bmwTiles.length)%bmwTiles.length].focus();
+    else if (panel===3 && document.activeElement!==byId('bmw-guide')) byId('bmw-guide').focus();
+    else byId('bmw-back').focus();
+  }
+  function drawBMW() {
+    const unavailable = state.scenario>=3;
+    byId('bmw-samples').hidden = unavailable;
+    byId('bmw-unavailable').hidden = !unavailable;
+    byId('bmw-route').setAttribute('visibility',state.factory ? 'visible' : 'hidden');
+    byId('bmw-guidance').textContent = state.factory ? 'Guidance active' : 'View demo route';
+    byId('bmw-guide').textContent = state.factory ? 'Stop BMW guidance' : 'Start BMW guidance';
+    byId('bmw-info').textContent = state.factory
+      ? 'BMW guidance is active. Stopping it leaves Waze off until you choose a new turn.'
+      : (state.frame===4 ? 'No route is active. Choose a new turn in Waze or start BMW guidance.'
+         : 'Viewing this map keeps your Waze turn. Starting BMW guidance ends the Waze route.');
+    byId('bmw-waze-art').src = byId('tile-map').src;
+    byId('bmw-waze-state').textContent = state.factory ? 'Waze on standby' :
+      (state.frame===4 ? 'No active route' : frames[state.frame][2]);
+  }
   function drawTiles() {
     // The menu always uses the built-in route and aggregate demo state. No
     // private frame, imported code, description or archive goes into a tile.
@@ -1565,6 +1712,7 @@ function cockpit() {
     byId('shortcut-icon').setAttribute('href',state.frame===3 ? '#left' : '#right');
     byId('shortcut-direction').textContent = direction;
     byId('shortcut-street').textContent = street;
+    drawBMW();
     drawSplit();
   }
   function drawSplit() {
@@ -1658,6 +1806,7 @@ function cockpit() {
     }
     page = index;
     arrange(false);
+    showPanel(0);
     byId('home').hidden = page!==home;
     byId('nav-home').setAttribute('aria-current',page===home ? 'page' : 'false');
     pages.forEach(([button,section],i) => {
@@ -2102,7 +2251,7 @@ function cockpit() {
     }
     if (key==='Escape' && !ask.open) {
       event.preventDefault();
-      goHome();
+      back();
       return;
     }
     if (page===home && editing && key==='Enter' && document.activeElement===tiles[cursor]) {
@@ -2116,6 +2265,8 @@ function cockpit() {
     const move = key==='ArrowLeft' || key==='ArrowUp' ? -1 : 1;
     if (ask.open) {
       byId(move<0 ? 'cancel' : 'confirm').focus();
+    } else if (panel) {
+      moveBMW(move);
     } else if (page===home) {
       turnMenu(move);
     } else if (key==='ArrowUp' || key==='ArrowDown') {
@@ -2147,10 +2298,28 @@ function cockpit() {
   // A link may open in this tab while a file picker, report or confirmation
   // is active. Navigation must never dismiss a dialog or change its target.
   function linkedMenu() {
-    if (window.location.hash==='#menu' && !ask.open && !reader.open && !photo.open && !options.open) goHome();
+    const hash = window.location.hash;
+    if ((hash==='#menu' || hash==='#bmw') && !ask.open && !reader.open && !photo.open && !options.open) {
+      if (hash==='#bmw') openBMW();
+      else goHome();
+    }
   }
   window.addEventListener('hashchange',guard(linkedMenu));
   byId('nav-home').onclick = guard(goHome);
+  byId('open-bmw').onclick = guard(openBMW);
+  byId('bmw-back').onclick = guard(back);
+  bmwTiles.forEach((tile,i) => {
+    tile.onfocus = guard(() => {
+      bmwCursor = i;
+      bmwTiles.forEach((button,j) => button.setAttribute('data-active',String(i===j)));
+    });
+    tile.onclick = guard(() => {
+      if (i===2) return openTile(0);
+      bmwCursor = i; // A pointer click need not focus a button in every browser.
+      showPanel(2+i);
+      byId('bmw-back').focus();
+    });
+  });
   byId('turn-shortcut').onclick = guard(() => openTile(0));
   byId('split-turn').onclick = guard(() => openTile(0));
   byId('edit-options').onclick = byId('split-edit').onclick = guard(showOptions);
@@ -2205,7 +2374,7 @@ function cockpit() {
     drawRoute();
   }));
   byId('view-toggle').onclick = guard(changeView);
-  byId('takeover').onclick = guard(() => send(12,Number(!state.factory)));
+  byId('bmw-guide').onclick = byId('takeover').onclick = guard(() => send(12,Number(!state.factory)));
   byId('scenario').onchange = guard(() => send(9,Number(byId('scenario').value)));
   byId('reset').onclick = guard(() => {
     if (!driver) changeView();

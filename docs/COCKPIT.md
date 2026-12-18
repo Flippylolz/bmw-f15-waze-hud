@@ -20,6 +20,18 @@ Select **Menu** or use the [direct menu link](https://flippylolz.github.io/bmw-f
 
 The menu uses the built-in route. Leaving the Waze screen discards a private image or clip and its unsaved labels. An imported engine report appears on the menu only as **Local report** and **Read-only**. The tiles never show its codes, descriptions or count. The map-slot dial reflects a simulated setting, independent of engine speed. If a value is unavailable the dial hides its needle.
 
+## BMW menu and factory navigation
+
+Select **Menu → BMW menu** or [open the BMW menu demo](https://flippylolz.github.io/bmw-f15-waze-hud/#bmw). Use the arrows and **Enter** to choose a tile. The red back arrow or **Esc** returns to the preceding menu.
+
+- **My Vehicle** opens **Vehicle status**. The range and service figures are invented. The **No response** and **Failed readback** scenarios hide them.
+- **Navigation** opens an illustrated BMW map. Browsing the map or status keeps the active Waze demo turn. **Start BMW guidance** ends it. **Stop BMW guidance** leaves the windshield clear until you choose a new turn.
+- **Apple CarPlay** returns to the Waze view. While BMW guidance is active, the Waze turn buttons remain disabled. Leaving the private image or clip review clears it before showing the menu.
+
+**In the car**, press **MENU** by the controller or select the BMW icon on CarPlay Home if present. No login is needed to return to the standard interface. Depending on the iDrive version, look under **My Vehicle** or **Vehicle Info** for **Vehicle status**. Use **Navigation** to browse the BMW map. Starting BMW route guidance can end your CarPlay route. The simulator cannot switch a real display or load your BMW map data.
+
+See [Apple’s CarPlay controls](https://support.apple.com/en-euro/guide/iphone/iph5f6b2beb5/ios), [BMW’s vehicle status directions](https://www.bmwusa.com/content/dam/bmw/common/warranty-books/2018/2018-BMW-Maintenance.pdf#page=7) and [Apple’s navigation handoff rules](https://developer.apple.com/download/files/CarPlay-Developer-Guide.pdf#page=50).
+
 ## Split screen and favorites
 
 Press **4** to focus the exhaust flap row. Left and Right enter that row at the last or first enabled choice. A favorite checks the age of the previous result. If it has expired, the values disappear and either arrow takes you to **Refresh**. On a wide screen, select **Map** at the top of the right pane, choose **Turn arrow** and save. Use **1** to return to the windshield or **2** to compare the actual source and mask.

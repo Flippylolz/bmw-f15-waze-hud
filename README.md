@@ -4,11 +4,13 @@
 
 **[Open the interactive cockpit](https://flippylolz.github.io/bmw-f15-waze-hud/)** · **[Three-tile menu](https://flippylolz.github.io/bmw-f15-waze-hud/#menu)** · [Standalone HTML](https://flippylolz.github.io/bmw-f15-waze-hud/cockpit.html) · [Simulator guide](docs/COCKPIT.md)
 
+**[Try the BMW menu](https://flippylolz.github.io/bmw-f15-waze-hud/#bmw)** to see Vehicle status, browse the BMW map and return to CarPlay. In the actual car, use **MENU** or the BMW icon on CarPlay Home if present. No login is needed. [Returning to BMW and handing off guidance](docs/COCKPIT.md#bmw-menu-and-factory-navigation)
+
 Pick a turn to see Waze guidance above an illustrated F15 cluster. Press **4** to open the exhaust flap row with the demo route alongside, then **1** to return to the windshield. **Options** changes the split screen and eight favorites. Open **Menu** to arrange the three tiles. **Save offline** downloads the [same self-contained HTML](docs/cockpit.html) as this repo.
 
 [![Preview of a Waze turn on the windshield above an illustrated X5 dashboard](docs/assets/cockpit.png)](https://flippylolz.github.io/bmw-f15-waze-hud/)
 
-The target is a BMW X5 F15 with NBT Evo and a 6WA cluster. **No feature has been verified on the target car.** The illustration shows the intended experience. Actual display geometry and menus can differ. The simulator runs the compiled C++ logic in your browser and never connects to a vehicle. This repository includes source adapters and test providers. It has no vehicle transport, phone receiver, tune flasher or iDrive installer.
+The target is a BMW X5 F15 with NBT Evo and a 6WA cluster. **No feature has been verified on the target car.** The illustration shows the intended experience. Actual display geometry and menus can differ. The simulator runs the compiled C++ logic in your browser and never connects to a vehicle. The [Mac receiver](docs/RECEIVER.md) can process real-time pictures from a separate provider. The [Mac installer](docs/BENCH_INSTALL.md) installs that desktop build only. A compatible iPhone session, vehicle transport and iDrive installer are still missing.
 
 > **Before any vehicle work, [back up and verify the current setup](docs/BACKUPS.md).** Keep a private, dated iDrive backup. Record the active bootmod3 map, slot settings and diagnostic evidence separately. Test the backup and confirm a recovery plan before approving any change.
 
@@ -31,11 +33,14 @@ These desktop tools work on files you already have. Keep private files outside t
 | --- | --- | --- |
 | [Driver view and comparison](docs/COCKPIT.md) | **100% passing · simulator** | Both views share the same turn pixels and factory navigation priority. The Pages preview offers a standalone HTML download with the same controls. |
 | [Three live tiles and guidance shortcut](docs/COCKPIT.md#main-menu) | **100% passing · simulator** | Keyboard navigation, changing tile order, status updates, direct return to the active demo turn, display handoff and private import handling. |
+| [BMW menu and navigation](docs/COCKPIT.md#bmw-menu-and-factory-navigation) | **100% passing · simulator** | Browsing the map and checking sample status preserve the current turn. Starting BMW guidance ends the Waze route. Stopping it leaves the HUD clear. |
 | [Split screen and eight favorites](docs/COCKPIT.md#split-screen-and-favorites) | **100% passing · simulator** | Map, turn arrow, next demo junction, compact layout and editable view shortcuts. No physical preset keys are connected. Starting factory navigation discards the previous turn. |
 | [Waze turn extraction and encoding](docs/FEATURES.md) | **100% passing · offline** | Five scenes, incomplete arrows, torn banners and isolated marks. All 55 encoder comparisons match the reference byte for byte. |
 | [Private PNG import](docs/COCKPIT.md) and [raw video replay](docs/REPLAY.md) | **100% passing · offline** | WebAssembly and native pixels match on every fixture. The stream tool handles multiple frames, partial input and final withdrawal. |
 | [Local clip review and label export](docs/COCKPIT.md#review-a-clip) | **100% passing · offline** | Step through 1–600 decoded I420 frames. Blind review, jumps to differences, bounds checks, invalidation of failed reads, late replies and cleanup have automated tests. |
 | [CarPlay session and HUD adapter](docs/CARPLAY.md) | **100% passing · offline** | H.264 encode/decode of 50 synthetic frames. The adapter checks the provider’s observed stream and geometry before delivery and rejects missing, stale or mismatched reports. |
+| [Mac receiver](docs/RECEIVER.md) and [C interface](docs/CARPLAY_HOST.md) | **100% passing · bench** | C99 and C++98 callers, live local pipes, VideoToolbox H.264 and I420, exact BGRA output, delayed data, cancellation and synthetic takeover. ARMv7 caller layouts compile. |
+| [Mac installer and rollback](docs/BENCH_INSTALL.md) | **100% passing · bench** | A real local package is verified, installed in a private test folder, run and removed. Tests cover upgrades, rollback and refusal of altered builds. No vehicle files are installed. |
 | [Backup comparison](docs/BACKUP_CHECK.md), [labelled clips](docs/ROUTE_CHECK.md) and [engine menu replay](docs/MENU_REPLAY.md) | **100% passing · offline** | Synthetic copies, true and false turn labels, malformed clips and imported reports across one to eight menu pages. |
 | [Local recovery logs](docs/RECOVERY.md) | **100% passing · offline** | Interrupted actions stop. The browser and desktop tools save one redacted incident locally. Native integrations require a storage callback. |
 | Live Waze via iPhone CarPlay on the windshield | **Beta** | Needs a phone session, real display-ownership checks, physical transport and visible output on the target cluster. |
@@ -81,6 +86,8 @@ build/card bgra png < fixtures/approach.bgra > build/approach.png
 ```
 
 Run `make check-cockpit` with Zig 0.15.2 for the reproducible browser build. Run `make ci` on macOS with the documented dependencies for sanitizers, VideoToolbox, WebAssembly parity, the browser checks and coverage. See [the stream replay guide](docs/REPLAY.md) for a decoded I420 example.
+
+On a developer Mac, run `make -j 4 receiver-test` to see the receiver handle synthetic live input. Use `make bench-package` to build a desktop ZIP, then [verify the package before installing](docs/BENCH_INSTALL.md). Leave ENET disconnected. The [phone and vehicle checklist](docs/INTEGRATION.md) explains what still needs an independent source and a physical test.
 
 ## Project guide
 

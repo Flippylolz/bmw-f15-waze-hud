@@ -20,8 +20,11 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | --- | --- |
 | `make` | Build the display, controller, iDrive adapter and simulator tests, card converter and stream tool. |
 | `make host-lib` | Build the [ID6 host library](NATIVE_HOST.md) at `build/libf15_host.a`. |
+| `make carplay-lib` | Build [the CarPlay host library](CARPLAY_HOST.md). On a Mac the archive also contains the [decoder factory](MAC_DECODER.md). |
+| `make receiver-test` | On a Mac, run [pipe tests](../tests/receiver_checks.py) with real clocks, synthetic packed pictures and compressed H.264. Inspect decoder failure paths and bounded output waits. |
+| `make bench-package` | Rebuild a Mac release and [package the executable, library, headers, notices, cockpit and guides](BENCH_INSTALL.md) in a ZIP. The build prints both digests. Nothing is installed automatically. |
 | `make build/menu_replay` | Link the [read-only report verifier](MENU_REPLAY.md) against the same ID6 host library used by the adapter. |
-| `make check-arm` | Use Clang to compile the host interface for freestanding ARMv7 EABI. This produces a relocatable object only. |
+| `make check-arm` | Compile the menu interface and C99 and C++98 CarPlay callers for freestanding ARMv7 EABI. Checks sizes and offsets. These are relocatable objects only. |
 | `make card` | Build the [single-frame converter](FEATURES.md#2-convert-one-decoded-frame). |
 | `make test` or `make check` | Check linked imports and input hashes. Run suites in a temporary directory, compare all five output hashes and verify converter output. |
 | `make audit` | Reverse the host patch in a disposable copy, verify upstream Git blob IDs and local SHA-256 values, then reapply the patch and compare every byte. |
@@ -40,6 +43,8 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 After testing, `build/frames/` contains five 286 × 150 raw BGRA files and `sequence.json` with the measured image sizes and surface sequence. With a custom build directory, use that directory in place of `build`. The test binary uses private temporary preference files. Run it through Make to create and isolate that state.
 
 ## Coverage gate
+
+On macOS, `make ci` also tests the released Mac package in a private disposable directory. [The test](../tests/bench_package.py) verifies the archive, installs its exact payload, compiles callers against the installed headers, runs the installed receiver with real pipes, checks the inventory again and removes the package. [Installer fault tests](../tests/bench_install.py) use disposable files. Neither test runs a vehicle installer or reads an actual backup.
 
 The [GitHub Actions workflow](../.github/workflows/ci.yml) runs **F15 coverage gate** for pushes to `main`, pull requests, merge groups and manual runs. The job uses a macOS 26 Intel runner, read-only repository access, pinned action commits and Node.js 24. A failing command, missing counter set, unmeasured implementation file or missed covered-scope line or branch fails the job. The [`main` branch rule](https://github.com/Flippylolz/bmw-f15-waze-hud/rules/29839233) requires this check from GitHub Actions on an up-to-date branch.
 

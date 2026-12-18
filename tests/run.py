@@ -45,7 +45,17 @@ def run():
     if (ROOT / "fixtures" / "inputs.sha256").read_text() != hashes:
         raise RuntimeError("The included synthetic input frames have changed.")
     suites = ("controls", "faults", "idrive", "suite", "host", "host98", "host_rescue",
-              "deck_view", "carplay", "recovery", "recovery_io")
+              "deck_view", "carplay", "carplay_host", "carplay_host98", "recovery", "recovery_io")
+    if sys.argv[2:] == ["--receiver"]:
+        with tempfile.TemporaryDirectory(dir=build, prefix="pipe-suite-") as tmp:
+            for exe in ("mac_decoder", "receiver_faults", "f15-receiver"):
+                check_imports(build / exe)
+                if "LLVM_PROFILE_FILE" in env:
+                    env["LLVM_PROFILE_FILE"] = str(profiles / (exe + "-%m-%p.profraw"))
+                cmd = ([sys.executable, "-I", "-B", str(ROOT / "tests" / "receiver_checks.py"), str(build)]
+                       if exe == "f15-receiver" else [str(build / exe)])
+                subprocess.run(cmd, check=True, env=env, cwd=tmp)
+        return
     binaries = ("lab", "most", "profiles", "card", "replay", "menu_replay") + suites
     for exe in binaries:
         check_imports(build / exe)
