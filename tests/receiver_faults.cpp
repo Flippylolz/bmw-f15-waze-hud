@@ -167,6 +167,21 @@ void boundaries() {
   ms=0;
 }
 
+void initial_plan() {
+  // Simulate descheduling between consuming Open and preparing the reply.
+  // A slow but fresh route can start. At the exact expiry it cannot.
+  for (const uint64_t delay:{uint64_t(WriteBudget+1),uint64_t(MaxAgeMs)}) {
+    std::unique_ptr<Bench> s(new Bench);
+    s->now=s->in.stamp=1;
+    s->in.flag=1;
+    s->in.session=8;
+    ms=s->now+delay;
+    if (delay<MaxAgeMs) s->start();
+    else fails([&]{ s->start(); },F15_STAGE_OUTPUT);
+  }
+  ms=0;
+}
+
 void interrupted_picture() {
   // Force a write failure after a successful conversion. A decoder success
   // cannot make a partially delivered preview valid.
@@ -174,6 +189,9 @@ void interrupted_picture() {
   auto& r=s->in;
   const uint8_t open[Header]={'F','1','5',1,Open,1,0,111,0,0,0,0,0,0,0,9};
   std::memcpy(r.header,open,Header);
+  assert(!r.parse(ms));
+  r.header[23]=1;
+  s->now=ms=1;
   assert(r.parse(ms));
   s->start();
   const uint8_t view[Receipt]={1,1,1,1,1,32,0,150,1,30,0,150,0,0,0,0};
@@ -198,11 +216,44 @@ void interrupted_picture() {
   s->frame();
   for (auto v:display.pixels) assert(v==0);
 }
+
+void check_ownership() {
+  // The actual command uses an in-memory policy with no transport.
+  struct chs& c=display;
+  for (const bool factory:{false,true}) {
+    c.reset();
+    assert(c.result.owner[c.HUD][c.MAP].level==255);
+    auto* p=&c;
+    chs::claim(p,c.HUD,c.MAP,CHS_KIND_BITMAP,0);
+    assert(!c.result.owner[c.HUD][c.MAP].session);
+    static uint32_t src[Pixels];
+    src[13]=0xffffffffu;
+    struct chs_bitmap b{};
+    b.pixels=src;
+    assert(chs::bitmap(p,c.HUD,c.MAP,&b)==CHS_OK);
+    assert(c.pending.type==CHS_EV_OWNED && c.result.owner[c.HUD][c.MAP].session==c.Preview);
+    assert(c.pixels[52]==255);
+    c.takeover(factory);
+    assert(c.pending.type==(factory ? CHS_EV_FACTORY : CHS_EV_PREEMPTED));
+    auto who=c.result.owner[c.HUD][c.MAP];
+    assert(who.session==0 && who.why==(factory ? ARB_WHY_FACTORY : ARB_WHY_COVERED));
+    if (!factory) assert(c.result.owner[c.HUD][c.GUIDE].session==c.Other);
+    // A picture arriving after the priority decision must stay invisible.
+    assert(chs::bitmap(p,c.HUD,c.MAP,&b)==CHS_E_NOT_ALLOWED);
+    for (auto v:c.pixels) assert(!v);
+    chs::close(p);
+    assert(!c.result.owner[c.HUD][c.MAP].session);
+    if (factory) assert(c.result.owner[c.HUD][c.MAP].why==ARB_WHY_FACTORY);
+    else assert(c.result.owner[c.HUD][c.GUIDE].session==c.Other);
+  }
+}
 }
 
 int main() {
   boundaries();
+  initial_plan();
   interrupted_picture();
+  check_ownership();
   char app[]="f15-receiver", option[]="--stream", other[]="--invalid";
   char *args[]={app,option,nullptr};
   assert(receiver_entry(1,args)==2);

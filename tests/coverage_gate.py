@@ -20,7 +20,7 @@ C_EXTENSIONS = {".c", ".h", ".cc", ".cpp", ".hpp", ".cxx", ".m", ".mm"}
 BINS = ("lab", "most", "profiles", "card", "fixturegen", "card_faults", "fixture_faults",
         "carplay", "controls", "faults", "idrive", "suite", "host", "host98", "host_rescue",
         "deck_view", "recovery", "recovery_io", "replay", "replay_faults", "menu_replay",
-        "carplay_host", "carplay_host98", "mac_decoder", "f15-receiver", "receiver_faults")
+        "carplay_host", "carplay_host98", "arbiter_compat", "mac_decoder", "f15-receiver", "receiver_faults")
 
 
 def require(ok, message):
@@ -283,7 +283,10 @@ def run():
                 env.pop(name, None)
             command("make", "-j", "4", "CC=clang", "CXX=clang++", "D=build", "COV=1",
                     "SAN=0", "verify", "build/fixturegen", "build/card_faults", "build/fixture_faults",
-                    "build/replay_faults", "build/cockpit.wasm", "receiver-test", "bench-release", env=env)
+                    "build/replay_faults", "build/cockpit.wasm", "receiver", "bench-release", env=env)
+            # Run the live deadline checks without competing with other suites.
+            command("make", "-j", "4", "CC=clang", "CXX=clang++", "D=build", "COV=1",
+                    "SAN=0", "receiver-test", env=env)
             # Make an obsolete member in this disposable release archive.
             # Rebuilding must discard it even if the archive looks up to date.
             archive = stage / "build-release" / "libf15_carplay.a"

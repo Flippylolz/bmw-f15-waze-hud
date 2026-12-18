@@ -25,6 +25,8 @@ Use one child process per route. Provide dedicated, private local stdin and stdo
 - `f15-receiver --pixels` adds a deadline and the private BGRA image after every `bitmap` line. Only use this with an authorized consumer. Do not pipe this into a public log.
 - `f15-receiver --version` prints the protocol, build identifier and Mac bench designation. It reads no input.
 
+For either streaming mode, append `--announce` to receive `listening 1\n` on stdout after the receiver initializes its local pipes and buffers. Consume this one line first. Then observe the current route and send Open with its true timestamp. A slow process launch should never make a stale sample look new. The announcement carries no phone, layout or display confirmation. Without the option the first response remains the plan.
+
 Each record begins with 28 bytes in network byte order. The Python format is `>4sBBHQQI`. Do not send a native structure with alignment padding.
 
 | Field | Bytes | Meaning |
@@ -33,7 +35,7 @@ Each record begins with 28 bytes in network byte order. The Python format is `>4
 | Type and flag | 1 + 1 | See record table |
 | Stream | 2 | Secondary stream 111 |
 | Session | 8 | Nonzero and fixed for the lifetime of the child |
-| Time | 8 | Local monotonic milliseconds of the actual observation or capture |
+| Time | 8 | Nonzero local monotonic milliseconds of the actual observation or capture |
 | Payload length | 4 | Bytes after this header |
 
 Use `time.clock_gettime_ns(time.CLOCK_MONOTONIC) // 1_000_000` on the same Mac. Other clocks, including the default Python monotonic clock on some versions of macOS, can have a different origin. A remote timestamp needs an independently established clock mapping. Never stamp a queued sample on receipt. Missing, future or stale evidence stops the stream.
@@ -45,6 +47,7 @@ Use `time.clock_gettime_ns(time.CLOCK_MONOTONIC) // 1_000_000` on the same Mac. 
 | 3 · Picture | 1 secondary | Packed I420 or one complete Annex B access unit | A turn emits `bitmap`. A withdrawal emits `clear`. Duplicates and empty-to-empty transitions can be silent. |
 | 4 · Route no longer active | 0 | Empty | `end` |
 | 5 · BMW guidance taking priority | 0 | Empty | `factory` |
+| 6 · A competing guidance display taking priority | 0 | Empty | `yield` |
 
 Send Open within three seconds. Wait for the plan before measuring the active screen. A request is never proof of negotiation. The observation body uses `>4B4H2h` for feed, view, dark appearance, destination, input width and height, output width and height, X and Y. The current profile accepts secondary feed (1), top-aligned guidance (1), dark (1), HUD destination (1), 288 × 150 source, 286 × 150 output at (0, 0). The [underlying plan and checks](https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/docs/CARPLAY.md) apply on each clock tick. Never copy those requested values into an observation.
 
@@ -54,10 +57,16 @@ Wait for `ready` and use a later capture millisecond for the first picture. Give
 - **H.264** reuses the [upstream length and access unit](https://github.com/st1ng/nbtevo-carplay-advanced/blob/be41194b9c37528fece43731f709b28ddc2d90f8/src/pipplayer.h#L4-L10). The final four header bytes are that big-endian length. Never prepend it twice. The maximum is 1 MiB. Start with SPS, PPS and an IDR. See the [Mac decoder restrictions](MAC_DECODER.md). A `keyframe` line asks the owner to supply fresh decoder state. A malformed picture ends this process.
 - A zero-length type 3 record is an end marker. The sender must explicitly end the stream before closing the input. Abrupt EOF or an incomplete message is a failure.
 
+## Who owns the display
+
+The Mac receiver links the [F15 test profile](https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/vendor/clusterhud/src/profile/bmw_f15_6wa.c) with the [clusterhud arbitration function](https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/vendor/clusterhud/src/svc/arbiter.c). This function runs locally without a service or transport. A claim alone cannot win the map. A fresh, accepted bitmap must also win the display decision before it reaches the output pipe.
+
+The sender reports a BMW takeover with type 5 and a competing guidance display with type 6. The bench models the second case as a nearby maneuver drawing on the area shared with the map. Both retire the current session. A browser menu selection or the presence of a map on the center screen alone does not establish a change of ownership. A physical implementation needs a trusted provider of actual events.
+
 ## Timing, output and failures
 
 Events are ASCII with a single LF. With `--pixels`, consume eight big-endian bytes of **absolute expiry time** after `bitmap\n`, then exactly 171,600 BGRA bytes. Each row is 1,144 bytes. A reader must discard output at or past the deadline and use its own timer to remove previously visible content. The deadline is 1,200 ms after the earlier of the last verified observation and the capture. A refresh never prolongs already emitted pixels.
 
 The receiver checks the clock during partial reads, with a 20 ms nominal poll interval. A stalled observation terminates the session even if pictures continue. A stalled picture clears the old turn while fresh observations continue. Output has a bounded wait of up to 120 ms per record, shortened for expiring images. Decoder calls are synchronous. Processing and OS scheduling can add latency. A local pipe cannot prioritize a takeover queued behind earlier bytes. The owner must revoke presentation immediately on route or display loss, independent of this stream. No physical display timing is established here.
 
-On `clear`, `end`, `factory`, EOF, a short payload or any error, **remove the preview immediately**. A terminal event has no separate clear. Never retry a stale picture. Exit 0 means an explicit end, takeover or version check. Exit 1 means a failed session. Exit 2 means invalid arguments. On a session failure, the receiver attempts one [redacted local incident](https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/docs/RECOVERY.md) in `.f15-recovery/last-incident.json` in the working directory. It never writes pictures, session identifiers or route data to this log.
+On `clear`, `end`, `factory`, `yield`, EOF, a short payload or any error, **remove the preview immediately**. A terminal event has no separate clear. Never retry a stale picture. Exit 0 means an explicit end, takeover or version check. Exit 1 means a failed session. Exit 2 means invalid arguments. On a session failure, the receiver attempts one [redacted local incident](https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/docs/RECOVERY.md) in `.f15-recovery/last-incident.json` in the working directory. It never writes pictures, session identifiers or route data to this log.

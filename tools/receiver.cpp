@@ -1,6 +1,7 @@
 // A dedicated Mac process per local secondary stream. No files are read,
 // no service is opened and no vehicle or phone connection is made here.
 #include "f15_carplay_host.h"
+#include "f15_bench_hud.hpp"
 #include "f15_mac_decoder.h"
 #include "f15_player.hpp"
 #include "f15_recovery_file.h"
@@ -16,16 +17,10 @@
 #include <time.h>
 #include <unistd.h>
 
-// This display belongs to the desktop process. None of its capabilities or
-// ownership events establish what a head unit or a physical HUD supports.
-struct chs {
-  bool factory=false;
-  unsigned char pixels[f15::FrameBytes]{};
-};
 namespace {
 using namespace f15;
 
-enum : unsigned { Open=1, Observation, FrameData, Cancel, Factory };
+enum : unsigned { Open=1, Observation, FrameData, Cancel, Factory, Preempted };
 enum : size_t { Header=28, Receipt=16, MaxBytes=1u<<20 };
 enum : uint64_t { Tick=20, WriteBudget=120, Startup=3000 };
 
@@ -57,50 +52,9 @@ void output(const void* data,size_t n,uint64_t limit) {
 void line(const char* s,uint64_t limit) { output(s,std::strlen(s),limit); }
 
 struct chs display;
-chs_t* open_display(const char*,uint32_t) { return &display; }
-void close_display(chs_t* hud) { std::memset(hud->pixels,0,sizeof hud->pixels); }
-int events(chs_t* hud,struct chs_event* e) {
-  if (!hud->factory) return 0;
-  e->type=CHS_EV_FACTORY;
-  e->display=CHS_DISPLAY_HUD;
-  e->detail=1;
-  return 1;
-}
-int caps(chs_t*,struct chs_caps* c) {
-  c->size=sizeof *c;
-  c->generation=1;
-  std::memcpy(c->family,"bmw-f15-6wa",sizeof "bmw-f15-6wa");
-  auto& hud=c->display[CHS_DISPLAY_HUD];
-  hud.allowed=hud.installed=hud.available=1;
-  hud.source=CHS_SRC_PROFILE;
-  hud.transport=CHS_TRANSPORT_MOST;
-  hud.height=H;
-  hud.width=W;
-  hud.area[CHS_AREA_GUIDANCE].owner_level=255;
-  auto& area=hud.area[CHS_AREA_MAP];
-  area.owner_level=255;
-  area.installed=area.available=area.allowed=CHS_KIND_BITMAP;
-  area.shares=1u<<CHS_AREA_GUIDANCE;
-  return CHS_OK;
-}
-int probe(chs_t*,uint8_t,uint8_t,struct chs_bitmap_info* p) {
-  p->supported=p->transparency=p->replaces=1;
-  p->most_tx=p->slots=2;
-  p->native_format=CHS_PIX_ABGR8888;
-  p->source=CHS_SRC_PROFILE;
-  p->max_picture_bytes=p->max_segment_bytes=MaxPacket;
-  p->nominal={0,0,W,H};
-  return CHS_OK;
-}
-int claim(chs_t*,uint8_t,uint8_t,uint8_t,uint32_t) { return CHS_OK; }
-int release(chs_t* hud,uint8_t,uint8_t) {
-  close_display(hud);
-  return CHS_OK;
-}
-int bitmap(chs_t* hud,uint8_t,uint8_t,const struct chs_bitmap* b) {
-  // Private sink. Our adapter always produces one contiguous BGRA image.
-  std::memcpy(hud->pixels,b->pixels,sizeof hud->pixels);
-  return CHS_OK;
+chs_t* open_display(const char*,uint32_t) {
+  display.reset();
+  return &display;
 }
 
 uint64_t be(const uint8_t* p,size_t bytes) {
@@ -121,12 +75,12 @@ struct Record {
     stamp=be(header+16,8);
     size=size_t(be(header+24,4));
     if (std::memcmp(header,"F15\1",4) || be(header+6,2)!=F15_CP_STREAM ||
-        !session || stamp>now || now-stamp>=MaxAgeMs) return false;
+        !session || !stamp || stamp>now || now-stamp>=MaxAgeMs) return false;
     switch (type) {
       case Open: return size==0 && flag>=1 && flag<=4;
       case Observation: return size==Receipt && (flag==1 || flag==2);
       case FrameData: return size<=MaxBytes && flag==F15_CP_SECONDARY;
-      case Cancel: case Factory: return !size && !flag;
+      case Cancel: case Factory: case Preempted: return !size && !flag;
       default: return false;
     }
   }
@@ -194,7 +148,7 @@ struct Bench {
     c.mode=h264 ? in.flag-2 : in.flag;
     c.session=session;
     c.selected=1;
-    c.hud={open_display,close_display,events,caps,probe,claim,release,bitmap};
+    c.hud={open_display,chs::close,chs::poll,chs::caps,chs::probe,chs::claim,chs::release,chs::bitmap};
     c.context=this;
     c.begin=begin;
     c.end=end;
@@ -202,7 +156,10 @@ struct Bench {
     if (h264) c.keyframe=key;
     if (!f15_cp_open(&host,&c)) throw F15_STAGE_SETUP;
     result(f15_cp_step(&host,now,F15_CP_WAZE_ACTIVE,nullptr));
-    line(requested==F15_CP_WAZE_NORMAL ? "plan normal\n" : "plan full\n",now+WriteBudget);
+    // The output budget starts when the reply is ready. Initializing a cold
+    // host must never extend the original observation's freshness deadline.
+    line(requested==F15_CP_WAZE_NORMAL ? "plan normal\n" : "plan full\n",
+         std::min(time_ms()+WriteBudget,in.stamp+MaxAgeMs));
     next_tick=now+Tick;
   }
   void observation() {
@@ -252,9 +209,10 @@ struct Bench {
     }
   }
 
-  void run(bool want_pixels) {
+  void run(bool want_pixels,bool announce) {
     started=time_ms();
     pixels=want_pixels;
+    if (announce) line("listening 1\n",started+WriteBudget);
     take(in.header,Header);
     if (!in.parse(now) || in.type!=Open) throw F15_STAGE_INPUT;
     start();
@@ -267,10 +225,15 @@ struct Bench {
       if (in.type==Observation) observation();
       else if (in.type==FrameData && in.size) frame();
       else {
-        display.factory=in.type==Factory;
-        auto event=display.factory ? F15_CP_WAZE_ACTIVE : F15_CP_INACTIVE;
-        result(f15_cp_step(&host,now,event,nullptr));
-        line(display.factory ? "factory\n" : "end\n",now+WriteBudget);
+        const char* reply="end\n";
+        const bool competing=in.type==Factory || in.type==Preempted;
+        if (competing) {
+          display.takeover(in.type==Factory);
+          reply=in.type==Factory ? "factory\n" : "yield\n";
+        }
+        auto route=competing ? F15_CP_WAZE_ACTIVE : F15_CP_INACTIVE;
+        result(f15_cp_step(&host,now,route,nullptr));
+        line(reply,now+WriteBudget);
         return;
       }
     }
@@ -290,8 +253,9 @@ int main(int argc,char** argv) {
     std::puts("f15-receiver 1 " F15_BUILD_ID " macOS bench");
     return 0;
   }
-  if (argc!=2 || (std::strcmp(argv[1],"--stream") && std::strcmp(argv[1],"--pixels"))) {
-    std::fputs("Usage: f15-receiver --version | --stream | --pixels\n",stderr);
+  if ((argc!=2 && (argc!=3 || std::strcmp(argv[2],"--announce"))) ||
+      (std::strcmp(argv[1],"--stream") && std::strcmp(argv[1],"--pixels"))) {
+    std::fputs("Usage: f15-receiver --version | (--stream | --pixels) [--announce]\n",stderr);
     return 2;
   }
   f15_incident incident{F15_INCIDENT_ABI,F15_AREA_CARPLAY,F15_STAGE_SETUP,F15_REASON_FAILURE,0};
@@ -300,7 +264,7 @@ int main(int argc,char** argv) {
     private_pipe(STDIN_FILENO);
     private_pipe(STDOUT_FILENO);
     std::unique_ptr<Bench> bench(new Bench);
-    bench->run(!std::strcmp(argv[1],"--pixels"));
+    bench->run(!std::strcmp(argv[1],"--pixels"),argc==3);
     return 0;
   } catch (const f15_incident& failure) {
     incident=failure;

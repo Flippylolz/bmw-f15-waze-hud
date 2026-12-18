@@ -22,7 +22,7 @@ c++ caller.o "$BENCH/libf15_carplay.a" -framework VideoToolbox -framework CoreVi
   -framework CoreMedia -framework CoreFoundation -o caller
 ```
 
-Use the matching headers, architecture and runtime. Keep default struct alignment. In a source checkout, `make check-arm` also compiles C99 and C++98 callers and checks structure layouts for the 32-bit ARM EABI. This compile check neither links the player for ARM nor establishes compatibility with an NBT Evo. The library and its dependencies are for host testing only. See the included source notices and noncommercial terms.
+Use the matching headers, architecture and runtime. Keep default struct alignment. In a source checkout, `make check-arm` checks caller layouts for the 32-bit ARM EABI. The separate [ARM compatibility tests](https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/docs/VERIFICATION.md#arm-compatibility) link the portable host for ARMv7 Linux. They cannot establish compatibility with an NBT Evo. The library and its dependencies are for host testing only. See the included source notices and noncommercial terms.
 
 ## Open a session
 

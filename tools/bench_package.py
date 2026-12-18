@@ -69,7 +69,9 @@ def assemble():
         for marker in (os.fsencode(ROOT), b"/Users/", b"/private/var/", b"__llvm_prf", b"__asan_"):
             require(marker not in body)
     script = read(INSTALLER)
+    origins = read(ROOT / "vendor" / "origins.json")
     metadata = {"arch": arch, "build": build, "format": 1, "host": "macOS", "minimum": "14.0",
+                "vendor_inventory_sha256": sha256(origins).hexdigest(),
                 "installer_sha256": sha256(script).hexdigest(), "target": "local-bench", "vehicle": False}
     data["build.json"] = (json.dumps(metadata, sort_keys=True, indent=2) + "\n").encode()
     manifest = RULES["manifest"](data)

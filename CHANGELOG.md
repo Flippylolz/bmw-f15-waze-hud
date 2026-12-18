@@ -1,5 +1,13 @@
 # Change log
 
+## Display priority and 32-bit compatibility · 2026-12-18
+
+- Added an optional [startup announcement](docs/RECEIVER.md#process-contract-version-1). A sender can wait for the local receiver before taking a fresh route observation. The original observation and picture deadlines remain in force.
+
+- The [Mac receiver](docs/RECEIVER.md#who-owns-the-display) now uses the pinned clusterhud decision function with the F15 test profile. The preview waits for fresh content, yields to a competing maneuver or BMW navigation, and requires a new session to resume.
+- Added [display ownership tests](tests/arbiter_compat.c) and [32-bit Linux checks](docs/VERIFICATION.md#arm-compatibility). CI links three portable programs. An optional local test runs all three in isolation. BMW hardware and the QNX runtime remain unverified.
+- Recorded the SHA-256 of the upstream inventory inside each [Mac bench package](docs/BENCH_INSTALL.md).
+
 ## CarPlay receiver, Mac installation and BMW menu · 2026-12-18
 
 - Added a [real-time desktop receiver](docs/RECEIVER.md), [C callback library](docs/CARPLAY_HOST.md) and [VideoToolbox decoder](docs/MAC_DECODER.md). A producer supplies observed Waze activity, screen configuration, capture times and pictures independently. Readers can request event-only or expiring BGRA output. The display is simulated.

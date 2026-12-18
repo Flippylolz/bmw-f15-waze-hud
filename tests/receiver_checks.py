@@ -105,7 +105,7 @@ def run(build, work, receiver=None):
     info = re.fullmatch(rb"f15-receiver 1 ([0-9a-f]{16}) macOS bench\n", version)
     assert info, version
     build_id = info[1].decode()
-    for args in ([], ["--unknown"], ["--stream", "--pixels"]):
+    for args in ([], ["--unknown"], ["--stream", "--pixels"], ["--version", "--announce"]):
         result = subprocess.run([executable, *args], input=b"", capture_output=True, timeout=10, **settings)
         assert result.returncode > 0 and not result.stdout
     for read, write in ((PIPE, subprocess.DEVNULL), (subprocess.DEVNULL, PIPE)):
@@ -136,23 +136,45 @@ def run(build, work, receiver=None):
                 os.close(reader)
 
     @contextmanager
-    def live(*, pixels=False, reject=None, blocked=False):
+    def live(*, pixels=False, reject=None, blocked=False, announce=True):
         args = [executable, "--pixels"] if pixels else command
+        if announce:
+            args = [*args, "--announce"]
         with subprocess.Popen(args, stdin=PIPE, stdout=PIPE, stderr=PIPE, bufsize=0, **settings) as proc:
             try:
-                yield Sender(proc)
+                sender = Sender(proc)
+                if announce:
+                    sender.expect(b"listening 1\n")
+                yield sender
                 # Keep the writer open unless a test explicitly signals EOF.
                 status = proc.wait(timeout=6)
                 assert (status > 0 if reject else status == 0), status
                 assert not proc.stdout.read(), "unexpected extra output"
                 notes = proc.stderr.read()
                 assert notes == ((UNSAVED if blocked else SAVED) if reject else b""), notes
+            except (AssertionError, OSError, subprocess.TimeoutExpired) as exc:
+                # Never dump raw bytes from the stream into a failure log.
+                report = work / ".f15-recovery/last-incident.json"
+                stage = "unavailable"
+                if report.is_file():
+                    recorded = json.loads(report.read_bytes()).get("stage")
+                    if recorded in ("setup", "input", "source", "output", "clock", "decode", "render"):
+                        stage = recorded
+                raise AssertionError(f"Child exit {proc.poll()}, incident stage {stage}") from exc
             finally:
                 if proc.poll() is None:
                     proc.kill()
         if reject and not blocked:
             incident(work, build_id, reject)
 
+    # Original callers still get the plan as the first reply. A startup
+    # announcement does not make an already stale route observation fresh.
+    with live(announce=False) as s:
+        s.open()
+        s.write(record(4))
+        s.expect(b"end\n")
+    with live(reject="input") as s:
+        s.write(record(1, 1, stamp=now()-1200))
     # Preserve different chroma samples so a plane swap cannot pass.
     source = (ROOT / "fixtures" / "turn.bgra").read_bytes()
     turn = source[1::4] + bytes([131]) * 10800 + bytes([122]) * 10800
@@ -182,6 +204,22 @@ def run(build, work, receiver=None):
         s.expect(b"bitmap\n")
         s.write(record(5))
         s.expect(b"factory\n")
+
+    # A competing guidance display takes precedence over the shared map.
+    # Exercise it before first content, after a bitmap, and after reopening.
+    for step in (0, 1, 2):
+        with live() as s:
+            s.ready()
+            if step:
+                s.frame(turn)
+                s.expect(b"bitmap\n")
+            if step == 2:
+                s.frame(blank)
+                s.expect(b"clear\n")
+                s.frame(turn)
+                s.expect(b"bitmap\n")
+            s.write(record(6))
+            s.expect(b"yield\n")
 
     # The encoder helper produces length-prefixed Annex B. Preserve that
     # length verbatim as the last four bytes of each receiver frame header.
