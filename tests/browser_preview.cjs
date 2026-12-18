@@ -130,6 +130,19 @@ async function verify(c, server, folder) {
       if (!fits() || tiles.length!==3 || get('home').hidden || get('tile-map').src!==get('source').src) return false;
       const bounds = tiles.map(tile=>tile.getBoundingClientRect());
       if (innerWidth <= 690 ? bounds[2].top < bounds[1].bottom : bounds[2].left < bounds[1].right) return false;
+      const activeTurn = get('projection').src;
+      get('open-bmw').click();
+      if (!fits() || get('bmw-menu').hidden || document.activeElement!==get('bmw-vehicle')) return false;
+      get('bmw-vehicle').click();
+      if (!fits() || get('bmw-status').hidden || get('bmw-samples').hidden) return false;
+      get('bmw-back').click();
+      get('bmw-maps').click();
+      if (!fits() || get('bmw-navigation').hidden || get('projection').src!==activeTurn) return false;
+      if (get('takeover').getAttribute('aria-checked')!=='false') return false;
+      get('bmw-back').click();
+      if (document.activeElement!==get('bmw-maps')) return false;
+      get('bmw-back').click();
+      if (document.activeElement!==get('open-bmw') || get('app-menu').hidden) return false;
       get('tile-0').click();
       get('reset').click(); // Begin a fresh, parked readback for the row-focus check.
       get('frame3').click();
@@ -251,6 +264,24 @@ async function verify(c, server, folder) {
       return el.hidden && el.getContext('2d').getImageData(0,0,el.width,el.height).data.every(n=>n===0);
     });
   }), 'Offline clip review failed');
+  assert(await c.inspect(async () => {
+    const get = id => document.getElementById(id);
+    await new Promise(resolve => {
+      window.addEventListener('hashchange',resolve,{once:true});
+      window.location.hash='#bmw';
+    });
+    if (get('bmw-menu').hidden || document.activeElement!==get('bmw-vehicle')) return false;
+    get('bmw-maps').click();
+    get('bmw-guide').click();
+    if (!get('projection').hidden || !get('frame0').disabled) return false;
+    get('bmw-guide').click();
+    document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
+    if (get('bmw-menu').hidden || document.activeElement!==get('bmw-maps')) return false;
+    get('bmw-carplay').click();
+    if (get('navigation').hidden || !get('projection').hidden || get('frame0').disabled) return false;
+    get('frame3').click();
+    return !get('projection').hidden && get('recovery').hidden;
+  }), 'Offline BMW menu handoff failed');
   assert.equal(c.errors(), 0);
   assert(c.requests.every(url => url === root || url === root + 'cockpit.html'), 'Unexpected web request');
 }

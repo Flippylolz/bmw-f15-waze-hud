@@ -34,7 +34,7 @@ For this project the [bitmap experiment](CARPLAY.md) takes a decoded Waze second
 
 ## Release decision
 
-- **Ready on a computer.** [Try the menu](COCKPIT.md), [check a labelled recording](ROUTE_CHECK.md), [replay an existing engine report](MENU_REPLAY.md) or [compare two local backup copies](BACKUP_CHECK.md).
+- **Ready on a computer.** [Try the BMW menu](COCKPIT.md#bmw-menu-and-factory-navigation), [test a real-time Mac stream](RECEIVER.md), [install the Mac bench](BENCH_INSTALL.md), [check a labelled recording](ROUTE_CHECK.md), [replay an existing engine report](MENU_REPLAY.md) or [compare two local backup copies](BACKUP_CHECK.md).
 - **Needed before a bench trial.** Identify the installed head unit and exact cluster, previous modifications, supported host runtime, current screen readback and recoverable originals. Confirm which module provides each observation. The [backup checklist](BACKUPS.md) separates coding data from head-unit recovery.
 - **Needed before an in-car release.** Reproduce the result on a matching bench, including startup, shutdown, cancellation, stale frames, factory takeover and rollback. Validate the [vehicle-specific criteria](VEHICLE_FEATURES.md) and obtain separate owner approval. Leave DME tuning, fault memory and other settings unchanged during display tests.
 

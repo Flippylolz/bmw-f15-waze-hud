@@ -17,8 +17,16 @@ endif
 ifeq ($(SAN),1)
   COMMON += -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 endif
+ifeq ($(RELEASE),1)
+  COMMON += -O2 -g0 -mmacosx-version-min=14.0 "-ffile-prefix-map=$(CURDIR)=."
+endif
+MAC_FRAMEWORKS = -framework VideoToolbox -framework CoreVideo -framework CoreMedia -framework CoreFoundation
+CP_OBJECTS = $(D)/src/f15_carplay_host.o $(D)/$(CH)/src/render/f15_6wa.o
+ifeq ($(shell uname -s),Darwin)
+  CP_OBJECTS += $(D)/src/f15_mac_decoder.o
+endif
 .PHONY: all test check card
-SUITES = controls faults idrive suite host host98 host_rescue deck_view carplay recovery recovery_io
+SUITES = controls faults idrive suite host host98 host_rescue deck_view carplay carplay_host carplay_host98 recovery recovery_io
 all: $(D)/lab $(D)/profiles $(D)/most $(D)/card $(D)/replay $(D)/menu_replay $(addprefix $(D)/,$(SUITES))
 .PHONY: host-lib check-arm
 host-lib: $(D)/libf15_host.a
@@ -54,17 +62,51 @@ $(D)/tests/deck_view.o: tests/deck_view.cpp
 	@$(CXX) $(COMMON) -std=c++98 -pedantic-errors -MMD -MP -c $< -o $@
 $(D)/host98 $(D)/deck_view: $(D)/%: $(D)/tests/%.o $(D)/libf15_host.a
 	@$(CXX) $(COMMON) $^ -o $@
+ARM_CP_FLAGS = --target=armv7-none-eabi -ffreestanding -nostdlib -Oz -Wall -Wextra -Werror -pedantic-errors -Isrc -I$(CH)/include
 check-arm:
 	@mkdir -p $(D)
 	@clang++ -std=c++14 -Wall -Wextra -Werror -pedantic-errors -Isrc --target=armv7-none-eabi \
 	    -ffreestanding -fno-rtti -fno-exceptions -nostdlib -Oz -c src/f15_host.cpp -o $(D)/f15_host-armv7.o
 	@echo 'Built a freestanding ARMv7 host interface object (compile check only).'
+	@clang $(ARM_CP_FLAGS) -std=c99 -c tests/carplay_arm.c -o $(D)/carplay-c-armv7.o
+	@clang++ $(ARM_CP_FLAGS) -std=c++98 -fno-rtti -fno-exceptions -x c++ -c tests/carplay_arm.c -o $(D)/carplay-cpp-armv7.o
+	@echo 'Checked the 32-bit CarPlay C99 and C++98 caller layouts (compile only).'
 $(D)/suite: $(D)/tests/suite.o $(D)/$(CH)/src/render/f15_6wa.o
 	@$(CXX) $(COMMON) $^ -o $@
 $(D)/controls $(D)/faults $(D)/idrive: $(D)/%: $(D)/tests/%.o
 	@$(CXX) $(COMMON) $^ -o $@
 $(D)/carplay: $(D)/tests/carplay.o $(D)/$(CH)/src/render/f15_6wa.o
 	@$(CXX) $(COMMON) $^ -o $@
+.PHONY: carplay-lib receiver receiver-test
+carplay-lib: $(D)/libf15_carplay.a
+$(D)/libf15_carplay.a: $(CP_OBJECTS)
+	@set -e; temp=$$(mktemp -d "$(@D)/cp-lib.XXXXXXXX"); \
+	  ZERO_AR_DATE=1 $(AR) rcs "$$temp/libf15_carplay.a" $^; \
+	  mv "$$temp/libf15_carplay.a" "$@"; rmdir "$$temp"
+$(D)/tests/carplay_host.o: tests/carplay_host.c
+	@mkdir -p $(@D)
+	@$(CC) $(COMMON) -std=c99 -pedantic-errors -MMD -MP -c $< -o $@
+$(D)/tests/carplay_host98.o: tests/carplay_host.c
+	@mkdir -p $(@D)
+	@$(CXX) $(COMMON) -std=c++98 -pedantic-errors -x c++ -MMD -MP -c $< -o $@
+$(D)/carplay_host $(D)/carplay_host98: $(D)/%: $(D)/tests/%.o $(D)/libf15_carplay.a
+	@$(CXX) $(COMMON) $^ -o $@
+$(D)/tools/receiver.o $(D)/tests/receiver_faults.o: $(D)/f15_build.h
+$(D)/tools/receiver.o $(D)/tests/receiver_faults.o: COMMON += -include $(D)/f15_build.h
+$(D)/f15-receiver: $(D)/tools/receiver.o $(D)/libf15_carplay.a $(D)/src/f15_recovery_file.o
+	@$(CXX) $(COMMON) $^ $(MAC_FRAMEWORKS) -o $@
+$(D)/mac_decoder: $(D)/tests/mac_decoder.o
+	@$(CXX) $(COMMON) $^ $(MAC_FRAMEWORKS) -o $@
+$(D)/receiver_faults: $(D)/tests/receiver_faults.o $(D)/libf15_carplay.a $(D)/src/f15_recovery_file.o
+	@$(CXX) $(COMMON) $^ $(MAC_FRAMEWORKS) -o $@
+receiver: $(D)/f15-receiver
+receiver-test: receiver $(D)/receiver_faults $(D)/mac_decoder $(D)/card $(D)/replay
+	@python3 -I -B tests/run.py $(D) --receiver
+.PHONY: bench-release bench-package
+bench-release:
+	@$(MAKE) -B D=build-release RELEASE=1 COV=0 SAN=0 receiver
+bench-package: audit bench-release
+	@python3 -I -B tools/bench_package.py
 $(D)/replay: $(D)/tools/replay.o $(D)/$(CH)/src/render/f15_6wa.o $(D)/src/f15_recovery_file.o
 	@$(CXX) $(COMMON) $^ -o $@
 $(D)/replay_faults: $(D)/tests/replay_faults.o $(D)/$(CH)/src/render/f15_6wa.o $(D)/src/f15_recovery_file.o
@@ -85,7 +127,7 @@ $(D)/lab: $(OBJ) $(D)/vendor/hudplus/src/reference.o $(D)/tests/bench.o $(D)/tes
 	@$(CXX) $(COMMON) $^ -o $@
 .PHONY: video
 $(D)/video-mac: $(OBJ) $(D)/vendor/hudplus/src/reference.o $(D)/tests/bench.o $(D)/tests/video_mac.o
-	@$(CXX) $(COMMON) $^ -framework VideoToolbox -framework CoreVideo -framework CoreMedia -framework CoreFoundation -o $@
+	@$(CXX) $(COMMON) $^ $(MAC_FRAMEWORKS) -o $@
 video: $(D)/video-mac test
 	@python3 -I -B tests/run.py $(D) --video
 $(D)/profiles: $(patsubst %.c,$(D)/%.o,$(PROFILES)) $(D)/$(CH)/src/maneuver/maneuver.o $(D)/$(CH)/tests/profile/test_profiles.o
@@ -111,8 +153,9 @@ $(D)/fixturegen $(D)/fixture_faults:
 ci: ci-macos preview-browser
 ci-macos:
 	@$(MAKE) check-arm
-	@$(MAKE) -j 4 D=build-memory SAN=1 verify
-	@$(MAKE) -j 4 video
+	@$(MAKE) -j 4 D=build-memory SAN=1 verify receiver-test
+	@$(MAKE) -j 4 video receiver-test bench-package
+	@python3 -I -B tests/bench_package.py --stream
 	@$(MAKE) coverage
 	@$(MAKE) recovery-browser
 .PHONY: cockpit check-cockpit

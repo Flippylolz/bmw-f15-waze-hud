@@ -1,5 +1,7 @@
 # Waze secondary display session
 
+[Live Mac input](RECEIVER.md) · [C99 and C++98 API](CARPLAY_HOST.md) · [VideoToolbox](MAC_DECODER.md) · [Remaining vehicle work](INTEGRATION.md)
+
 **Beta · host integration.** [CarPlay](../src/f15_carplay.hpp) connects an application’s secondary-display provider, optional software decoder and clusterhud client. The host tests pass real compressed H.264 bytes through these interfaces using synthetic navigation images. A working phone session, app identification, QNX integration and physical display transport remain unverified. Read the [backup checklist](BACKUPS.md) before considering vehicle work.
 
 ## What the caller provides

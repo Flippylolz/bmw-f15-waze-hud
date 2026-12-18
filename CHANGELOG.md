@@ -1,5 +1,12 @@
 # Change log
 
+## CarPlay receiver, Mac installation and BMW menu · 2026-12-18
+
+- Added a [real-time desktop receiver](docs/RECEIVER.md), [C callback library](docs/CARPLAY_HOST.md) and [VideoToolbox decoder](docs/MAC_DECODER.md). A producer supplies observed Waze activity, screen configuration, capture times and pictures independently. Readers can request event-only or expiring BGRA output. The display is simulated.
+- Added a [Mac package](docs/BENCH_INSTALL.md) with an exact file inventory, independent manifest digest, private activation, verification, rollback and removal. CI tests the installed binary and builds new clients against its headers and library.
+- Added a [BMW menu demo](docs/COCKPIT.md#bmw-menu-and-factory-navigation) with vehicle status, map browsing, BMW guidance and return to CarPlay. The browser never accesses BMW services or live data.
+- Documented [open integration work](docs/INTEGRATION.md). This release provides no direct iPhone connection, vehicle installer or firmware.
+
 ## Guidance while using iDrive menus · 2026-12-18
 
 - Fixed a stale turn in the [decoded player](docs/FEATURES.md#decoded-video-and-player-callbacks). Callbacks from a different session or the centre screen now retire a visible or queued turn at its deadline. Factory navigation still takes priority.

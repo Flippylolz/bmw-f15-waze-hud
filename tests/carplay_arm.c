@@ -1,0 +1,25 @@
+/* Compile-only C99 and C++98 consumers for the 32-bit ARM EABI. */
+#include "f15_carplay_host.h"
+
+#define CHECK_LAYOUT(name, test) typedef char check_##name[(test) ? 1 : -1]
+CHECK_LAYOUT(target, sizeof(void*)==4 && sizeof(size_t)==4 && F15_CP_ABI==1);
+CHECK_LAYOUT(storage, offsetof(f15_cp_host,storage)==8 && sizeof(f15_cp_host)==425992);
+CHECK_LAYOUT(config, sizeof(f15_cp_config)==96 && offsetof(f15_cp_config,decoder)==76);
+CHECK_LAYOUT(observation, sizeof(f15_cp_plan)==56 && sizeof(f15_cp_receipt)==64);
+CHECK_LAYOUT(samples, sizeof(f15_cp_frame)==72 && offsetof(f15_cp_frame,picture)==28);
+CHECK_LAYOUT(packet, sizeof(f15_cp_packet)==32 && offsetof(f15_cp_packet,bytes)==28);
+
+static f15_cp_host host=F15_CP_INIT;
+
+int arm_check_open(const f15_cp_config* config) {
+  return f15_cp_open(&host,config);
+}
+
+uint32_t arm_check_step(uint64_t now,uint32_t route,const f15_cp_frame* frame,
+                        const f15_cp_packet* packet) {
+  return packet ? f15_cp_unit(&host,now,route,packet) : f15_cp_step(&host,now,route,frame);
+}
+
+int arm_check_close(void) {
+  return f15_cp_close(&host);
+}

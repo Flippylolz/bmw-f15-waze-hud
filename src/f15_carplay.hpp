@@ -55,7 +55,17 @@ struct SecondaryProvider {
 // Optional. A borrowed H264Pic has no allocation sizes. The decoder owner
 // must also expose the readable extent from each returned plane pointer.
 struct AnnexBDecoder {
-  decltype(h264swOpen)& open;
+  // The upstream decoder opens without arguments. A callback host can
+  // instead bind one context per session without a global current decoder.
+  struct Open {
+    Open(decltype(h264swOpen)& direct) : plain(direct) {}
+    Open(void* ctx,void* (&create)(void*)) : context(ctx),factory(create) {}
+    void* operator()() const { return plain ? plain() : factory(context); }
+   private:
+    decltype(h264swOpen)* plain=nullptr;
+    void* context=nullptr;
+    void* (*factory)(void*)=nullptr;
+  } open;
   decltype(h264swClose)& close;
   decltype(h264swDecode)& decode;
   PlaneBytes (&readable)(void*,const H264Pic&);
@@ -77,6 +87,7 @@ class CarPlay {
     : id(session), request(mode), enabled(selected), hud(client), source(provider),
       codec(decoder), sink(rescue), frames(session,{this,send,withdraw,nullptr}) {}
   ~CarPlay() noexcept { if (running) finish(Delivery::Ended); }
+  bool active() const noexcept { return running; }
   const f15_incident& last_incident() const noexcept { return last; }
   bool incident_saved() const noexcept { return saved; }
   CarPlay(const CarPlay&)=delete;
