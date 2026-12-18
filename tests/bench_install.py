@@ -39,12 +39,13 @@ def sha(body):
     return hashlib.sha256(body).hexdigest()
 
 
-def package(folder, rev):
+def package(folder, rev, version=2):
     source = folder / rev
     source.mkdir(mode=0o700)
-    data = {name: (rev + "\0" + name).encode("ascii") for name in CODE["FILES"]}
+    inventory = CODE["FILES"] if version == 2 else CODE["LEGACY_FILES"]
+    data = {name: (rev + "\0" + name).encode("ascii") for name in inventory}
     files = {k: {"bytes": len(v), "sha256": sha(v)} for k, v in data.items()}
-    manifest = json.dumps({"format": 1, "files": files}, sort_keys=True, separators=(",", ":"))
+    manifest = json.dumps({"format": version, "files": files}, sort_keys=True, separators=(",", ":"))
     record = (manifest + "\n").encode("ascii")
     assert CODE["manifest"](data) == record
     for name, body in {**data, "manifest.json": record}.items():
@@ -155,7 +156,8 @@ def bad_source(parent, app, source, digest):
     manifest = source / "manifest.json"
     original = manifest.read_bytes()
     for bad in (b"", b"x" * 4097, original + b"\n", original.replace(b'"bytes":', b'"bytes":0,"bytes":'),
-                original.replace(b'"format":1', b'"format":2'), original.replace(b"LICENSE", b"../name")):
+                original.replace(b'"format":2', b'"format":1'), original.replace(b"LICENSE", b"../name")):
+        assert bad != original
         manifest.write_bytes(bad)
         check("install", parent, source, sha(bad))
     manifest.write_bytes(original)
@@ -306,6 +308,38 @@ def failures(parent, app, first, second):
     check("verify", parent, a)
 
 
+def previous_build(base, parent, app, newer):
+    # A v1 target can be switched, restored and removed using the current tool.
+    legacy = package(base, "old", version=1)
+    one, a = legacy
+    two, b = newer
+    check("install", parent, *legacy, expect="ACTIVE")
+    check("install", parent, *newer, expect="ACTIVE")
+    check("rollback", parent, a, expect="ACTIVE")
+    check("verify", parent, a, expect="VERIFIED")
+    check("rollback", parent, b, expect="ACTIVE")
+    # Incomplete updates cannot masquerade as an older build or pass validation.
+    old_member = one / "f15_receiver_writer.h"
+    old_member.write_bytes(b"unexpected")
+    check("install", parent, *legacy)
+    old_member.unlink()
+    extra = {name: (two / name).read_bytes() for name in set(CODE["FILES"]) - set(CODE["LEGACY_FILES"])}
+    for name in sorted(extra):
+        (two / name).unlink()
+        check("install", parent, *newer)
+    for name, body in extra.items():
+        (two / name).write_bytes(body)
+    record = (one / "manifest.json").read_bytes()
+    changed = record.replace(b'"format":1', b'"format":2')
+    (one / "manifest.json").write_bytes(changed)
+    check("install", parent, one, sha(changed))
+    (one / "manifest.json").write_bytes(record)
+    check("remove", parent, a, expect="REMOVED")
+    check("verify", parent, b, expect="VERIFIED")
+    check("remove", parent, b, expect="REMOVED")
+    assert not app.exists()
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp).resolve()
@@ -315,6 +349,7 @@ if __name__ == "__main__":
         app = parent / "f15-carplay-bench"
         first, second, third = (package(base, name) for name in ("alpha", "beta", "gamma"))
         originals = [snapshot(root) for root, _ in (first, second, third)]
+        previous_build(base, parent, app, first)
         unsafe(base, parent, app, *first)
         bad_source(parent, app, *first)
         cycle(parent, app, first, second, third)

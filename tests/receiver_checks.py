@@ -205,6 +205,37 @@ def run(build, work, receiver=None):
         s.write(record(5))
         s.expect(b"factory\n")
 
+    # Keep one route active past two expiry windows. The first three
+    # pictures cross the reported 0.2 mi distance. Repeated content comes
+    # from fresh captures and must remain visible. Refreshing screen
+    # observations alone is covered separately by the stalled-picture test.
+    frames = {}
+    for name in ("approach", "near", "turn", "next"):
+        source = (ROOT / "fixtures" / (name + ".bgra")).read_bytes()
+        body = source[1::4] + bytes([128]) * 21600
+        expected = subprocess.check_output([str(build / "card"), "i420", "pixels"], cwd=work, input=body,
+                                           env=environment("card"), stderr=PIPE, timeout=10)
+        assert len(expected) == 171600 and any(expected)
+        frames[name] = body, expected
+    assert len({v for _, v in frames.values()}) == len(frames)
+    with live(pixels=True) as s:
+        start = observed = s.ready()
+        for i, name in enumerate(("approach",) * 3 + ("near",) * 5 + ("turn",) * 4 + ("next",) * 2):
+            if i:
+                time.sleep(0.19)
+            if i % 2:
+                observed = now()
+                s.write(record(2, 1, SCREEN, stamp=observed))
+            body, expected = frames[name]
+            s.frame(body)
+            s.expect(b"bitmap\n" + struct.pack(">Q", observed + 1200) + expected)
+        assert now() - start > 2400
+        s.frame(blank)
+        s.expect(b"clear\n")
+        s.write(record(5))
+        s.expect(b"factory\n")
+    print("Presentation continuity passed. Four distance cards across two expiry windows, then clear and takeover.")
+
     # A competing guidance display takes precedence over the shared map.
     # Exercise it before first content, after a bitmap, and after reopening.
     for step in (0, 1, 2):

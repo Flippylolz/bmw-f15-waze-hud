@@ -1,6 +1,6 @@
 # Real-time Mac receiver
 
-[Install a reviewed bench build](BENCH_INSTALL.md) · [C interface](CARPLAY_HOST.md) · [Decoder](MAC_DECODER.md)
+[Install a reviewed bench build](BENCH_INSTALL.md) · [C pipe interfaces](PIPE_SDK.md) · [Direct callbacks](CARPLAY_HOST.md) · [Decoder](MAC_DECODER.md)
 
 **What it can do.** A local application that already has an authorized secondary stream can pass real-time compressed or decoded pictures into a running Mac process. The receiver requests a layout, checks an independent observation, decodes the video, extracts the Waze turn and returns display events or actual 286 × 150 pixels. The desktop display is simulated. The program opens no connection to an iPhone, a BMW or a network service.
 

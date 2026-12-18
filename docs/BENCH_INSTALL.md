@@ -4,11 +4,11 @@ This installer copies a reviewed build to a private folder on your Mac. It never
 
 ## Establish trust first
 
-The manifest covers `build.json`, including the architecture, build identifier and SHA-256 values for the installer and the [pinned vendor inventory](https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/vendor/origins.json). To compare the inventory, run `shasum -a 256 vendor/origins.json` in the matching reviewed source checkout. Keep the independent package and manifest digests as well.
+The manifest covers `build.json`, including the architecture, build identifier and SHA-256 values for the installer, optional checker and [pinned vendor inventory](https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/vendor/origins.json). To compare the inventory, run `shasum -a 256 vendor/origins.json` in the matching reviewed source checkout. Keep the independent package and manifest digests as well.
 
 Build from a reviewed checkout with `make bench-package` on macOS 14 or newer using Command Line Tools and Python 3.9 or newer. The output is `build/f15-bench-macos-ARCH-CHECKSUM.zip` for the build Mac’s architecture. The build prints separate SHA-256 digests for the ZIP and the payload manifest. Save both outside the package after review. Building from modified sources requires a matching cockpit generated with `make cockpit`.
 
-For a distributed build, authenticate the complete ZIP or the installer itself through a trusted, independent release record **before running any Python from it**. Obtain the expected manifest digest for that exact build from the trusted record. The digest of a manifest inside the same download cannot establish who supplied it. Stop if the distribution or digest cannot be authenticated. The installer cannot authenticate itself or assess whether a receiver binary is safe or compatible with your Mac.
+For a distributed build, authenticate the complete ZIP through a trusted, independent release record **before running any Python from it**. Obtain the expected manifest digest for that exact build from the trusted record. The digest of a manifest inside the same download cannot establish who supplied it. Stop if the distribution or digest cannot be authenticated. The installer cannot authenticate itself or assess whether a receiver binary is safe or compatible with your Mac.
 
 Check the entire archive with `shasum -a 256` and compare every character to the trusted ZIP digest. Extract the verified ZIP into a new local directory. Enter the extracted `f15-bench` folder, which contains `bench_install.py` alongside `payload/`. This is a developer build without Developer ID distribution signing or notarization. If macOS prevents execution, stop and build from reviewed source on that Mac. Leave system protections enabled.
 
@@ -32,7 +32,19 @@ Continue only after `ACTIVE` and `VERIFIED`. To check the installed receiver man
 
 The same folder contains the [receiver guide](RECEIVER.md), [C interface](CARPLAY_HOST.md), [Mac decoder guide](MAC_DECODER.md), static library, headers, offline cockpit, build record and notices. Write any outputs to a separate private folder. Each installation must retain its exact contents, including hidden files.
 
+## Optional test on your Mac
+
+From the reviewed `f15-bench` directory, run the separate checker with the verified installation and its manifest digest. This step requires macOS Command Line Tools.
+
+```sh
+python3 -I -B bench_check.py "$parent" "$first"
+```
+
+The checker verifies the active build, compiles its test client in a temporary directory, runs the installed receiver over local pipes and verifies the files again. Expect `Mac bench passed` after six synthetic images, three clear events and three different route endings. No iPhone, ENET or BMW session is needed. See the [pipe integration guide](PIPE_SDK.md) for what the check proves. If it fails, stop and check the package, host architecture, permissions and Command Line Tools. The installer itself never starts these programs.
+
 ## Update, roll back and remove
+
+Use the format 2 installer for directories that contain both versions. It recognizes the exact original format 1 inventory and the new format 2 inventory. The original tool cannot manage a mixed directory. Only format 2 includes the two pipe headers, synthetic test client and integration guide. The process protocol stays at version 1.
 
 Keep the independent record for each build. From the directory of a second trusted package, install and check that build with its own digest. Repeating an install with the same verified files leaves the active build unchanged.
 

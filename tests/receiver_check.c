@@ -1,0 +1,227 @@
+/* Synthetic package check only. The test runner connects stdin and stdout to
+   the two private pipes of one local receiver. Do not use this fake source to
+   supply evidence for a live route. No images or session data go to a log. */
+#define _POSIX_C_SOURCE 200809L
+#include "f15_receiver_reader.h"
+#include "f15_receiver_writer.h"
+#include <poll.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+static f15_read_state reader;
+static f15_rx_prefix prefix;
+static uint8_t input[64800];
+static int compressed;
+
+/* Two synthetic frames from paint() in tests/mac_decoder.cpp and --emit.
+   Only SPS/PPS, one IDR and one P-picture. Supplemental metadata removed. */
+static const uint8_t idr[] = {
+    0x00, 0x00, 0x00, 0x01, 0x27, 0x42, 0x00, 0x0c, 0xab, 0x40, 0x90, 0xaf, 0xcd, 0x37,
+    0x06, 0x01, 0x06, 0x02, 0x00, 0x00, 0x00, 0x01, 0x28, 0xce, 0x3c, 0x80, 0x00, 0x00,
+    0x00, 0x01, 0x25, 0xb8, 0x20, 0x1f, 0xff, 0xff, 0x87, 0xa2, 0x80, 0x00, 0x81, 0x6f,
+    0xff, 0xff, 0x84, 0x10, 0xe0, 0x07, 0xc1, 0x9c, 0xc6, 0x00, 0x81, 0x64, 0xc9, 0x06,
+    0xda, 0xbf, 0xff, 0x11, 0xfe, 0x08, 0x3e, 0x00, 0x84, 0x11, 0x8c, 0x70, 0x0a, 0x16,
+    0x48, 0x0a, 0x37, 0x35, 0xf7, 0xbb, 0xff, 0xff, 0xe1, 0x04, 0x38, 0x1c, 0x00, 0x0b,
+    0x00, 0x00, 0x80, 0x58, 0x02, 0x19, 0x7f, 0xff, 0xfc, 0x2b, 0x01, 0x68, 0x23, 0x18,
+    0xe0, 0x14, 0x2c, 0x90, 0x14, 0x6e, 0x7f, 0xf0, 0x01, 0x79, 0x82, 0x70, 0x84, 0x2c,
+    0x93, 0x00, 0xd5, 0xc5, 0x8f, 0x57, 0x83, 0xd0, 0x46, 0x31, 0xc0, 0x28, 0x59, 0x20,
+    0x28, 0xdc, 0xfa, 0xfc, 0x9b, 0xbe, 0xfb, 0xef, 0xbe, 0xfb, 0xef, 0xbe, 0xfa, 0xdf,
+    0xfc, 0x7f, 0xe1, 0xff, 0x00, 0x42, 0x08, 0xc7, 0x30, 0x05, 0x0a, 0x26, 0x05, 0x1b,
+    0x9f, 0x06, 0xff, 0xf8, 0x7b, 0xf8, 0x00, 0x42, 0x01, 0x82, 0xb6, 0x64, 0x97, 0xba,
+    0x48, 0x8c, 0x5d, 0x7f, 0xf1, 0xff, 0x87, 0xfc, 0x1c, 0x00, 0x0b, 0x80, 0x00, 0x80,
+    0x51, 0x1e, 0xdc, 0x5f, 0xc3, 0xc2, 0x5c, 0x00, 0x21, 0x00, 0xc1, 0x5b, 0x32, 0x4b,
+    0xdd, 0x24, 0x46, 0x07, 0x80, 0x0f, 0x88, 0x1b, 0x05, 0x25, 0x64, 0x9a, 0x06, 0x2e,
+    0xfa, 0xee, 0xc0, 0x22, 0x00, 0x0c, 0x70, 0xb3, 0x2d, 0x97, 0x3e, 0x08, 0xa5, 0xd7,
+    0x5d, 0x75, 0xd7, 0x5d, 0x75, 0xd7, 0x5f, 0xff, 0x1f, 0xe0, 0x82, 0x28, 0x00, 0x08,
+    0x20, 0x7b, 0xef, 0xbe, 0xfb, 0xef, 0xbe, 0xfb, 0xef, 0xbe, 0xfb, 0xef, 0xbe, 0xfb,
+    0xeb, 0x57, 0xdf, 0x7d, 0xf7, 0xdf, 0x7d, 0xf7, 0xdf, 0x7d, 0xf7, 0xdf, 0x7d, 0xf7,
+    0xd7, 0x5d, 0x75, 0xd7, 0x5d, 0x75, 0xd7, 0x5d, 0x75, 0xd7, 0x5d, 0x75, 0xd7, 0x5d,
+    0x75, 0xd7, 0x5d, 0x75, 0xd7, 0x5d, 0x75, 0xd7, 0x5d, 0x75, 0xd7, 0x5d, 0x75, 0xd7,
+    0x5d, 0x75, 0xd7, 0x5d, 0x75, 0xd7, 0x5d, 0x75, 0xd7, 0x5d, 0x75, 0xd7, 0x5c, 0x57,
+    0x10, 0x00, 0x08, 0x05, 0x42, 0x00, 0x01, 0x30, 0xcb, 0x03, 0xc8, 0x52, 0xc3, 0xc8,
+    0x52, 0xf0, 0x3a, 0x63, 0x96, 0x1d, 0x31, 0xcb, 0x4b, 0x4b, 0x4b, 0x4b, 0x4b, 0x4b,
+    0x4b, 0x4b, 0x4b, 0x4b, 0x4b, 0x4b, 0x4b, 0x4b, 0x4b, 0x4b, 0x4b, 0x5d, 0x75, 0xd7,
+    0x5d, 0x75, 0xd7, 0x5d, 0x75, 0xd7, 0x5d, 0x75, 0xd7, 0x5d, 0x75, 0xd7, 0x5d, 0x75,
+    0xd7, 0x5d, 0x75, 0xd7, 0x5d, 0x75, 0xd7, 0x5d, 0x75, 0xd7, 0x80,
+};
+static const uint8_t predicted[] = {
+    0x00, 0x00, 0x00, 0x01, 0x21, 0xe1, 0x04, 0x3f, 0xc0, 0x2f, 0x9f, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfa, 0x1e, 0xa1, 0x1f, 0xf5, 0x50, 0x8f,
+    0xf0, 0x0b, 0xea, 0xa8, 0x47, 0x00, 0xbe, 0xfd, 0x54, 0x23, 0xfe, 0xaa, 0x11, 0xff,
+    0x55, 0x08, 0xff, 0xaa, 0x84, 0x7f, 0xd6, 0xff, 0x5b, 0xfd, 0x6f, 0xf5, 0xbf, 0xd6,
+    0xff, 0x5b, 0xfd, 0x6f, 0xf5, 0xbf, 0xd6, 0xff, 0x5b, 0xfd, 0x6f, 0xf5, 0xbf, 0xd6,
+    0xff, 0x5b, 0xfd, 0x6f, 0xf5, 0xbf, 0xd6, 0xff, 0x5b, 0xfd, 0x6f, 0xf5, 0xbf, 0xd6,
+    0xff, 0x5b, 0xfd, 0x6f, 0xf5, 0xbf, 0xd6, 0xff, 0x5b, 0xfd, 0x6f, 0xf5, 0xbf, 0xd6,
+    0xff, 0x5b, 0xfd, 0x6f, 0xf5, 0xbf, 0xd6, 0xff, 0x5b, 0xfd, 0x6f, 0xf5, 0xbe,
+};
+
+static void check(int ok) {
+    if (!ok) {
+        (void)f15_read_stop(&reader, F15_READ_IO_ERROR);
+        exit(1);
+    }
+}
+
+static uint64_t now_ms(void) {
+    struct timespec t;
+    check(clock_gettime(CLOCK_MONOTONIC, &t) == 0);
+    return (uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000;
+}
+
+/* One synthetic screen and route observation after plan acceptance. */
+static f15_rx_sample sample(void) {
+    f15_rx_sample s = { 7, now_ms(), F15_RX_STREAM };
+    return s;
+}
+
+static void await_start(void) {
+    static const char expected[] = "listening 1\n";
+    size_t i;
+    for (i = 0; i < sizeof expected - 1; ++i) {
+        char ch;
+        struct pollfd in = { STDIN_FILENO, POLLIN, 0 };
+        check(poll(&in, 1, 5000) == 1 && read(in.fd, &ch, 1) == 1 && ch == expected[i]);
+    }
+}
+
+static void transmit(const uint8_t *p, size_t n) {
+    while (n) {
+        ssize_t sent;
+        struct pollfd out = { STDOUT_FILENO, POLLOUT, 0 };
+        check(poll(&out, 1, 200) == 1 && (out.revents & POLLOUT));
+        check(f15_rx_fresh(now_ms(), prefix.oldest_ms));
+        sent = write(out.fd, p, n < 509 ? n : 509);
+        check(sent > 0);
+        p += sent;
+        n -= (size_t)sent;
+    }
+}
+
+static void record(int ok) {
+    check(ok && prefix.size);
+    transmit(prefix.data, prefix.size);
+}
+
+/* This producer waits for one distinct response at each stage. A live
+   owner must process all returned events and schedule its own deadline. */
+static f15_read_result expect(uint32_t wanted) {
+    struct pollfd in = { STDIN_FILENO, POLLIN, 0 };
+    uint8_t data[3079];
+    const uint64_t start = now_ms();
+    for (;;) {
+        int ready;
+        ssize_t n = 0;
+        f15_read_result r;
+        check(now_ms() - start < 2000);
+        ready = poll(&in, 1, 10);
+        check(ready >= 0);
+        if (ready) {
+            n = read(in.fd, data, sizeof data);
+            check(n > 0);
+        }
+        r = f15_read_next(&reader, now_ms(), data, (size_t)n);
+        check(r.consumed == (size_t)n);
+        if (r.event == F15_READ_NONE) continue;
+        check(r.event == wanted);
+        return r;
+    }
+}
+
+static void picture(const f15_rx_route *route, int turn) {
+    unsigned row;
+    const struct timespec gap = {0, 5000000};
+    f15_rx_frame f;
+    check(nanosleep(&gap, NULL) == 0);
+    if (compressed) {
+        f.captured = sample();
+        f.feed = F15_RX_SECONDARY;
+        f.bytes = turn ? sizeof idr : sizeof predicted;
+        record(f15_rx_annexb(&prefix, now_ms(), route, &f));
+        transmit(turn ? idr : predicted, f.bytes);
+        return;
+    }
+    memset(input, 160, 43200);
+    memset(input + 43200, 128, 21600);
+    if (turn) {
+        memset(input, 0, 40 * 288);
+        for (row = 10; row < 22; ++row) {
+            memset(input + row * 288 + 30, 208, 8);
+            memset(input + row * 288 + 92, 208, 6);
+            memset(input + row * 288 + 105, 208, 5);
+        }
+    }
+    f.captured = sample();
+    f.feed = F15_RX_SECONDARY;
+    f.bytes = sizeof input;
+    record(f15_rx_i420(&prefix, now_ms(), route, &f));
+    transmit(input, sizeof input);
+}
+
+static void verify_turn(const f15_rx_route *route) {
+    f15_read_result r;
+    size_t i;
+    uint32_t hash = 2166136261u;
+    picture(route, 1);
+    r = expect(F15_READ_BITMAP);
+    check(!r.clear && r.bgra && r.expires_ms == route->observed.ms + F15_RX_MAX_AGE_MS);
+    if (compressed) {
+        /* Verify the precise mask independently of codec rounding. */
+        for (i = 0; i < F15_READ_BYTES; i += 4) {
+            size_t x = (i / 4) % F15_READ_WIDTH, y = (i / 4) / F15_READ_WIDTH;
+            int bright = y >= 10 && y < 22 && ((x >= 29 && x < 37) ||
+                         (x >= 91 && x < 97) || (x >= 104 && x < 109));
+            check(r.bgra[i + 3] == (bright ? 255 : 0));
+            if (bright) check(r.bgra[i] > 190 && r.bgra[i + 1] > 190 && r.bgra[i + 2] > 190);
+        }
+        check(now_ms() < r.expires_ms);
+        return;
+    }
+    /* FNV-1a regression value from the independent synthetic card test.
+       Package authentication uses the external SHA-256 digests. */
+    for (i = 0; i < F15_READ_BYTES; ++i) hash = (hash ^ r.bgra[i]) * 16777619u;
+    check(hash == 0x1e1dd245u && now_ms() < r.expires_ms);
+}
+
+int main(int argc, char **argv) {
+    uint32_t terminal;
+    f15_rx_sample end;
+    f15_read_result r;
+    f15_rx_route route = { {0, 0, 0}, F15_RX_WAZE, 1 };
+    f15_rx_screen screen = { {0, 0, 0}, 1, F15_RX_NORMAL, 1, 1, 1, 1, 288, 150, 286, 150, 0, 0 };
+    check(argc == 2);
+    compressed = strcmp(argv[1], "factory") == 0;
+    if (compressed) screen.mode = F15_RX_FULL;
+    check(f15_read_open(&reader, compressed ? 4 : 1));
+    await_start();
+    route.observed = sample();
+    record(f15_rx_open(&prefix, now_ms(), &route, compressed ? F15_RX_FULL : F15_RX_NORMAL,
+                       compressed ? F15_RX_ANNEXB : F15_RX_I420));
+    (void)expect(compressed ? F15_READ_PLAN_FULL : F15_READ_PLAN_NORMAL);
+    route.observed = sample();
+    screen.observed = sample();
+    record(f15_rx_observe(&prefix, now_ms(), &route, &screen));
+    (void)expect(F15_READ_READY);
+    verify_turn(&route);
+    picture(&route, 0);
+    r = expect(F15_READ_CLEAR);
+    check(r.clear && !r.bgra && !r.expires_ms);
+    verify_turn(&route);
+    end = sample();
+    if (strcmp(argv[1], "factory") == 0) {
+        record(f15_rx_factory(&prefix, now_ms(), &end));
+        terminal = F15_READ_FACTORY;
+    } else if (strcmp(argv[1], "yield") == 0) {
+        record(f15_rx_yield(&prefix, now_ms(), &end));
+        terminal = F15_READ_YIELD;
+    } else {
+        check(strcmp(argv[1], "end") == 0);
+        record(f15_rx_end(&prefix, now_ms(), &end));
+        terminal = F15_READ_END;
+    }
+    r = expect(terminal);
+    check(f15_read_terminal(r.event) && r.clear && !r.bgra && !r.expires_ms);
+    return 0;
+}

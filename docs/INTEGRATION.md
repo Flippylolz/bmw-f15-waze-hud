@@ -14,6 +14,16 @@
 
 ## Check the source before touching the car
 
+The [C pipe interfaces](PIPE_SDK.md) handle incoming evidence and outgoing pixels separately. A provider with an independent route observation, screen readback and authorized frame callback can use these interfaces to connect to the Mac process. A display can withdraw a picture on its own timer, including when a new frame stalls. The installed self-test uses artificial inputs. Seeing its success message establishes no phone or vehicle support.
+
+### Does guidance last through the turn?
+
+An [F15 6WA report](https://github.com/st1ng/nbtevo-carplay-advanced/issues/92) describes intermittent arrows and guidance disappearing near 0.2 miles (about 320 metres). It does not identify a confirmed Waze bitmap feed. A [separate F32 report](https://github.com/st1ng/nbtevo-carplay-advanced/issues/93) describes Apple Maps on the windshield only. Neither establishes that the same symptoms or capabilities apply to this project.
+
+The [live pipe test](../tests/receiver_checks.py) keeps one synthetic route active for more than two expiration windows. It checks every returned image at 450, 250 and 50 metres, then at 180 metres for the next turn. Repeated content needs genuinely new captures. Fresh screen observations without fresh images must still clear stale guidance.
+
+On a supported bench, log the center display, instrument cluster and windshield separately. Compare the first visible arrow, visibility near 320 metres, the last cue before the turn, the next turn and cancellation. Record only distances, timing and outcomes. If a cue disappears, distinguish a missing source observation, a missing frame, a blank crop and an authorized display takeover before changing anything.
+
 [Waze](https://support.google.com/waze/answer/9123774?hl=en) supports instrument cluster navigation on compatible vehicles. [Apple distinguishes additional video from guidance metadata](https://developer.apple.com/videos/play/wwdc2023/10150/?time=979). A center-screen map, a cluster map and a windshield guidance cue are separate results.
 
 Apple’s [navigation metadata API](https://developer.apple.com/videos/play/wwdc2025/216/?time=988) and [route sharing](https://developer.apple.com/videos/play/wwdc2026/212/?time=822) let a navigation app supply its own information to supported vehicles. Neither documents a subscription to Waze from a different iPhone app. [Google Navigation Connect](https://developers.google.com/maps/documentation/navigation/connect/overview) excludes CarPlay. Vehicle-side CarPlay integration is part of [Apple’s MFi program](https://mfi.apple.com/en/how-it-works.html).
