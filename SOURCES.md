@@ -7,7 +7,7 @@ This independent repository combines observations from several projects. It incl
 | Upstream | Revision | Included material | Terms supplied upstream |
 | --- | --- | --- | --- |
 | [st1ng/clusterhud-service](https://github.com/st1ng/clusterhud-service/tree/8612291355d261c68046d39f2ff68f2c89c2790c) | `v0.5.17` | Selected profiles, backend, renderer, public structures, test harness and fake link with the [local patch](patches/clusterhud-v0.5.17-host.patch) applied | [MIT](vendor/clusterhud/LICENSE) |
-| [LeongKY/HUD-Plus](https://github.com/LeongKY/HUD-Plus/tree/cc92d8056082a1caf7ed0d6ff03faed25cff5be3) | `v1.0.8` | Three headers and [the reference encoder excerpt](vendor/hudplus/src/reference.c), used only for tests | [MIT](vendor/hudplus/LICENSE) · [Notice](vendor/hudplus/NOTICE) |
+| [LeongKY/HUD-Plus](https://github.com/LeongKY/HUD-Plus/tree/e843c5efa85fd071725fdcccb6ddf1b1e66257a9) | `v1.0.9` | Three headers and [the reference encoder excerpt](vendor/hudplus/src/reference.c), used only for tests | [MIT](vendor/hudplus/LICENSE) · [Notice](vendor/hudplus/NOTICE) |
 | [st1ng/nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced/tree/be41194b9c37528fece43731f709b28ddc2d90f8) | `v2.0.0-beta.16` | Software colour conversion, cover mapping, Waze mask and two player interfaces | [PolyForm Noncommercial 1.0.0](vendor/carplay/LICENSE) · [Notice](vendor/carplay/NOTICE) |
 
 Required Notice: Copyright 2026 nbtevo-carplay-advanced contributors
