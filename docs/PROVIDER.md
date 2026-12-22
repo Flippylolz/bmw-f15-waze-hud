@@ -10,6 +10,8 @@ Run the [installed self-test](BENCH_INSTALL.md) from a verified format 3 package
 
 Add [`--stream`](BENCH_INSTALL.md#test-a-longer-route) to keep two further routes running for about 30 seconds each. In each session, 100 groups of three captures produce 200 verified images and 100 clear events. The third picture in each group predates a new observation. Its deadline must still derive from its own capture.
 
+The short test deliberately splits records into small writes and reads. For sustained playback, the caller drains up to 64 KiB per read and sends up to 16 KiB per write. A complete image still requires multiple reads. Both tests retain the receiver’s 120 ms output limit and 1,200 ms freshness limit. See [playback diagnostics](BENCH_INSTALL.md#if-playback-stops) for the labels on failure.
+
 In a source checkout, `make build/provider build/vehicle_guidance` builds deterministic C99 and C++98 tests. Run `build/provider` and `build/vehicle_guidance` to check the session logic and read-only My Vehicle label separately from the receiver process.
 
 ## Inputs the provider must supply

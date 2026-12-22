@@ -4,6 +4,7 @@
 
 - Added [temporary trials and guarded upgrades](docs/BENCH_INSTALL.md#try-a-build-before-selecting-it). Playback, file verification and cleanup must pass before a requested switch. A changed active version stops the switch.
 - Tested loss of a receiver halfway through a new picture. The same read-only menu can resume with a fresh session and rejects late callbacks from the old one.
+- Reduced the number of calls needed for sustained video. Kept the fragmentation tests and original deadlines. Added [redacted playback diagnostics](docs/BENCH_INSTALL.md#if-playback-stops) to identify the failing stage.
 - Kept vehicle installation blocked. A Mac trial cannot verify iDrive startup or recovery.
 
 ## CarPlay provider and Mac installer · 2026-12-22

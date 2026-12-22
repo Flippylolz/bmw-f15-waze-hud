@@ -67,10 +67,66 @@ def check_sdk(home, work):
         subprocess.run([str(executable)], cwd=work, check=True)
 
 
+def session_summary(result):
+    # Never include the command line, package path, output or transfer digest
+    # in an assertion. Only the generated labels are useful to a reviewer.
+    code = re.fullmatch(r"Bench check failed\. Synthetic session (smoke|stream) (end|factory|yield) "
+                        r"(eof|handshake|timer|pipe|expiry|pixels|protocol|client|timeout|launch|receiver) "
+                        r"(setup|source|clock|input|decode|encode|render|output|display|shutdown|unknown)\n",
+                        result.stderr)
+    if code:
+        return "Synthetic exchange stopped. " + " ".join(code.groups())
+    return "Mac check failed, exit " + str(result.returncode)
+
+
+def check_diagnostics(tool, args, work):
+    module = runpy.run_path(str(tool))
+    playback = module["playback"]
+    prefix = "Bench check failed. Synthetic session "
+    settings = {"cwd": work}
+    folder = work / ".f15-recovery"
+    folder.mkdir(mode=0o700)
+    path = folder / "last-incident.json"
+    private = "private-example.zip"
+    for error, why in (
+            (OSError(private), "launch"), (ValueError(private), "receiver"),
+            (subprocess.TimeoutExpired(private, 3), "timeout"),
+            (subprocess.CalledProcessError(1, private), "client"),
+            *((subprocess.CalledProcessError(n, private), label) for n, label in module["CALLER_STOPS"].items())):
+        for area, step, safe in (("carplay", "output", "output"), ("carplay", private, "unknown"),
+                                 ("other", "input", "unknown"), ("carplay", None, "unknown")):
+            path.write_text(json.dumps({"area": area, "stage": step}) if step else "invalid")
+            def fail(*args, **kwargs):
+                raise error
+
+            with patch.dict(playback.__globals__, test_session=fail):
+                try:
+                    playback("receiver", "caller", "end", settings, stream=True)
+                except module["PlaybackFailure"] as exc:
+                    assert str(exc) == f"stream end {why} {safe}"
+                    result = subprocess.CompletedProcess(private, 1, private, prefix + str(exc) + "\n")
+                    assert session_summary(result) == "Synthetic exchange stopped. " + str(exc)
+                    result.stderr += private
+                    assert session_summary(result) == "Mac check failed, exit 1"
+                else:
+                    raise AssertionError("Failure disappeared")
+    # The installed CLI gets a static stage even when there is no report.
+    with patch.object(sys, "argv", [str(tool), *args]), patch.object(subprocess, "Popen") as start, \
+            patch.object(subprocess, "run", side_effect=[None, subprocess.CalledProcessError(10, private)]):
+        start.return_value.__enter__.return_value.poll.return_value = None
+        try:
+            runpy.run_path(str(tool), run_name="__main__")
+        except SystemExit as exc:
+            assert str(exc) == prefix + "smoke end eof unknown"
+        else:
+            raise AssertionError("Unexpected CLI success")
+
+
 def check_runner(target, expected, checker, home, work, stream):
     # Measure the source and exercise the exact distributed copy separately.
     tool = PACK["CHECKER"]
     args = [str(target), expected]
+    check_diagnostics(tool, args, work)
     with patch.object(sys, "argv", [str(tool), *args]):
         runpy.run_path(str(tool), run_name="__main__")
     for bad in ([], [str(target), "f" * 64], [*args, "--invalid", "test", "test"],
@@ -160,7 +216,8 @@ def check_runner(target, expected, checker, home, work, stream):
         assert refused.stderr.startswith("Bench check failed.") and "Traceback" not in refused.stderr
         assert str(sample) not in refused.stderr and digest not in refused.stderr
         result = subprocess.run([*command, "--stream"], cwd=work, text=True, capture_output=True, timeout=170)
-        assert result.returncode == 0 and result.stdout.startswith("Mac bench passed.") and not result.stderr
+        assert result.returncode == 0, session_summary(result)
+        assert result.stdout.startswith("Mac bench passed.") and not result.stderr
         assert "Provider stream passed. 300 I420 and 300 H.264" in result.stdout
         probe = home / "receiver_check.c"
         original = probe.read_bytes()
@@ -325,7 +382,7 @@ def check_install(archive, *, stream):
             extra = [str(source)] if verb == "install" else []
             done = subprocess.run([sys.executable, "-I", "-B", str(installer), verb, str(target), *extra, expected],
                                   cwd=work, text=True, capture_output=True, timeout=20)
-            assert done.returncode == 0 and done.stdout.strip() == wanted and not done.stderr, done
+            assert done.returncode == 0 and done.stdout.strip() == wanted and not done.stderr, (verb, done.returncode)
 
         (target / "unrelated").write_bytes(b"untouched")
         command("install", "ACTIVE")

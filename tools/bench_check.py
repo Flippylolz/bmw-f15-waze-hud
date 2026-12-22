@@ -14,6 +14,18 @@ def require(condition):
         raise ValueError
 
 
+class PlaybackFailure(Exception):
+    """Only predefined labels from a synthetic exchange may leave the test."""
+
+
+CALLER_STOPS = {
+    10: "eof", 11: "handshake", 12: "timer", 13: "pipe",
+    14: "expiry", 15: "pixels", 16: "protocol",
+}
+RECEIVER_STAGES = ("setup", "source", "clock", "input", "decode", "encode",
+                   "render", "output", "display", "shutdown")
+
+
 def test_session(receiver, caller, terminal, settings, *, stream=False):
     command = [str(caller), terminal]
     if stream:
@@ -28,6 +40,33 @@ def test_session(receiver, caller, terminal, settings, *, stream=False):
         finally:
             if process.poll() is None:
                 process.kill()
+
+
+def playback(receiver, caller, terminal, settings, *, stream=False):
+    require(terminal in ("end", "factory", "yield"))
+    try:
+        test_session(receiver, caller, terminal, settings, stream=stream)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        if isinstance(error, subprocess.CalledProcessError):
+            reason = CALLER_STOPS.get(error.returncode, "client")
+        elif isinstance(error, subprocess.TimeoutExpired):
+            reason = "timeout"
+        elif isinstance(error, OSError):
+            reason = "launch"
+        else:
+            reason = "receiver"
+        # This is the disposable working directory, never the transfer or
+        # install directory. No raw report, command line or paths are logged.
+        stage = "unknown"
+        try:
+            with (Path(settings["cwd"]) / ".f15-recovery" / "last-incident.json").open("rb") as fp:
+                report = json.loads(fp.read(512))
+            if report["area"] == "carplay" and report["stage"] in RECEIVER_STAGES:
+                stage = report["stage"]
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
+        mode = "stream" if stream else "smoke"
+        raise PlaybackFailure(f"{mode} {terminal} {reason} {stage}") from None
 
 
 def exercise(install, parent, expected, backup, stream):
@@ -52,10 +91,10 @@ def exercise(install, parent, expected, backup, stream):
                         "-o", str(caller)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, check=True, timeout=60, **settings)
         for terminal in ("end", "factory", "yield"):
-            test_session(where / "f15-receiver", caller, terminal, settings)
+            playback(where / "f15-receiver", caller, terminal, settings)
         if stream:
             for terminal in ("end", "factory"):
-                test_session(where / "f15-receiver", caller, terminal, settings, stream=True)
+                playback(where / "f15-receiver", caller, terminal, settings, stream=True)
     require(verify("verify", parent, expected) == "VERIFIED")
 
 
@@ -107,6 +146,8 @@ def check(args):
 if __name__ == "__main__":
     try:
         streamed, status = check(sys.argv[1:])
+    except PlaybackFailure as failure:
+        raise SystemExit(f"Bench check failed. Synthetic session {failure}") from None
     except (Exception, KeyboardInterrupt):
         raise SystemExit("Bench check failed. Verify the active Mac build before retrying. Check both scripts, Command Line Tools and any requested transfer.") from None
     print("Mac bench passed. I420 and H.264, six synthetic pictures, three clears, route end, BMW priority and competing guidance.")

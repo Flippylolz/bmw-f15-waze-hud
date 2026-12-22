@@ -27,8 +27,15 @@ static uint64_t limit, expected_expiry, visible_until;
 static unsigned phase, terminal, turns, clears;
 enum { START, PLANNED, READY, FIRST_TURN, CLEARED, NEXT_TURN, STOPPED };
 enum { STREAM_GROUPS = 100, FRAME_MS = 100 };
+enum { STREAM_READ = 64 * 1024, STREAM_WRITE = 16 * 1024, SMOKE_READ = 3079 };
+/* The checker translates only these fixed codes. No route or image bytes
+   are written to the diagnostic channel. */
+enum {
+    FAIL_EOF = 10, FAIL_HANDSHAKE = 11, FAIL_DEADLINE = 12, FAIL_IO = 13,
+    FAIL_EXPIRY = 14, FAIL_PIXELS = 15, FAIL_EVENT = 16
+};
 static uint8_t input[64800];
-static int compressed;
+static int compressed, sustained;
 
 /* Two synthetic frames from paint() in tests/mac_decoder.cpp and --emit.
    Only SPS/PPS, one IDR and one P-picture. Supplemental metadata removed. */
@@ -72,17 +79,17 @@ static const uint8_t predicted[] = {
     0xff, 0x5b, 0xfd, 0x6f, 0xf5, 0xbf, 0xd6, 0xff, 0x5b, 0xfd, 0x6f, 0xf5, 0xbe,
 };
 
-static void check(int ok) {
+static void check(int ok, int code) {
     if (!ok) {
         visible_until = 0;
-        (void)f15_provider_abort(&provider, F15_READ_IO_ERROR);
-        exit(1);
+        (void)f15_provider_abort(&provider, code == FAIL_EOF ? F15_READ_EOF : F15_READ_IO_ERROR);
+        exit(code);
     }
 }
 
 static uint64_t now_ms(void) {
     struct timespec t;
-    check(clock_gettime(CLOCK_MONOTONIC, &t) == 0);
+    check(clock_gettime(CLOCK_MONOTONIC, &t) == 0, FAIL_IO);
     return (uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000;
 }
 
@@ -94,7 +101,7 @@ static f15_rx_sample sample(void) {
 
 static void nonblocking(int fd) {
     int flags = fcntl(fd, F_GETFL);
-    check(flags >= 0 && fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0);
+    check(flags >= 0 && fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0, FAIL_IO);
 }
 
 static int retry(void) {
@@ -109,13 +116,14 @@ static void await_start(void) {
         struct pollfd in = { STDIN_FILENO, POLLIN, 0 };
         int ready;
         ssize_t got;
-        check(now_ms() < limit);
+        check(now_ms() < limit, FAIL_DEADLINE);
         ready = poll(&in, 1, 50);
         if (!ready || (ready < 0 && errno == EINTR)) continue;
-        check(ready > 0 && (in.revents & POLLIN));
+        check(ready > 0 && (in.revents & (POLLIN | POLLHUP)), FAIL_IO);
         got = read(in.fd, &ch, 1);
         if (got < 0 && retry()) continue;
-        check(got == 1 && ch == expected[i]);
+        check(got > 0, got == 0 ? FAIL_EOF : FAIL_IO);
+        check(ch == expected[i], FAIL_HANDSHAKE);
         ++i;
     }
 }
@@ -123,23 +131,25 @@ static void await_start(void) {
 static void verify_turn(f15_read_result r) {
     size_t i;
     uint32_t hash = 2166136261u;
-    check(r.bgra && r.expires_ms == expected_expiry);
+    check(r.bgra != NULL, FAIL_PIXELS);
+    check(r.expires_ms == expected_expiry, FAIL_EXPIRY);
     if (compressed) {
         /* Verify the precise mask independently of codec rounding. */
         for (i = 0; i < F15_READ_BYTES; i += 4) {
             size_t x = (i / 4) % F15_READ_WIDTH, y = (i / 4) / F15_READ_WIDTH;
             int bright = y >= 10 && y < 22 && ((x >= 29 && x < 37) ||
                          (x >= 91 && x < 97) || (x >= 104 && x < 109));
-            check(r.bgra[i + 3] == (bright ? 255 : 0));
-            if (bright) check(r.bgra[i] > 190 && r.bgra[i + 1] > 190 && r.bgra[i + 2] > 190);
+            check(r.bgra[i + 3] == (bright ? 255 : 0), FAIL_PIXELS);
+            if (bright) check(r.bgra[i] > 190 && r.bgra[i + 1] > 190 && r.bgra[i + 2] > 190, FAIL_PIXELS);
         }
-        check(now_ms() < r.expires_ms);
+        check(now_ms() < r.expires_ms, FAIL_EXPIRY);
         return;
     }
     /* FNV-1a regression value from the independent synthetic card test.
        Package authentication uses the external SHA-256 digests. */
     for (i = 0; i < F15_READ_BYTES; ++i) hash = (hash ^ r.bgra[i]) * 16777619u;
-    check(hash == 0x1e1dd245u && now_ms() < r.expires_ms);
+    check(hash == 0x1e1dd245u, FAIL_PIXELS);
+    check(now_ms() < r.expires_ms, FAIL_EXPIRY);
 }
 
 /* Observe replies as they arrive, including during writes. Never retain a
@@ -152,46 +162,47 @@ static void accept_result(f15_provider_result result) {
 #ifdef F15_PINNED_HMI
     f15_test_hmi(&result, now_ms());
 #endif
-    check((io.length != 0) == (io.output != NULL));
+    check((io.length != 0) == (io.output != NULL), FAIL_EVENT);
+    check(d.event != F15_READ_EXPIRED && d.event != F15_READ_DROPPED &&
+          d.event != F15_READ_REVOKED, FAIL_EXPIRY);
     if (d.event == F15_READ_NONE) {
-        check(d.expires_ms == visible_until && (d.bgra != NULL) == (visible_until != 0));
+        check(d.expires_ms == visible_until, FAIL_EXPIRY);
+        check((d.bgra != NULL) == (visible_until != 0), FAIL_EVENT);
         return;
     }
     if (phase == START) {
-        check(d.event == (compressed ? F15_READ_PLAN_FULL : F15_READ_PLAN_NORMAL));
+        check(d.event == (compressed ? F15_READ_PLAN_FULL : F15_READ_PLAN_NORMAL), FAIL_HANDSHAKE);
     } else if (phase == PLANNED) {
-        check(d.event == F15_READ_READY);
+        check(d.event == F15_READ_READY, FAIL_HANDSHAKE);
     } else if (phase == READY || phase == CLEARED) {
         /* Across group boundaries a fresh turn replaces a still-visible one. */
-        check(d.event == F15_READ_BITMAP && !d.clear && was_visible == (phase == READY && turns != 0));
+        check(d.event == F15_READ_BITMAP && !d.clear &&
+              was_visible == (phase == READY && turns != 0), FAIL_EVENT);
         verify_turn(d);
         visible_until = d.expires_ms;
         ++turns;
     } else if (phase == FIRST_TURN) {
-        check(d.event == F15_READ_CLEAR && was_visible && d.clear && !d.bgra && !d.expires_ms);
+        check(d.event == F15_READ_CLEAR && was_visible && d.clear && !d.bgra && !d.expires_ms, FAIL_EVENT);
         ++clears;
     } else {
-        check(phase == NEXT_TURN && d.event == terminal && f15_read_terminal(d.event));
-        check(d.clear && !d.bgra && !d.expires_ms && !io.length);
+        check(phase == NEXT_TURN && d.event == terminal && f15_read_terminal(d.event), FAIL_EVENT);
+        check(d.clear && !d.bgra && !d.expires_ms && !io.length, FAIL_EVENT);
     }
     ++phase;
 }
 
 static void receive_chunk(void) {
-    uint8_t bytes[3079];
+    /* A full bitmap still spans at least three reads. Drain more per wake
+       during sustained playback while keeping the smoke test fragmented. */
+    static uint8_t bytes[STREAM_READ];
     size_t pos = 0;
-    ssize_t n = read(STDIN_FILENO, bytes, sizeof bytes);
+    ssize_t n = read(STDIN_FILENO, bytes, sustained ? sizeof bytes : SMOKE_READ);
     if (n < 0 && retry()) return;
-    if (n == 0) {
-        visible_until = 0;
-        (void)f15_provider_abort(&provider, F15_READ_EOF);
-        exit(1);
-    }
-    check(n > 0);
+    check(n > 0, n == 0 ? FAIL_EOF : FAIL_IO);
     while (pos < (size_t)n) {
-        check(phase != STOPPED);
+        check(phase != STOPPED, FAIL_EVENT);
         accept_result(f15_provider_read(&provider, now_ms(), bytes + pos, (size_t)n - pos));
-        check(io.display.consumed && io.display.consumed <= (size_t)n - pos);
+        check(io.display.consumed && io.display.consumed <= (size_t)n - pos, FAIL_EVENT);
         pos += io.display.consumed;
     }
 }
@@ -203,26 +214,29 @@ static void pump(unsigned goal, uint64_t after) {
         struct pollfd fds[2] = { { STDIN_FILENO, POLLIN, 0 }, { -1, POLLOUT, 0 } };
         int ready, timeout = 10;
         uint64_t now = now_ms();
-        check(phase != STOPPED && now < limit);
+        check(phase != STOPPED, FAIL_EVENT);
+        check(now < limit, FAIL_DEADLINE);
         accept_result(f15_provider_read(&provider, now, NULL, 0));
         if (io.length) fds[1].fd = STDOUT_FILENO;
         if (now <= after && after - now < (uint64_t)timeout) timeout = (int)(after - now) + 1;
-        check(io.wake_ms > now);
+        check(io.wake_ms > now, FAIL_EXPIRY);
         if (io.wake_ms - now < (uint64_t)timeout) timeout = (int)(io.wake_ms - now);
         ready = poll(fds, 2, timeout);
         if (!ready || (ready < 0 && errno == EINTR)) continue;
-        check(ready > 0);
+        check(ready > 0, FAIL_IO);
         if (fds[0].revents) receive_chunk();
         if (phase == STOPPED || !fds[1].revents) continue;
-        check(fds[1].revents & POLLOUT);
+        check(fds[1].revents & POLLOUT, FAIL_IO);
         accept_result(f15_provider_read(&provider, now_ms(), NULL, 0));
-        check(io.length && io.output);
+        check(io.length && io.output, FAIL_EVENT);
         {
-            /* Deliberately split small records as well as video frames. */
-            size_t chunk = io.length > 509 ? 509 : (io.length > 13 ? 13 : io.length);
+            /* Smoke tests split even small records. Both modes advance only
+               by the count actually accepted by the nonblocking pipe. */
+            size_t cap = sustained ? STREAM_WRITE : (io.length > 509 ? 509 : 13);
+            size_t chunk = io.length < cap ? io.length : cap;
             ssize_t sent = write(STDOUT_FILENO, io.output, chunk);
             if (sent < 0 && retry()) continue;
-            check(sent > 0);
+            check(sent > 0, FAIL_IO);
             accept_result(f15_provider_sent(&provider, now_ms(), (size_t)sent));
         }
     }
@@ -272,7 +286,7 @@ static void picture(f15_rx_route *route, int turn, int refresh) {
     if (refresh) {
         pump(CLEARED, f.captured.ms);
         observed = observe(route);
-        check(observed > f.captured.ms);
+        check(observed > f.captured.ms, FAIL_EXPIRY);
         pump(CLEARED, 0);
     }
     if (turn) expected_expiry = earlier(observed, f.captured.ms) + F15_RX_MAX_AGE_MS;
@@ -285,17 +299,18 @@ int main(int argc, char **argv) {
     f15_rx_route route = { {0, 0, 0}, F15_RX_WAZE, 1 };
     uint64_t due;
     unsigned group, groups, period;
-    check(argc == 2 || (argc == 3 && strcmp(argv[2], "stream") == 0));
-    groups = argc == 3 ? STREAM_GROUPS : 1;
-    period = argc == 3 ? FRAME_MS : 0;
+    check(argc == 2 || (argc == 3 && strcmp(argv[2], "stream") == 0), FAIL_EVENT);
+    sustained = argc == 3;
+    groups = sustained ? STREAM_GROUPS : 1;
+    period = sustained ? FRAME_MS : 0;
     if (strcmp(argv[1], "factory") == 0) terminal = F15_READ_FACTORY;
     else if (strcmp(argv[1], "yield") == 0) terminal = F15_READ_YIELD;
     else {
-        check(strcmp(argv[1], "end") == 0);
+        check(strcmp(argv[1], "end") == 0, FAIL_EVENT);
         terminal = F15_READ_END;
     }
     compressed = terminal == F15_READ_FACTORY;
-    check(signal(SIGPIPE, SIG_IGN) != SIG_ERR);
+    check(signal(SIGPIPE, SIG_IGN) != SIG_ERR, FAIL_IO);
     limit = now_ms() + 6000 + 3 * groups * period;
     nonblocking(STDIN_FILENO);
     nonblocking(STDOUT_FILENO);
@@ -326,12 +341,12 @@ int main(int argc, char **argv) {
         if (!period && !compressed) picture(&route, 0, 0);
         picture(&route, 1, 1);
         pump(NEXT_TURN, 0);
-        check(visible_until && !io.length);
+        check(visible_until && !io.length, FAIL_EVENT);
     }
-    check(turns == groups * 2 && clears == groups);
+    check(turns == groups * 2 && clears == groups, FAIL_EVENT);
     end = sample();
     accept_result(f15_provider_finish(&provider, now_ms(), terminal, &end));
-    check(io.display.clear && !visible_until && !io.display.bgra && !io.display.expires_ms && io.length);
+    check(io.display.clear && !visible_until && !io.display.bgra && !io.display.expires_ms && io.length, FAIL_EVENT);
     pump(STOPPED, 0);
     return 0;
 }
