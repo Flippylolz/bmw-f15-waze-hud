@@ -626,13 +626,27 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
 #turn-example summary .icon{width:17px;height:17px;transform:rotate(180deg)}
 #turn-example[open] summary .icon{transform:rotate(-90deg)}
 #turn-beta{color:var(--soft);font-size:13px;font-weight:450;white-space:nowrap}
-.turn-comparison{display:grid;align-items:center;gap:18px;padding:20px 0 6px;
+.turn-stages{min-width:0;margin:10px 0 0;padding:0;border:0;display:grid;gap:6px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.turn-stages label{display:grid;place-items:center;min-height:44px;background:var(--pane);border:1px solid var(--line);
+  border-radius:4px;font-size:clamp(13px,1.55vw,15px);font-weight:550;cursor:pointer}
+.turn-stages label:hover{border-color:var(--gold);color:var(--ink)}
+.turn-stages input:checked+label{background:var(--selected);color:white;border-color:#ef452e;box-shadow:inset 0 -2px #ff967b}
+.turn-stages input:focus-visible+label{outline:2px solid white;outline-offset:2px}
+.turn-comparison{display:grid;grid-column:1/-1;align-items:center;gap:18px;padding:16px 0 6px;
   grid-template-columns:1fr 30px 1fr minmax(18em,1.7fr)}
 .turn-comparison figure{min-width:0;text-align:center}
 .turn-comparison figcaption{margin-bottom:10px}
 .turn-comparison figure>:last-child{width:100%;height:auto;display:block}
-.turn-comparison img{border-radius:8px}
+.turn-screen{background:#000;border-radius:8px;overflow:hidden}
+.turn-screen img{width:100%;height:auto;display:block}
+.turn-stages input:not(#stage-match):checked~.turn-comparison img{visibility:hidden}
+.turn-comparison :is(.on-first,.on-match,.on-expiry,.on-bmw){display:none}
+#stage-first:checked~.turn-comparison .on-first,#stage-match:checked~.turn-comparison .on-match,
+#stage-expiry:checked~.turn-comparison .on-expiry,#stage-bmw:checked~.turn-comparison .on-bmw{display:block}
+#stage-first:checked~.turn-comparison .second-sheet,#stage-bmw:checked~.turn-comparison .test-sheets{display:none}
+#stage-expiry:checked~.turn-comparison .test-sheets{opacity:.35}
 .turn-comparison>.icon{width:28px;height:28px;color:var(--accent);transform:rotate(180deg)}
+.turn-stages input:not(#stage-match):checked~.turn-comparison>.icon{color:var(--line)}
 .turn-copy{padding-left:12px}
 .turn-copy h2{color:var(--ink);font-size:21px}
 .turn-copy p{margin-top:7px;line-height:1.5}
@@ -643,6 +657,7 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
 @media(max-width:590px){
   #turn-example summary{font-size:14px;gap:8px}
   #turn-beta{font-size:12px}
+  .turn-stages{gap:4px;margin-top:8px}
   .turn-comparison{gap:7px;grid-template-columns:1fr 16px 1fr;padding-top:12px}
   .turn-comparison>.icon{width:18px;height:18px}
   .turn-comparison figcaption{font-size:10px;letter-spacing:.07em;margin-bottom:7px}
@@ -1755,28 +1770,57 @@ button.id6-tile{width:100%;min-width:0;align-self:start;padding:0;gap:1.55%;bord
   </div>
   <details id="turn-example">
     <summary><svg class="icon" aria-hidden="true"><use href="#back"/></svg><span id="turn-example-title"></span><span id="turn-beta"></span></summary>
-    <div class="turn-comparison">
-      <figure>
-        <figcaption class="eyebrow" id="turn-input"></figcaption>
-        <!-- Illustration of the two synthetic inputs. Only the result is the native PNG. -->
-        <svg viewBox="0 0 286 150" aria-hidden="true">
-          <rect x="34" y="13" width="247" height="106" rx="10" fill="#121519" stroke="#525961" stroke-width="2"/>
-          <rect x="5" y="31" width="248" height="106" rx="10" fill="#000" stroke="#8b9097" stroke-width="2"/>
-          <path fill="white" d="M29 109V74H63V63L80 78L63 94V83H38V109Z"/>
-          <text x="94" y="99" fill="white" font-size="46" font-weight="650">100 m</text>
-        </svg>
-      </figure>
-      <svg class="icon" aria-hidden="true"><use href="#back"/></svg>
-      <figure>
-        <figcaption class="eyebrow" id="turn-output"></figcaption>
-        <img id="turn-result" alt="" width="286" height="150" src="data:image/png;base64,@@TURN@@">
-      </figure>
-      <div class="turn-copy">
-        <h2 id="turn-result-text"></h2>
-        <p id="turn-method"></p>
-        <p id="turn-scope"></p>
+    <fieldset class="turn-stages">
+      <legend class="sr-only" id="turn-stages-title"></legend>
+      <input class="sr-only" id="stage-first" type="radio" name="turn-stage" aria-describedby="turn-waiting turn-first-info">
+      <label id="turn-first-label" for="stage-first"></label>
+      <input class="sr-only" id="stage-match" type="radio" name="turn-stage" aria-describedby="turn-result-text turn-method" checked>
+      <label id="turn-match-label" for="stage-match"></label>
+      <input class="sr-only" id="stage-expiry" type="radio" name="turn-stage" aria-describedby="turn-expired turn-expiry-info">
+      <label id="turn-expiry-label" for="stage-expiry"></label>
+      <input class="sr-only" id="stage-bmw" type="radio" name="turn-stage" aria-describedby="turn-factory turn-bmw-info">
+      <label id="turn-bmw-label" for="stage-bmw"></label>
+      <div class="turn-comparison">
+        <figure>
+          <figcaption class="eyebrow">
+            <span class="on-first" id="turn-first-input"></span>
+            <span class="on-match" id="turn-input"></span>
+            <span class="on-expiry" id="turn-expiry-input"></span>
+            <span class="on-bmw" id="turn-bmw-input"></span>
+          </figcaption>
+          <!-- Illustrated inputs. Only the 100 m result is the native Mac PNG. -->
+          <svg viewBox="0 0 286 150" aria-hidden="true">
+            <g class="test-sheets">
+              <rect class="second-sheet" x="34" y="13" width="247" height="106" rx="10" fill="#121519" stroke="#525961" stroke-width="2"/>
+              <rect x="5" y="31" width="248" height="106" rx="10" fill="#000" stroke="#8b9097" stroke-width="2"/>
+              <path fill="white" d="M29 109V74H63V63L80 78L63 94V83H38V109Z"/>
+              <text x="94" y="99" fill="white" font-size="46" font-weight="650">100 m</text>
+            </g>
+            <g class="on-bmw">
+              <rect x="16" y="22" width="254" height="106" rx="10" fill="#121519" stroke="#525961" stroke-width="2"/>
+              <use href="#flag-icon" x="43" y="44" width="62" height="62" fill="none" stroke="white" stroke-width="1.5" color="white"/>
+              <text x="116" y="89" fill="white" font-size="40" font-weight="550">BMW</text>
+            </g>
+          </svg>
+        </figure>
+        <svg class="icon" aria-hidden="true"><use href="#back"/></svg>
+        <figure>
+          <figcaption class="eyebrow" id="turn-output"></figcaption>
+          <div class="turn-screen"><img id="turn-result" alt="" width="286" height="150" src="data:image/png;base64,@@TURN@@"></div>
+        </figure>
+        <div class="turn-copy">
+          <h2 class="on-first" id="turn-waiting"></h2>
+          <p class="on-first" id="turn-first-info"></p>
+          <h2 class="on-match" id="turn-result-text"></h2>
+          <p class="on-match" id="turn-method"></p>
+          <h2 class="on-expiry" id="turn-expired"></h2>
+          <p class="on-expiry" id="turn-expiry-info"></p>
+          <h2 class="on-bmw" id="turn-factory"></h2>
+          <p class="on-bmw" id="turn-bmw-info"></p>
+          <p id="turn-scope"></p>
+        </div>
       </div>
-    </div>
+    </fieldset>
   </details>
 </section>
 <div id="split-area">
@@ -2253,13 +2297,30 @@ function cockpit() {
     'map-tag':['BMW map · Demo route','Карта BMW · Демо-маршрут'],
     'turn-example-title':['Waze banner recognition','Распознавание подсказок Waze'],
     'turn-beta':['Mac beta','Бета для Mac'],
+    'turn-stages-title':['Choose a stage of the Mac simulation','Выберите этап имитации на Mac'],
+    'turn-first-label':['1 frame','1 кадр'],
+    'turn-match-label':['2 frames','2 кадра'],
+    'turn-expiry-label':['+1.2 s','+1,2 с'],
+    'turn-bmw-label':['BMW','BMW'],
+    'turn-first-input':['1 test frame','1 тестовый кадр'],
     'turn-input':['2 test frames','2 тестовых кадра'],
+    'turn-expiry-input':['Last frames','Старые кадры'],
+    'turn-bmw-input':['BMW guidance','Маршрут BMW'],
     'turn-output':['F15 · 6WA','F15 · 6WA'],
+    'turn-waiting':['Waiting for a second frame','Ждём второй кадр'],
+    'turn-first-info':['The Mac sees a right turn in 100 m. One frame alone leaves the Waze display blank.',
+                       'На первом кадре виден поворот направо через 100 м. Пока второго кадра нет, стрелка Waze не появляется.'],
     'turn-result-text':['Turn right in 100 m','Направо через 100 м'],
     'turn-method':['The Mac checks two full-screen or split-screen frames. Both must show the same turn and distance. Only standard left and right turns qualify.',
                    'На Mac программа сверяет два кадра в полноэкранном или разделённом режиме. Поворот и расстояние должны совпасть. Поддерживаются только обычные повороты направо и налево.'],
-    'turn-scope':['This saved example uses synthetic frames. The browser has no connection to CarPlay or the windshield display.',
-                  'Это сохранённый результат на тестовых кадрах. Браузер не подключён к CarPlay и проекционному дисплею.'],
+    'turn-expired':['Turn cleared','Подсказка исчезла'],
+    'turn-expiry-info':['The Mac clears the turn 1,200 ms after the last route observation if no fresh guidance arrives.',
+                        'Если данные не обновляются, стрелка исчезает через 1 200 мс после последней проверки маршрута.'],
+    'turn-factory':['BMW navigation takes over','Управление переходит к BMW'],
+    'turn-bmw-info':['BMW guidance ends the Waze stream immediately. A new Waze session must confirm the turn again.',
+                     'Когда навигация BMW начинает вести по маршруту, сеанс Waze сразу завершается. В новом сеансе нужно снова подтвердить поворот.'],
+    'turn-scope':['Synthetic Mac example. The browser shows a saved result and has no connection to CarPlay or the windshield display.',
+                  'Пример с тестовыми кадрами на Mac. Браузер показывает готовый результат и не подключён к CarPlay или проекционному дисплею.'],
     'language-name':['Menu language','Язык меню'],
     'locale-note':['The BMW menus and Waze banner example support English and Russian. Other feature screens use English.',
                    'Меню BMW и пример распознавания Waze доступны на русском и английском. Остальные функции открываются на английском.']
@@ -3259,7 +3320,7 @@ function cockpit() {
       return;
     }
     if (reader.open || photo.open || options.open || document.activeElement===byId('scenario')
-        || document.activeElement===language) return;
+        || [language,byId('stage-first'),byId('stage-match'),byId('stage-expiry'),byId('stage-bmw')].includes(document.activeElement)) return;
     if (/^[1-8]$/.test(key) && !ask.open && !editing) {
       event.preventDefault();
       if (!event.repeat) recall(Number(key)-1);
@@ -3455,6 +3516,7 @@ function cockpit() {
   byId('scenario').onchange = guard(() => send(9,Number(byId('scenario').value)));
   byId('reset').onclick = guard(() => {
     if (!driver) changeView();
+    byId('stage-match').checked = true;
     favorites = defaults.slice();
     split = 'map';
     order = [0,1,2];

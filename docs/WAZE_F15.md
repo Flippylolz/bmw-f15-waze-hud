@@ -1,6 +1,6 @@
 # Waze banner recognition on the F15 bench
 
-**Offline beta for ordinary left and right turns.** The Mac reads two supplied Waze pictures and draws a 286 × 150 preview. The [cockpit](cockpit.html) includes a generated example under **Waze HUD → Waze banner recognition**. It works offline in English and Russian. The browser shows the result of the native test. It does no banner recognition itself.
+**Offline beta for ordinary left and right turns.** The Mac reads a [continuous sequence](BANNER_STREAM.md) or an offline pair of Waze pictures. After two matching observations it draws a 286 × 150 preview. The [cockpit](cockpit.html) includes a generated example under **Waze HUD → Waze banner recognition**. It works offline in English and Russian. The browser shows the result of the native test. It does no banner recognition itself.
 
 The center display and secondary display are separate inputs. This path expects a visible Waze guidance banner in a **1440 × 540** center picture. The existing [secondary provider](PROVIDER.md) accepts a confirmed secondary navigation stream. Never resize one to stand in for the other. Neither path captures a screen, negotiates with a phone, starts iDrive or sends data to the car.
 
@@ -37,7 +37,7 @@ The library does not establish that the caller or evidence is trustworthy. Use o
 
 ## Replay two recorded samples
 
-Use the verified format 4 tools in the extracted kit. The [installer guide](BENCH_INSTALL.md) defines the private parent and reviewed active manifest digest. An input should already have been produced by a trusted local owner with the required evidence. Never fabricate missing observations for a real route.
+Use the verified format 4 or 5 tools in the extracted kit. The [installer guide](BENCH_INSTALL.md) defines the private parent and reviewed active manifest digest. An input should already have been produced by a trusted local owner with the required evidence. Never fabricate missing observations for a real route.
 
 ```sh
 umask 077
@@ -58,7 +58,7 @@ Use a new private destination. Check the exit status before opening the file. A 
 
 The offline tool uses the recorded capture time as the replay clock. It does not measure live latency. The [fixture generator and CLI tests](../tests/waze_cli.py) show the binary layout using generated pictures only. The supervisor allows 30 seconds for a pair.
 
-The supervised receiver and card replay share one startup count. A clean non-match leaves it unchanged. A confirmed output followed by a clean close clears earlier failures in either mode. A truncated pair counts as a failure even if no incident file is saved. Three failed or unfinished starts block further supervised runs. See [installer recovery](BENCH_INSTALL.md#supervised-starts-and-recovery) before retrying.
+The supervised secondary receiver, banner stream and card replay share one startup count. A clean non-match leaves it unchanged. A confirmed output followed by a clean close clears earlier failures in any mode. A truncated pair counts as a failure even if no incident file is saved. Three failed or unfinished starts block further supervised runs. See [installer recovery](BENCH_INSTALL.md#supervised-starts-and-recovery) before retrying.
 
 ## Simulated display check
 
@@ -77,6 +77,6 @@ build/banner_geometry --experiment
 
 The [experiment](../tests/banner_geometry.cpp) varies side, layout, interpolation, transform and candidate size. On a Mac, restoring the 128 transformed pictures to native size gave 42 correct results, 36 wrong and 50 blanks with the parser and score filter alone. With the additional checks there were 42 correct, zero wrong and 86 blanks. These are synthetic regressions on a small set of shapes. They cannot establish accuracy on real roads. Automatic resizing remains disabled.
 
-Next evidence should come from a permitted native-size source with known layout, monotonic timing, independent route state and safe handback. Validate on a separate bench before any vehicle work. A private development transfer does not prove that the head unit can be recovered. The Mac guard has no authority over iDrive boot.
+The [P6 inspector](BANNER_EVIDENCE.md) can check single file dimensions privately. Next evidence should come from a permitted native-size source with known layout, monotonic timing, independent route state and safe handback. Validate on a separate bench before any vehicle work. A private development transfer does not prove that the head unit can be recovered. The Mac guard has no authority over iDrive boot.
 
 See [source pins and licenses](../SOURCES.md) for noncommercial terms, required notices and separate artwork and typeface credits.

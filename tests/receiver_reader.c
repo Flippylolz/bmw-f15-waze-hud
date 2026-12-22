@@ -1,5 +1,6 @@
 /* Compile as either C99 or C++98 against the same C reader. */
 #include "f15_receiver_reader.h"
+#include "f15_card_stream.h"
 /* The optimized ARM test toolchain defines NDEBUG. Every assertion in
    this standalone test must execute, including in an optimized build. */
 #ifdef NDEBUG
@@ -169,11 +170,153 @@ static void invalid(void) {
     empty(r, F15_READ_END);
 }
 
+/* Check the C99 header independently of the linked C++ recognizer. These
+   are the field values seen after a prior observation was accepted. */
+static void banner_order(void) {
+    static f15_card card;
+    f15_card_frame f = { 4, 17, 26, 1, 1, 1, 1440, 540, 5760 };
+    assert(!f15_card_deadline(NULL) && !f15_card_deadline(&card));
+    assert(!f15_card_advances(NULL, &f) && !f15_card_advances(&card, NULL));
+    assert(!f15_card_advances(&card, &f));
+    card.session = 4;
+    card.route_ms = 17;
+    card.captured_ms = 25;
+    card.deadline_ms = 1217;
+    assert(f15_card_advances(&card, &f));
+    f.session = 5;
+    assert(!f15_card_advances(&card, &f));
+    f.session = 4;
+    f.route_ms = 16;
+    assert(!f15_card_advances(&card, &f));
+    f.route_ms = 18;
+    f.captured_ms = 25;
+    assert(!f15_card_advances(&card, &f));
+    assert(f15_card_deadline(&card) == 1217 && card.route_ms == 17 && card.captured_ms == 25);
+}
+
+static void bad_picture(uint64_t now, const f15_card_frame *frame) {
+    f15_rx_prefix out;
+    memset(&out, 0xff, sizeof out);
+    assert(!f15_card_picture(&out, now, frame));
+    assert(!memcmp(&out, zero, sizeof out));
+}
+
+static void banner_prefixes(void) {
+    /* Literal wire bytes, including reserved fields and unused prefix tail. */
+    uint8_t expected[F15_RX_OBSERVATION] = {
+        'F','1','5','B',1,1,7,0,
+        0x81,0xa2,0xb3,0xc4,0xd5,0xe6,0xf7,0x08,
+        0x10,0x21,0x32,0x43,0x54,0x65,0x76,0x87,
+        0x10,0x21,0x32,0x43,0x54,0x65,0x77,0x88,
+        0x05,0xa0,0x02,0x1c,0x00,0x00,0x16,0x80
+    };
+    const uint32_t reasons[] = { F15_READ_END, F15_READ_FACTORY, F15_READ_YIELD, F15_READ_REVOKED };
+    const uint64_t session = ((uint64_t)0x81a2b3c4u << 32) | 0xd5e6f708u;
+    const uint64_t route = ((uint64_t)0x10213243u << 32) | 0x54657687u;
+    const uint64_t now = route + 1199;
+    const f15_card_frame valid = { session, route, route + 257, 1, 1, 1, 1440, 540, 5760 };
+    f15_card_frame f;
+    f15_rx_prefix out;
+    size_t i;
+    assert(F15_CARD_HEADER == 40 && F15_CARD_PAYLOAD == 3110400);
+    memset(&out, 0xff, sizeof out);
+    assert(f15_card_picture(&out, now, &valid));
+    assert(out.size == 40 && out.oldest_ms == route && !memcmp(out.data, expected, sizeof expected));
+    assert(!f15_card_picture(NULL, now, &valid));
+    bad_picture(now, NULL);
+    bad_picture(now + 1, &valid);
+    bad_picture(route - 1, &valid);
+    bad_picture(valid.captured_ms - 1, &valid);
+    f = valid; f.session = 0; bad_picture(now, &f);
+    f = valid; f.route_ms = 0; bad_picture(now, &f);
+    f = valid; f.captured_ms = route - 1; bad_picture(now, &f);
+    f = valid; f.waze_guiding = 0; bad_picture(now, &f);
+    f = valid; f.visible = 2; bad_picture(now, &f);
+    f = valid; f.permitted = 0; bad_picture(now, &f);
+    f = valid; f.width--; bad_picture(now, &f);
+    f = valid; f.height++; bad_picture(now, &f);
+    f = valid; f.stride += 4; bad_picture(now, &f);
+    f = valid; f.route_ms = f.captured_ms = ~(uint64_t)0 - 1200;
+    assert(f15_card_picture(&out, f.route_ms, &f));
+    ++f.captured_ms;
+    ++f.route_ms;
+    bad_picture(f.captured_ms, &f);
+
+    expected[6] = 0;
+    memset(expected + 16, 0, sizeof expected - 16);
+    for (i = 0; i < sizeof reasons / sizeof reasons[0]; ++i) {
+        memset(&out, 0xff, sizeof out);
+        assert(f15_card_finish(&out, session, reasons[i]));
+        expected[5] = (uint8_t)(2 + i);
+        assert(out.size == 40 && !out.oldest_ms && !memcmp(out.data, expected, sizeof expected));
+    }
+    assert(!f15_card_finish(NULL, session, F15_READ_END));
+    assert(!f15_card_finish(&out, 0, F15_READ_END) && !memcmp(&out, zero, sizeof out));
+    memset(&out, 0xff, sizeof out);
+    assert(!f15_card_finish(&out, session, F15_READ_EOF) && !memcmp(&out, zero, sizeof out));
+}
+
+static void banner_events(void) {
+    const char *ends[] = { "end\n", "factory\n", "yield\n", "revoked\n" };
+    const uint32_t reasons[] = { F15_READ_END, F15_READ_FACTORY, F15_READ_YIELD, F15_READ_REVOKED };
+    const char *wrong[] = { "plan normal\n", "plan full\n", "ready\n", "keyframe\n", "listening banner 1\n" };
+    size_t i;
+    f15_read_result r;
+    assert(!f15_read_banner_open(NULL));
+    assert(f15_read_banner_open(&state));
+    empty(line(100, "clear\n", F15_READ_CLEAR), F15_READ_CLEAR);
+    empty(line(101, "expired\n", F15_READ_EXPIRED), F15_READ_EXPIRED);
+    build(first, 1300, 11);
+    memcpy(first + HEADER + 32, "expired\nrevoked\n", 16);
+    r = f15_read_next(&state, 102, first, HEADER - 1);
+    assert(r.consumed == HEADER - 1 && r.event == F15_READ_NONE && !r.bgra);
+    r = f15_read_next(&state, 103, first + HEADER - 1, PACKET - HEADER + 1);
+    assert(r.event == F15_READ_BITMAP && r.consumed == PACKET - HEADER + 1);
+    picture(r, first, 1300);
+    picture(line(104, "expi", F15_READ_NONE), first, 1300);
+    r = f15_read_next(&state, 105, (const uint8_t *)"red\nclear\n", 10);
+    assert(r.consumed == 4);
+    empty(r, F15_READ_EXPIRED);
+    empty(line(106, "clear\n", F15_READ_CLEAR), F15_READ_CLEAR);
+    picture(f15_read_next(&state, 107, first, PACKET), first, 1300);
+    empty(f15_read_next(&state, 1300, NULL, 0), F15_READ_EXPIRED);
+    empty(line(1301, "expired\n", F15_READ_EXPIRED), F15_READ_EXPIRED);
+    empty(line(1302, "revoked\n", F15_READ_REVOKED), F15_READ_REVOKED);
+
+    for (i = 0; i < sizeof ends / sizeof ends[0]; ++i) {
+        assert(f15_read_banner_open(&state));
+        picture(f15_read_next(&state, 150, first, PACKET), first, 1300);
+        empty(line(151, ends[i], reasons[i]), reasons[i]);
+        empty(f15_read_next(&state, 152, first, PACKET), F15_READ_CLOSED);
+    }
+    for (i = 0; i < sizeof wrong / sizeof wrong[0]; ++i) {
+        assert(f15_read_banner_open(&state));
+        picture(f15_read_next(&state, 150, first, PACKET), first, 1300);
+        r = f15_read_next(&state, 151, (const uint8_t *)wrong[i], strlen(wrong[i]));
+        assert(r.consumed == (i == 2 ? 3u : 1u));
+        empty(r, F15_READ_INVALID);
+    }
+    for (i = 1; i <= 4; ++i) {
+        ready((unsigned)i);
+        if (i >= 3) line(100, "keyframe\n", F15_READ_KEYFRAME);
+        r = f15_read_next(&state, 101, (const uint8_t *)"expired\n", 8);
+        assert(r.consumed == 2);
+        empty(r, F15_READ_INVALID);
+        ready((unsigned)i);
+        r = f15_read_next(&state, 101, (const uint8_t *)"revoked\n", 8);
+        assert(r.consumed == 3);
+        empty(r, F15_READ_INVALID);
+    }
+}
+
 int main(void) {
     splits();
     deadlines();
     cancellation();
     invalid();
-    puts("Pixel reader passed. Exact BGRA, splits, deadlines, clear, takeover and revocation verified.");
+    banner_order();
+    banner_prefixes();
+    banner_events();
+    puts("Pixel and banner readers passed. Prefixes, BGRA, deadlines and revocation verified.");
     return 0;
 }

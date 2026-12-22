@@ -21,7 +21,7 @@ Compare all 64 hexadecimal characters with the trusted ZIP digest. The generated
 
 ## Try a build before selecting it
 
-Use the scripts distributed with the candidate. The current kit uses format 4 and requires macOS Command Line Tools and Python 3.9 or newer for its trial. From the authenticated package directory, replace the placeholder with your independently reviewed manifest digest.
+Use the scripts distributed with the candidate. The current kit uses format 5 and requires macOS Command Line Tools and Python 3.9 or newer for its trial. From the authenticated package directory, replace the placeholder with your independently reviewed manifest digest.
 
 ```sh
 candidate='REVIEWED_MANIFEST_SHA256'
@@ -52,19 +52,21 @@ python3 -I -B bench_install.py status "$parent" "$first"
 
 The same folder contains the [receiver guide](RECEIVER.md), [C interface](CARPLAY_HOST.md), [Mac decoder guide](MAC_DECODER.md), static library, headers, offline cockpit, build record and notices. Write any outputs to a separate private folder. Each installation must retain its exact contents, including hidden files.
 
-Formats 3 and 4 also include the [provider interface](PROVIDER.md) and a separate [offline backup check](PREFLIGHT.md). Format 4 adds the [F15 maneuver card](WAZE_F15.md). Keep the private transfer outside the installation. The copy-only installer `bench_install.py` never opens a backup. The separate checker `bench_check.py` reads a transfer only when you include `--backup`. A successful comparison does not establish a live Waze feed or a way to restore iDrive.
+Formats 3 through 5 include the [provider interface](PROVIDER.md) and a separate [offline backup check](PREFLIGHT.md). Format 4 adds the [F15 maneuver card](WAZE_F15.md). Keep the private transfer outside the installation. The copy-only installer `bench_install.py` never opens a backup. The separate checker `bench_check.py` reads a transfer only when you include `--backup`. A successful comparison does not establish a live Waze feed or a way to restore iDrive.
+
+Format 5 adds a [continuous Waze banner receiver](BANNER_STREAM.md), its installed test client, a [P6 file inspector](BANNER_EVIDENCE.md) and a [startup simulator](STARTUP_MODEL.md). The last two tools are independent offline checks. Neither supplies images to the receiver or changes the start count.
 
 ## Optional test on your Mac
 
-From the reviewed `f15-bench` directory, run the separate checker with the verified installation and its manifest digest. The short test requires macOS Command Line Tools and an active format 2, 3 or 4 build. Format 1 lacks the test client.
+From the reviewed `f15-bench` directory, run the separate checker with the verified installation and its manifest digest. The short test requires macOS Command Line Tools and an active format 2, 3, 4 or 5 build. Format 1 lacks the test client.
 
 ```sh
 python3 -I -B bench_check.py "$parent" "$first"
 ```
 
-The checker verifies the active build, compiles its test client in a temporary directory, runs the installed receiver over local pipes and verifies the files again. In this build it tests [CoreVideo input](MAC_DECODER.md#native-mac-pictures), packed I420 and H.264. Eleven generated input pictures produce six visible turns and three clear events. The two repeated blank inputs have no visible effect. Expect `Mac bench passed` after all three routes end. No iPhone, ENET or BMW session is needed. See the [pipe integration guide](PIPE_SDK.md) for what the check proves. If it fails, stop and check the package, host architecture, permissions and Command Line Tools. The installer itself never starts these programs.
+The checker verifies the active build, compiles its test clients in a temporary directory, runs the installed receiver over local pipes and verifies the files again. In this build it tests [CoreVideo input](MAC_DECODER.md#native-mac-pictures), packed I420 and H.264. Eleven generated input pictures produce six visible turns and three clear events. The two repeated blank inputs have no visible effect. Expect `Mac bench passed` after all three routes end. No iPhone, ENET or BMW session is needed. See the [pipe integration guide](PIPE_SDK.md) for what the check proves. If it fails, stop and check the package, host architecture, permissions and Command Line Tools. The installer itself never starts these programs.
 
-If you already have a compatible [private development transfer](PREFLIGHT.md), formats 3 and 4 can also verify it before the test. Use the transfer path and independently verified ZIP digest from that guide.
+If you already have a compatible [private development transfer](PREFLIGHT.md), formats 3 through 5 can also verify it before the test. Use the transfer path and independently verified ZIP digest from that guide.
 
 ```sh
 python3 -I -B bench_check.py "$parent" "$first" --backup "$transfer" "$expected"
@@ -72,9 +74,11 @@ python3 -I -B bench_check.py "$parent" "$first" --backup "$transfer" "$expected"
 
 This optional mode checks the active installation, runs its transfer checker and requires `OFFLINE_MATCH` before compiling the synthetic client. The receiver gets no backup bytes or file names. The final package check still runs after the receiver. A matching backup and a passing test only establish desktop readiness.
 
+In format 5 even the short test also checks 11 generated **center** pictures in a separate process. It expects six clears and five full F15 bitmaps, a timed expiry and a simulated handback to BMW. The checker verifies this exchange before accepting a trial or upgrade. It never uses the backup as a picture source.
+
 ### Test a longer route
 
-For formats 3 and 4, add `--stream` at the very end of either command. Allow about one extra minute on the Mac.
+For formats 3 through 5, add `--stream` at the very end of either command. Allow about one extra minute on the Mac.
 
 ```sh
 python3 -I -B bench_check.py "$parent" "$first" --stream
@@ -91,12 +95,13 @@ A message such as `Bench check failed. Synthetic session stream end eof output` 
 | `end` | I420 | Route cancelled |
 | `factory` | H.264 | BMW navigation |
 | `yield` | I420 | Another display owner |
+| `banner` | BGRX center pictures in format 5 | BMW navigation |
 
 For example, `eof output` means the client lost the stream and the receiver recorded an output failure. These labels narrow the investigation. They do not identify the root cause. When a trial fails, leave the prior build selected and investigate before trying another upgrade.
 
 ## Supervised starts and recovery
 
-The format 4 tools supervise installed checks and launches on the Mac. Before playback, the checker locks the installation, verifies every retained build and records one pending attempt. The lock lasts through shutdown. A second managed run or installer command on the same parent refuses while the first is running. Nothing restarts automatically.
+The format 5 tools supervise installed checks and launches on the Mac. The [startup simulator](STARTUP_MODEL.md) separately models the upstream guidance-only policy. Neither tool protects iDrive at boot. Before playback, the checker locks the installation, verifies every retained build and records one pending attempt. The lock lasts through shutdown. A second managed run or installer command on the same parent refuses while the first is running. Nothing restarts automatically.
 
 **One counter covers all supervised modes in the installation.** After three failed or unfinished starts without successful playback, the next supervised launch is blocked. For example, three truncated `--card` inputs also block the receiver. A forced quit during playback leaves its pending attempt recorded. Transfer verification and compilation happen before a start is reserved, so failures at those steps do not count.
 
@@ -111,7 +116,9 @@ active='CURRENT_REVIEWED_MANIFEST_SHA256'
 python3 -I -B bench_install.py status "$parent" "$active"
 ```
 
-Direct supervised launches require format 4. Have your [local pipe client](PIPE_SDK.md) start `python3 -I -B bench_check.py --run "$parent" "$active"`. The default receiver mode uses `--stream --announce`. Append `--pixels` for `--pixels --announce`. Both require separate private input and output pipes and a clean handback. For a [two-sample offline replay](WAZE_F15.md), use `--card` instead and follow its private input and PNG output instructions. Close the input after the second sample and drain the output. The supervisor enforces a 30-second limit on this card replay while it is running.
+Direct supervised launches require format 4 or 5. Have your [local pipe client](PIPE_SDK.md) start `python3 -I -B bench_check.py --run "$parent" "$active"`. The default receiver mode uses `--stream --announce`. Append `--pixels` for `--pixels --announce`. Both require separate private input and output pipes and a clean handback. For a [two-sample offline replay](WAZE_F15.md), use `--card` instead and follow its private input and PNG output instructions. Close the input after the second sample and drain the output. The supervisor enforces a 30-second limit on this card replay while it is running.
+
+For a continuous center-screen source, use the [banner protocol](BANNER_STREAM.md) and append `--banner`. Only format 5 offers this mode. Its caller owns both pipes, the original observation times and the independent timer that clears the display. Without a local source, use the synthetic check above.
 
 **If the supervisor disappears, close the producer’s private pipes.** A surviving receiver or card replay keeps the installation locked until it exits. The supervisor's timeout cannot end a stalled replay once the supervisor is gone. Retire any displayed image, wait for the remaining process to finish and check `status` before taking further action. A forced exit leaves the pending attempt in place.
 
@@ -132,7 +139,7 @@ The counter belongs to one installation. Reinstalling, upgrading, or selecting t
 
 ## Update, roll back and remove
 
-Use the format 4 installer to manage a directory containing multiple package formats. It checks every retained build against its original inventory. Older installers cannot manage a directory containing newer formats or a pending start record. Rolling back also changes which local tools and headers are available.
+Use the format 5 installer to manage a directory containing multiple package formats. It checks every retained build against its original inventory. Older installers cannot manage a directory containing newer formats or a pending start record. Rolling back also changes which local tools and headers are available.
 
 | Format | Files before the manifest | Contents |
 | --- | ---: | --- |
@@ -140,6 +147,7 @@ Use the format 4 installer to manage a directory containing multiple package for
 | 2 | 22 | Format 1 plus the two pipe headers, synthetic test client and pipe integration guide |
 | 3 | 26 | Format 2 plus the provider header, offline backup checker and their two guides |
 | 4 | 34 | Format 3 plus the F15 card executable, header, guide, licenses and notices |
+| 5 | 42 | Format 4 plus the stream header, test client, generated fixture source, two offline tools and three guides |
 
 From the new, trusted package’s `f15-bench` directory, keep `$parent` set to the existing private parent. Use the reviewed manifest digests for both builds. Set `$first` to the currently active version and `$second` to the new candidate. They must differ.
 
@@ -201,7 +209,7 @@ python3 -I -B bench_install.py remove "$parent" "$first"
 
 ## Checks and limitations
 
-The installer regenerates the canonical manifest from a fixed list of filenames, byte counts and SHA-256 digests. It compares the exact bytes with `manifest.json` and checks the independently supplied digest. Each payload file must be nonempty and at most 8 MiB. The total limit is 16 MiB, plus a manifest of up to 4 KiB. Only ordinary, single-link files are allowed. The receiver and card executables have mode `0700` and other installed files have mode `0600`. The installer rejects unexpected entries and checks every retained build before changes. At most 32 builds can be retained. Remove an unused version before adding another at that limit.
+The installer regenerates the canonical manifest from a fixed list of filenames, byte counts and SHA-256 digests. It compares the exact bytes with `manifest.json` and checks the independently supplied digest. Each payload file must be nonempty and at most 8 MiB. The total limit is 16 MiB, plus a manifest of up to 5 KiB for format 5 or 4 KiB for earlier builds. Only ordinary, single-link files are allowed. The receiver and card executables have mode `0700` and other installed files have mode `0600`. The installer rejects unexpected entries and checks every retained build before changes. At most 32 builds can be retained. Remove an unused version before adding another at that limit.
 
 A private directory named for the manifest digest holds each build. The private `current` file records the selected digest and a newline. A pending attempt adds a count before that newline. The installer writes and syncs a staged record, verifies it, atomically replaces `current` and syncs the containing directory. The record contains no backup details, routes or timestamps. A directory lock coordinates managed invocations. It cannot stop other programs using the same account. The checks cover file bytes and installed permissions. They cannot verify extended attributes, ACLs, mount provenance or independence of the trust record.
 

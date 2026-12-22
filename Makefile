@@ -27,7 +27,7 @@ BENCH_HUD = $(D)/$(CH)/src/svc/arbiter.o $(D)/$(CH)/src/profile/bmw_f15_6wa.o
 ifeq ($(shell uname -s),Darwin)
   CP_OBJECTS += $(D)/src/f15_mac_decoder.o
 endif
-.PHONY: all test check card
+.PHONY: all test check card check-evidence
 SUITES = controls faults idrive suite host host98 host_rescue deck_view vehicle_dispatch carplay carplay_host carplay_host98 arbiter_compat \
     receiver_reader receiver_writer provider vehicle_guidance recovery recovery_io \
     read_banner banner_geometry v6f1 card_distance waze_flow waze_flow_faults waze_card_faults
@@ -161,8 +161,11 @@ $(D)/profiles: $(patsubst %.c,$(D)/%.o,$(PROFILES)) $(D)/$(CH)/src/maneuver/mane
 	@$(CC) $(COMMON) $^ -o $@
 $(D)/most: $(OBJ) $(D)/$(CH)/tests/most/test_most.o
 	@$(CC) $(COMMON) $^ -o $@
-test check: all check-vehicle
+test check: all check-vehicle check-evidence
 	@python3 -I -B tests/run.py $(D)
+check-evidence:
+	@python3 -I -B tests/startup_model.py
+	@python3 -I -B tests/banner_evidence.py
 .PHONY: check-vehicle
 check-vehicle:
 	@python3 -I -B tools/menu_descriptors.py --check
@@ -191,6 +194,7 @@ ci-macos:
 	@$(MAKE) -j 4 video bench-package
 	@$(MAKE) -j 4 receiver-test
 	@python3 -I -B tests/bench_package.py --stream
+	@python3 -I -B tests/banner_cadence.py
 	@$(MAKE) coverage
 	@$(MAKE) recovery-browser
 .PHONY: cockpit check-cockpit

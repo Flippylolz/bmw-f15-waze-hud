@@ -1,4 +1,4 @@
-// Run the same provider result through a real VehicleEntry and iDriveDeck's
+// Run provider or banner results through a real VehicleEntry and iDriveDeck's
 // pinned test double. No BMW libraries or vehicle callbacks are linked.
 #include "f15_vehicle_guidance.hpp"
 #include "fake_bmw.h"
@@ -54,7 +54,13 @@ struct Session {
   }
   void receive(const f15_provider_result& r) {
     CHECK(!terminal && status.accept(r));
-    const f15_read_result& d=r.display;
+    verify(r.display);
+  }
+  void receive(const f15_read_result& r) {
+    CHECK(!terminal && status.accept(r));
+    verify(r);
+  }
+  void verify(const f15_read_result& d) {
     if (d.clear && active) {
       label(false);
       active=false;
@@ -81,6 +87,8 @@ struct Session {
   }
 };
 
+Session *running;
+#ifndef F15_BANNER_HMI
 // Drive exact timer boundaries on every platform. Only receiver replies and
 // source observations are scripted. The Mac run below uses the real pipes.
 struct Script {
@@ -197,9 +205,29 @@ void reconnect(Entry& entry,uint64_t& now) {
   current.close();
 }
 
-Session *running;
+#else
+unsigned clears,local_expiry,wire_expiry;
+#endif
 } // namespace
 
+#ifdef F15_BANNER_HMI
+// Only the synthetic banner driver's translation unit redirects its calls
+// here. Forward each actual result before returning it to the pixel checks.
+int f15_banner_test(int,char**);
+extern "C" f15_read_result f15_deck_banner_next(f15_read_state *reader,uint64_t now,
+                                                const uint8_t *bytes,size_t size) {
+  CHECK(running);
+  const f15_read_result r=f15_read_next(reader,now,bytes,size);
+  running->now=now;
+  running->receive(r);
+  if (r.event==F15_READ_CLEAR) ++clears;
+  if (r.event==F15_READ_EXPIRED) {
+    if (size) ++wire_expiry;
+    else ++local_expiry;
+  }
+  return r;
+}
+#else
 // The synthetic C99 pipe driver keeps ownership of both endpoints. Its
 // test-only callback forwards every result synchronously, including writes.
 extern "C" int f15_receiver_test(int,char**);
@@ -212,6 +240,7 @@ extern "C" void f15_test_hmi(const f15_provider_result *result,uint64_t now) {
   running->now=now;
   running->receive(*result);
 }
+#endif
 
 int main(int argc,char **argv) {
   bmw::IDispatcher dispatcher;
@@ -225,6 +254,15 @@ int main(int argc,char **argv) {
   config.submit=writeSetting;
   config.clear_eligible=clearFault;
   CHECK(entry.onInit(1,config));
+#ifdef F15_BANNER_HMI
+  Session menu(entry,now);
+  running=&menu;
+  CHECK(f15_banner_test(argc,argv)==0);
+  running=0;
+  CHECK(clears==6 && local_expiry==1 && wire_expiry==1);
+  CHECK(menu.terminal==F15_READ_FACTORY && menu.turns==5 && menu.withdrawals==5);
+  menu.close();
+#else
   if (argc==1) {
     reconnect(entry,now);
     std::puts("Waze status cleared on mid-picture EOF and resumed on a fresh route.");
@@ -238,5 +276,6 @@ int main(int argc,char **argv) {
     CHECK(menu.terminal==expected && menu.turns==2 && menu.withdrawals==2);
     menu.close();
   }
+#endif
   return 0;
 }

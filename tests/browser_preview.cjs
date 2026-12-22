@@ -220,6 +220,20 @@ async function verify(c, server, folder) {
         if (!demo.open || !fits() || !result.clientWidth || result.naturalWidth!==286 || result.naturalHeight!==150 ||
             !result.src.startsWith('data:image/png;base64,') || result.getBoundingClientRect().top <
             get('demo-route').getBoundingClientRect().bottom) return false;
+        if (!get('stage-match').checked || getComputedStyle(result).visibility!=='visible') return false;
+        // Selecting a recorded stage must leave the separate route and BMW controls untouched.
+        for (const [step,heading] of [['first','waiting'],['match','result-text'],['expiry','expired'],
+                                      ['bmw','factory'],['match','result-text']]) {
+          const label = get('turn-'+step+'-label');
+          const radio = get('stage-'+step);
+          label.click();
+          const only = [...demo.querySelectorAll('h2')].filter(el=>el.clientHeight);
+          if (!radio.checked || label.clientHeight<42 || label.scrollWidth>label.clientWidth+1 ||
+              only.length!==1 || only[0]!==get('turn-'+heading) || !fits() ||
+              (getComputedStyle(result).visibility==='visible')!==(step==='match') ||
+              get('projection').src!==original || get('takeover').getAttribute('aria-checked')!=='false') return false;
+        }
+        if (!get('turn-expiry-info').textContent.includes(lang==='en'?'1,200 ms':'1 200 мс')) return false;
         demo.querySelector('summary').click();
         if (demo.open || get('projection').src!==original) return false;
         get('nav-home').click();
@@ -388,10 +402,24 @@ async function verify(c, server, folder) {
     const result = document.getElementById('turn-result');
     demo.querySelector('summary').click();
     await result.decode();
-    const visible = demo.open && result.clientWidth > 0 && result.naturalWidth === 286;
-    demo.querySelector('summary').click();
-    return visible;
+    document.getElementById('stage-match').focus();
+    return demo.open && result.clientWidth>0 && result.naturalWidth===286;
   }), 'Offline Waze banner example failed');
+  const original = await c.inspect(() => document.getElementById('projection').src);
+  for (const [key,expected] of [['ArrowLeft','first'], ['ArrowRight','match'],
+                                ['ArrowRight','expiry'], ['ArrowRight','bmw']]) {
+    for (const type of ['keyDown','keyUp']) {
+      await c.send('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode:key==='ArrowLeft'?37:39});
+    }
+    assert.equal(await c.inspect(() => document.querySelector('.turn-stages input:checked').id),
+                 'stage-'+expected, 'Offline keyboard selection failed');
+  }
+  assert.equal(await c.inspect(() => document.getElementById('projection').src),original,'Stage controls changed route');
+  assert(await c.inspect(() => {
+    document.querySelector('#turn-example summary').click();
+    document.getElementById('reset').click();
+    return document.getElementById('stage-match').checked;
+  }), 'Reset did not restore the confirmed example');
   assert(await c.inspect(async () => {
     const get = id => document.getElementById(id);
     get('open-png').click();

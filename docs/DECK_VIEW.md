@@ -4,6 +4,8 @@
 
 **Beta, verified on a computer.** This C++98 bridge can bind Engine Fault Codes to a host display and render four Bootmod3 Suite values. The tests use invented data. The bridge has no vehicle provider, plugin factory, installer or control commands. It has never run on an F15. The dashboard labels alone cannot confirm actuator position, a current tune or compatibility with a specific car.
 
+The [continuous banner test](BANNER_STREAM.md#my-vehicle-status) sends the read-only Waze label five confirmed turns from the Mac receiver. The pinned iDriveDeck test double checks five withdrawals, including expiry and BMW priority. An interrupted or retired pipe cannot revive a previous turn. This test does not place a new row on a vehicle.
+
 ## Six independent My Vehicle entries
 
 The [direct entry prototype](MY_VEHICLE.md) is a separate path from the grouped display below. Each descriptor opens one root. The [entry owner](../src/f15_vehicle_entry.hpp) binds only that root and permitted read actions. An optional [typed event adapter](../src/f15_vehicle_dispatch.hpp) separates map visibility from action parcels. It requires an owner-provided boolean extractor. The upstream fake accepts the map registration but never delivers an event. A separate [typed dispatcher](../tests/vehicle_dispatch.cpp) tests map delivery and rejection of missing, malformed and delayed input.

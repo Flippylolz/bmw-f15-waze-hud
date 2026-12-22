@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import posixpath
 import re
 import runpy
 import struct
@@ -25,12 +26,14 @@ def inputs():
     for folder, names in (
         ("build-release", ("f15-receiver", "f15-card", "libf15_carplay.a")),
         ("src", ("f15_carplay_host.h", "f15_rescue.h", "f15_mac_decoder.h",
-                 "f15_receiver_reader.h", "f15_receiver_writer.h", "f15_provider.h", "f15_card.h")),
-        ("tools", ("bench_preflight.py",)),
-        ("tests", ("receiver_check.c",)),
+                 "f15_receiver_reader.h", "f15_receiver_writer.h", "f15_provider.h", "f15_card.h",
+                 "f15_card_stream.h")),
+        ("tools", ("bench_preflight.py", "startup_model.py", "banner_evidence.py")),
+        ("tests", ("receiver_check.c", "banner_session.cpp", "banner_fixture.hpp")),
         ("vendor/clusterhud/include", ("clusterhud.h",)),
         ("docs", ("BENCH_INSTALL.md", "CARPLAY_HOST.md", "MAC_DECODER.md", "RECEIVER.md",
-                  "PIPE_SDK.md", "PROVIDER.md", "PREFLIGHT.md", "WAZE_F15.md", "cockpit.html")),
+                  "PIPE_SDK.md", "PROVIDER.md", "PREFLIGHT.md", "WAZE_F15.md", "cockpit.html",
+                  "STARTUP_MODEL.md", "BANNER_EVIDENCE.md", "BANNER_STREAM.md")),
         (".", ("SOURCES.md",)),
     ):
         for name in names:
@@ -60,12 +63,16 @@ def assemble():
     # headers reachable offline, link other source references to the repo.
     by_path = {path.relative_to(ROOT).as_posix(): name for name, path in files.items()}
     origin = "https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/"
-    for doc in ("SOURCES.md", "MAC_DECODER.md", "WAZE_F15.md"):
+    for doc, path in files.items():
+        if not doc.endswith(".md"):
+            continue
+        folder = path.parent.relative_to(ROOT).as_posix()
+
         def link(match):
-            target = match.group(1)
-            return "](" + by_path.get(target, origin + target) + ")"
-        data[doc] = re.sub(r"\]\((?:\.\./)?((?:vendor|patches|src|tests|tools|docs)/[^)]+|SOURCES\.md)\)",
-                           link, data[doc].decode()).encode()
+            name, anchor, section = match[1].partition("#")
+            target = posixpath.normpath(posixpath.join(folder, name))
+            return "](" + by_path.get(target, origin + target) + anchor + section + ")"
+        data[doc] = re.sub(r"\]\((?!https?://|#)([^)]+)\)", link, data[doc].decode()).encode()
     programs = (data["f15-receiver"], data["f15-card"])
     library = data["libf15_carplay.a"]
     build = runpy.run_path(str(TOOLS / "build_id.py"))["build_id"]()
@@ -80,7 +87,7 @@ def assemble():
     script = read(INSTALLER)
     checker = read(CHECKER)
     origins = read(ROOT / "vendor" / "origins.json")
-    metadata = {"arch": arch, "build": build, "format": 4, "host": "macOS", "minimum": "14.0",
+    metadata = {"arch": arch, "build": build, "format": 5, "host": "macOS", "minimum": "14.0",
                 "vendor_inventory_sha256": sha256(origins).hexdigest(),
                 "checker_sha256": sha256(checker).hexdigest(),
                 "installer_sha256": sha256(script).hexdigest(), "target": "local-bench", "vehicle": False}

@@ -37,15 +37,17 @@ typedef f15::VehicleGuidance<Entry> Status;
 struct App {
   Handler focus;
   Status *duringPaint;
-  bool fail;
+  bool fail,waze;
   std::vector<std::string> labels;
-  App() : focus(),duringPaint(0),fail(false),labels() {}
+  App() : focus(),duringPaint(0),fail(false),waze(false),labels() {}
   void addHandler(unsigned state,unsigned id,const Handler& handler) {
     assert((state==105 || state==100 || state==101) && id==11);
+    waze=state==105;
     focus=handler;
   }
   void addHandler(unsigned action,const Handler& handler) {
     // Synchronous dispatch during registration must never reach a reader.
+    assert(!waze);
     assert(action==41 || action==23 || action==29);
     assert(!handler.invoke(handler.context,Parcel()));
   }
@@ -54,7 +56,7 @@ struct App {
     return focus.invoke(focus.context,p);
   }
   void updateModel(unsigned id,const std::string& text) {
-    assert(id==54 || id==50 || (id>=80 && id<=94));
+    assert(waze ? id==54 : id==50 || (id>=80 && id<=94));
     if (fail) throw 1;
     if (duringPaint) assert(!duringPaint->accept(event(F15_READ_YIELD)));
     labels.push_back(text);
@@ -63,6 +65,8 @@ struct App {
 
 extern "C" int settings(void*,uint64_t,f15_settings*) { assert(false); return 0; }
 extern "C" uint32_t engine(void*,f15_report*) { assert(false); return F15_REPORT_FAILED; }
+extern "C" int submit(void*,const f15_change*,f15_reply*) { assert(false); return 0; }
+extern "C" int clearFault(void*,const f15_report*) { assert(false); return 0; }
 
 struct Page {
   uint64_t now;
@@ -71,6 +75,12 @@ struct Page {
   Status status;
   explicit Page(unsigned feature=1) : now(2000),app(),entry(app,now),status(entry,now) {
     f15_config config=f15_config_init();
+    if (feature==1) {
+      config.read_settings=settings;
+      config.read_engine=engine;
+      config.submit=submit;
+      config.clear_eligible=clearFault;
+    }
     if (feature==2) { config.access=F15_READ_SETTINGS; config.read_settings=settings; }
     if (feature==6) { config.access=F15_READ_ENGINE; config.read_engine=engine; }
     assert(entry.onInit(feature,config));
@@ -257,6 +267,93 @@ void provider() {
   next.reply("factory\n",F15_READ_FACTORY);
   assert(next.page.app.labels.back()==off && next.page.app.labels.size()==3);
 }
+
+// Each reply goes straight from the banner reader into that pipe's owner.
+// The registered visibility handler and its monotonic clock survive a reconnect.
+struct BannerPipe {
+  f15_read_state& reader;
+  Status& status;
+  Page& page;
+
+  BannerPipe(f15_read_state& r,Status& s,Page& p) : reader(r),status(s),page(p) {
+    assert(f15_read_banner_open(&reader));
+  }
+  f15_read_result part(const uint8_t *bytes,size_t n,unsigned event) {
+    const size_t count=page.app.labels.size();
+    const f15_read_result r=f15_read_next(&reader,page.now,bytes,n);
+    assert(r.consumed==n && r.event==event && status.accept(r));
+    if (event==F15_READ_NONE) assert(page.app.labels.size()==count);
+    return r;
+  }
+  void word(const char *text,unsigned event) {
+    const uint8_t *bytes=reinterpret_cast<const uint8_t*>(text);
+    const size_t n=std::strlen(text);
+    part(bytes,n-1,F15_READ_NONE);
+    const f15_read_result done=part(bytes+n-1,1,event);
+    assert(done.clear && !done.bgra && !done.expires_ms);
+  }
+  void begin() {
+    uint8_t head[15]={'b','i','t','m','a','p','\n'};
+    const uint64_t deadline=page.now+F15_RX_MAX_AGE_MS;
+    for (unsigned i=0;i<8;++i) head[i+7]=uint8_t(deadline>>(56-8*i));
+    part(head,2,F15_READ_NONE);
+    part(head+2,9,F15_READ_NONE);
+    part(head+11,4,F15_READ_NONE);
+  }
+  f15_read_result turn() {
+    begin();
+    part(surface,sizeof surface-1,F15_READ_NONE);
+    f15_read_result r=part(surface+sizeof surface-1,1,F15_READ_BITMAP);
+    assert(r.expires_ms==page.now+F15_RX_MAX_AGE_MS && !std::memcmp(r.bgra,surface,sizeof surface));
+    // Keep an independent fixture for the delayed callback, never a borrow.
+    r.bgra=surface;
+    return r;
+  }
+};
+
+void banner_reader() {
+  static f15_read_state old_reader,new_reader;
+  Page p;
+  assert(p.app.show(true) && p.app.labels.back()==off);
+  BannerPipe first(old_reader,p.status,p);
+  first.word("clear\n",F15_READ_CLEAR);
+  assert(p.app.labels.size()==1);
+  const uint64_t expiry=first.turn().expires_ms;
+  assert(p.app.labels.size()==2 && p.app.labels.back()==active);
+  p.now=expiry-1;
+  assert(first.part(0,0,F15_READ_NONE).bgra);
+  ++p.now;
+  assert(first.part(0,0,F15_READ_EXPIRED).clear && p.app.labels.back()==off);
+  first.word("expired\n",F15_READ_EXPIRED);
+  assert(p.app.labels.size()==3); // the receiver's notification is idempotent
+
+  const f15_read_result late=first.turn();
+  first.begin();
+  assert(first.part(surface,91,F15_READ_NONE).bgra && p.app.labels.back()==active);
+  const f15_read_result lost=f15_read_stop(&old_reader,F15_READ_REVOKED);
+  assert(lost.clear && p.status.accept(lost) && p.app.labels.back()==off);
+  assert(p.entry.disconnect() && p.app.show(true) && p.app.labels.back()==off);
+
+  ++p.now;
+  Status next(p.entry,p.now);
+  BannerPipe fresh(new_reader,next,p);
+  const size_t start=p.app.labels.size();
+  assert(p.now<late.expires_ms && !p.status.accept(late) && p.app.labels.size()==start);
+  fresh.turn();
+  assert(!p.status.accept(lost) && p.app.labels.size()==start+1 && p.app.labels.back()==active);
+  fresh.word("factory\n",F15_READ_FACTORY);
+  assert(!next.accept(late) && p.app.labels.size()==start+2 && p.app.labels.back()==off);
+
+  for (unsigned feature=2;feature<=6;feature+=4) {
+    Page other(feature);
+    assert(other.app.show(true));
+    const size_t before=other.app.labels.size();
+    BannerPipe unrelated(old_reader,other.status,other);
+    unrelated.turn();
+    unrelated.word("revoked\n",F15_READ_REVOKED);
+    assert(other.app.labels.size()==before && other.entry.selected()==feature);
+  }
+}
 }
 
 // Real banner recognition and rasterization into the existing My Vehicle
@@ -281,6 +378,7 @@ static void visible_banner() {
 
 int main() {
   visible_banner();
+  banner_reader();
   provider();
   timing();
   lifecycle();

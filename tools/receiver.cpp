@@ -1,6 +1,7 @@
-// A dedicated Mac process per local secondary stream. No files are read,
-// no service is opened and no vehicle or phone connection is made here.
+// One dedicated Mac process per local source. No files are read, no
+// service is opened and no vehicle or phone connection is made here.
 #include "f15_carplay_host.h"
+#include "f15_card_stream.h"
 #include "f15_bench_hud.hpp"
 #include "f15_mac_decoder.h"
 #include "f15_player.hpp"
@@ -62,6 +63,107 @@ uint64_t be(const uint8_t* p,size_t bytes) {
   for (size_t i=0;i<bytes;++i) n=(n<<8)|p[i];
   return n;
 }
+
+// Both sources have the same sink and bounded pipe I/O. Only a *complete*
+// emission counts towards a healthy supervised close.
+struct Pipe {
+  uint64_t started=0, now=0;
+  bool published=false;
+  virtual void tick()=0;
+
+  void bitmap(const uint8_t* bgra,uint64_t expires,uint64_t deadline) {
+    const auto limit=std::min(deadline,expires);
+    line("bitmap\n",limit);
+    if (bgra) {
+      uint8_t expiry[8];
+      for (unsigned i=0;i<8;i++) expiry[i]=uint8_t(expires>>((7-i)*8));
+      output(expiry,sizeof expiry,limit);
+      output(bgra,F15_READ_BYTES,limit);
+    }
+    published=true;
+  }
+
+  // Sole reader of this pipe. Never use buffered reads or wait indefinitely
+  // for the rest of a header or picture. A peer can stall at any byte.
+  void take(uint8_t* p,size_t n,uint64_t oldest=0) {
+    for (;;) {
+      tick();
+      if (oldest && !f15_rx_fresh(now,oldest)) throw F15_STAGE_INPUT;
+      if (!n) return;
+      pollfd input{STDIN_FILENO,POLLIN,0};
+      int r=poll(&input,1,int(Tick));
+      if (!r || (r<0 && errno==EINTR)) continue;
+      if (r<0 || !(input.revents&(POLLIN|POLLHUP))) throw F15_STAGE_INPUT;
+      auto got=read(STDIN_FILENO,p,n);
+      if (got<0 && (errno==EINTR || errno==EAGAIN)) continue;
+      if (got<=0) throw F15_STAGE_INPUT;
+      p+=got;
+      n-=size_t(got);
+    }
+  }
+protected:
+  ~Pipe()=default;
+};
+
+// A visible banner is not a secondary stream. One caller supplies both
+// the observations and their tightly packed picture via private pipes.
+// Rebuild each prefix with the SDK to reject noncanonical fields, stale
+// evidence and malformed geometry *before* accepting a picture body.
+struct Banner final : Pipe {
+  f15_card card{};
+  uint64_t session=0;
+  uint8_t picture[F15_CARD_PAYLOAD];
+
+  ~Banner() { f15_card_stop(&card,F15_READ_IO_ERROR); }
+
+  void tick() override {
+    now=time_ms();
+    if (now-started>=Startup) throw F15_STAGE_SOURCE;
+    if (!session) return;
+    const auto result=f15_card_tick(&card,now).display;
+    if (f15_read_terminal(result.event)) throw F15_STAGE_CLOCK;
+    if (result.event==F15_READ_EXPIRED) line("expired\n",now+WriteBudget);
+  }
+
+  void run() {
+    started=time_ms();
+    line("listening banner 1\n",started+WriteBudget);
+    for (;;) {
+      uint8_t p[F15_CARD_HEADER];
+      take(p,sizeof p);
+      if (!session) {
+        session=be(p+8,8);
+        if (!f15_card_open(&card,session)) throw F15_STAGE_INPUT;
+      }
+      f15_rx_prefix canonical;
+      if (p[5]!=1) {
+        static const uint32_t events[]={F15_READ_END,F15_READ_FACTORY,F15_READ_YIELD,F15_READ_REVOKED};
+        static const char* const words[]={"end\n","factory\n","yield\n","revoked\n"};
+        if (p[5]<2 || p[5]>5) throw F15_STAGE_INPUT;
+        const auto i=p[5]-2;
+        f15_card_finish(&canonical,session,events[i]);
+        if (std::memcmp(p,canonical.data,sizeof p)) throw F15_STAGE_INPUT;
+        f15_card_stop(&card,events[i]);
+        line(words[i],now+WriteBudget);
+        return;
+      }
+      const f15_card_frame frame{session,be(p+16,8),be(p+24,8),uint32_t(p[6]&1),
+          uint32_t((p[6]>>1)&1),uint32_t((p[6]>>2)&1),uint32_t(be(p+32,2)),
+          uint32_t(be(p+34,2)),uint32_t(be(p+36,4))};
+      if (!f15_card_picture(&canonical,now,&frame) || std::memcmp(p,canonical.data,sizeof p) ||
+          !f15_card_advances(&card,&frame))
+        throw F15_STAGE_INPUT;
+      take(picture,sizeof picture,canonical.oldest_ms);
+      const auto result=f15_card_push(&card,now,&frame,picture,sizeof picture).display;
+      std::memset(picture,0,sizeof picture);
+      if (f15_read_terminal(result.event)) throw F15_STAGE_RENDER;
+      started=time_ms();
+      if (result.event==F15_READ_BITMAP) bitmap(result.bgra,result.expires_ms,started+WriteBudget);
+      else line("clear\n",started+WriteBudget);
+    }
+  }
+};
+
 struct Record {
   uint8_t header[Header]{};
   uint8_t data[MaxBytes]{};
@@ -88,12 +190,12 @@ struct Record {
 
 // The ordered byte stream carries observations and pictures separately.
 // Reading a picture never creates a receipt or renews the route.
-struct Bench {
+struct Bench final : Pipe {
   f15_cp_host host=F15_CP_INIT;
   f15_cp_receipt report{};
   Record in;
-  uint64_t session=0, started=0, next_tick=0, now=0;
-  bool h264=false, ready=false, pixels=false, ask_key=false, published=false;
+  uint64_t session=0, next_tick=0;
+  bool h264=false, ready=false, pixels=false, ask_key=false;
   f15_incident fault{F15_INCIDENT_ABI,F15_AREA_CARPLAY,F15_STAGE_SETUP,F15_REASON_FAILURE,0};
   uint32_t requested=0;
 
@@ -127,15 +229,8 @@ struct Bench {
       // The decoder can take time. Neither timestamp may be extended by
       // decoding, a blocked consumer, or the arrival of another message.
       auto expires=std::min(report.observed_ms,in.stamp)+MaxAgeMs;
-      auto limit=std::min(deadline,expires);
-      line("bitmap\n",limit);
-      if (pixels) {
-        uint8_t expiry[8];
-        for (unsigned i=0;i<8;i++) expiry[i]=uint8_t(expires>>((7-i)*8));
-        output(expiry,sizeof expiry,limit);
-        output(display.pixels,FrameBytes,limit);
-      }
-      published=true;
+      static_assert(size_t(FrameBytes)==F15_READ_BYTES,"inconsistent sink size");
+      bitmap(pixels ? display.pixels : nullptr,expires,deadline);
     }
     if (ask_key) {
       ask_key=false;
@@ -182,7 +277,7 @@ struct Bench {
     }
   }
 
-  void tick() {
+  void tick() override {
     now=time_ms();
     if (!session) {
       if (now-started>=Startup) throw F15_STAGE_SOURCE;
@@ -191,25 +286,6 @@ struct Bench {
       next_tick=now+Tick;
     }
   }
-  // Sole reader of this pipe. Never use buffered reads or wait indefinitely
-  // for the rest of a header or picture. A peer can stall at any byte.
-  void take(uint8_t* p,size_t n,bool body=false) {
-    for (;;) {
-      tick();
-      if (body && now-in.stamp>=MaxAgeMs) throw F15_STAGE_INPUT;
-      if (!n) return;
-      pollfd input{STDIN_FILENO,POLLIN,0};
-      int r=poll(&input,1,int(Tick));
-      if (!r || (r<0 && errno==EINTR)) continue;
-      if (r<0 || !(input.revents&(POLLIN|POLLHUP))) throw F15_STAGE_INPUT;
-      auto got=read(STDIN_FILENO,p,n);
-      if (got<0 && (errno==EINTR || errno==EAGAIN)) continue;
-      if (got<=0) throw F15_STAGE_INPUT;
-      p+=got;
-      n-=size_t(got);
-    }
-  }
-
   void run(bool want_pixels,bool announce) {
     started=time_ms();
     pixels=want_pixels;
@@ -222,7 +298,7 @@ struct Bench {
       if (!in.parse(now) || in.session!=session || in.type==Open) throw F15_STAGE_INPUT;
       if (in.type==FrameData && in.size && (!ready || (!h264 && in.size!=PlanarBytes)))
         throw F15_STAGE_INPUT;
-      take(in.data,in.size,true);
+      take(in.data,in.size,in.stamp);
       if (in.type==Observation) observation();
       else if (in.type==FrameData && in.size) frame();
       else {
@@ -255,9 +331,10 @@ int main(int argc,char** argv) {
     return 0;
   }
   const bool supervised=argc==4 && !std::strcmp(argv[3],"--supervised");
+  const bool banner=argc>=3 && !std::strcmp(argv[1],"--banner");
   if ((argc!=2 && ((argc!=3 && !supervised) || std::strcmp(argv[2],"--announce"))) ||
-      (std::strcmp(argv[1],"--stream") && std::strcmp(argv[1],"--pixels"))) {
-    std::fputs("Usage: f15-receiver --version | (--stream | --pixels) [--announce]\n",stderr);
+      (!banner && std::strcmp(argv[1],"--stream") && std::strcmp(argv[1],"--pixels"))) {
+    std::fputs("Usage: f15-receiver --version | (--stream | --pixels) [--announce] | --banner --announce\n",stderr);
     return 2;
   }
   f15_incident incident{F15_INCIDENT_ABI,F15_AREA_CARPLAY,F15_STAGE_SETUP,F15_REASON_FAILURE,0};
@@ -265,6 +342,11 @@ int main(int argc,char** argv) {
     std::signal(SIGPIPE,SIG_IGN);
     private_pipe(STDIN_FILENO);
     private_pipe(STDOUT_FILENO);
+    if (banner) {
+      std::unique_ptr<Banner> owner(new Banner);
+      owner->run();
+      return supervised && !owner->published ? 3 : 0;
+    }
     std::unique_ptr<Bench> bench(new Bench);
     bench->run(!std::strcmp(argv[1],"--pixels"),argc>=3);
     // A valid no-picture handback is neutral for the managed launch

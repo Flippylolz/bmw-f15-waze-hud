@@ -1,4 +1,4 @@
-/* Incremental consumer for f15-receiver --pixels. C99 and C++98. */
+/* Incremental consumer for desktop --pixels and --banner output. C99 and C++98. */
 #ifndef F15_RECEIVER_READER_H
 #define F15_RECEIVER_READER_H
 #include <stddef.h>
@@ -46,9 +46,15 @@ typedef struct {
     uint8_t surface[2][F15_READ_BYTES];
 } f15_read_state;
 
-/* Call once per new private pipe. Use the same open flag (1..4) as the
+/* --pixels only. Call once per new private pipe. Use the same open flag (1..4) as the
    producer. Returns 1 on success. Never reopen on queued bytes. */
 int f15_read_open(f15_read_state *state, uint32_t open_flag);
+
+/* --banner only. Consume exactly "listening banner 1\n" first, then open
+   once on a fresh stream. Pass any following bytes to f15_read_next.
+   No plan, ready or keyframe is valid. An unconfirmed picture clears the
+   previous image. Expiry clears too, even if the local timer fired first. */
+int f15_read_banner_open(f15_read_state *state);
 
 /* Pass the current monotonic time even when the pipe is idle (NULL, 0).
    Process at most one event. Pass the unconsumed suffix to the next call

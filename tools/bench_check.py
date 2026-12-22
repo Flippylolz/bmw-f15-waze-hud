@@ -27,14 +27,18 @@ RECEIVER_STAGES = ("setup", "source", "clock", "input", "decode", "encode",
 
 
 def test_session(receiver, caller, terminal, settings, *, stream=False):
-    command = [str(caller), terminal]
-    if stream:
-        command.append("stream")
-    with subprocess.Popen([str(receiver), "--pixels", "--announce"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    if terminal == "banner":
+        mode, command, timeout = "--banner", [str(caller)], 12
+    else:
+        mode, command, timeout = "--pixels", [str(caller), terminal], 7
+        if stream:
+            command.append("stream")
+            timeout = 45
+    with subprocess.Popen([str(receiver), mode, "--announce"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, **settings) as process:
         try:
             subprocess.run(command, stdin=process.stdout, stdout=process.stdin,
-                           stderr=subprocess.DEVNULL, check=True, timeout=45 if stream else 7, **settings)
+                           stderr=subprocess.DEVNULL, check=True, timeout=timeout, **settings)
             process.stdin.close()
             require(process.wait(timeout=3) == 0 and not process.stdout.read(1))
         finally:
@@ -43,7 +47,7 @@ def test_session(receiver, caller, terminal, settings, *, stream=False):
 
 
 def playback(receiver, caller, terminal, settings, *, stream=False):
-    require(terminal in ("end", "factory", "yield"))
+    require(terminal in ("end", "factory", "yield") or (terminal == "banner" and not stream))
     try:
         test_session(receiver, caller, terminal, settings, stream=stream)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
@@ -87,11 +91,22 @@ def exercise(install, parent, expected, backup, stream):
         folder = Path(working).resolve()
         caller = folder / "receiver-check"
         settings = {"cwd": folder, "env": {"PATH": "/usr/bin:/bin", "TMPDIR": str(folder)}}
-        subprocess.run(["/usr/bin/cc", "-std=c99", "-DF15_TEST_COREVIDEO", str(test),
-                        str(where / "libf15_carplay.a"), "-lc++", "-framework", "CoreFoundation",
-                        "-framework", "CoreVideo", "-framework", "CoreMedia", "-framework", "VideoToolbox",
-                        "-o", str(caller)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, check=True, timeout=60, **settings)
+        library = str(where / "libf15_carplay.a")
+        frameworks = ["-framework", "CoreFoundation", "-framework", "CoreVideo",
+                      "-framework", "CoreMedia", "-framework", "VideoToolbox"]
+
+        def compile_client(command, output):
+            subprocess.run([*command, *frameworks, "-o", str(output)], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           check=True, timeout=60, **settings)
+
+        # A compiler or toolchain failure isn't a failed receiver launch.
+        compile_client(["/usr/bin/cc", "-std=c99", "-DF15_TEST_COREVIDEO", str(test), library, "-lc++"], caller)
+        banner = where / "banner_session.cpp"
+        banner_client = folder / "banner-session"
+        check_banner = json.loads((where / "manifest.json").read_bytes())["format"] == 5
+        if check_banner:
+            compile_client(["/usr/bin/c++", "-std=c++14", str(banner), library], banner_client)
         with install["supervised_start"](parent, expected) as healthy:
             settings["pass_fds"] = (healthy.lock_fd,)
             for terminal in ("end", "factory", "yield"):
@@ -99,6 +114,8 @@ def exercise(install, parent, expected, backup, stream):
             if stream:
                 for terminal in ("end", "factory"):
                     playback(where / "f15-receiver", caller, terminal, settings, stream=True)
+            if check_banner:
+                playback(where / "f15-receiver", banner_client, "banner", settings)
             if (where / "f15-card").is_file():
                 proof = subprocess.run([str(where / "f15-card"), "--self-test"], stdin=subprocess.DEVNULL,
                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True,
@@ -106,6 +123,7 @@ def exercise(install, parent, expected, backup, stream):
                 require(proof.stdout == b"F15 card passed.\n")
             healthy()
     require(verify("verify", parent, expected) == "VERIFIED")
+    return check_banner
 
 
 def launch(install, args):
@@ -114,11 +132,14 @@ def launch(install, args):
     require(len(args) in (2, 3))
     parent, expected = args[:2]
     choice = args[2:]
-    require(choice in ([], ["--pixels"], ["--card"]))
+    require(choice in ([], ["--pixels"], ["--card"], ["--banner"]))
     require(install["manage"]("status", parent, expected).startswith("READY "))
     where = Path.cwd() / parent / install["APP"] / expected
-    # Only format 4 implements the supervised no-picture return code.
+    # Formats 4 and 5 support a neutral no-picture return. Only 5 can
+    # consume a banner stream. Reject incompatible choices before reserving.
     require((where / "f15-card").is_file())
+    if choice == ["--banner"]:
+        require((where / "f15_card_stream.h").is_file())
     if choice == ["--card"]:
         command = [str(where / "f15-card"), "--pair"]
         limit = 30
@@ -150,8 +171,8 @@ def check(args):
     rest = args[width:]
     require(not rest or rest[0] == "--backup")
     if not upgrade and not trial:
-        exercise(install, args[0], args[1], rest[1:], stream)
-        return stream, None
+        banner = exercise(install, args[0], args[1], rest[1:], stream)
+        return stream, None, banner
 
     manage = install["manage"]
     source, expected = args[width - 2:width]
@@ -165,19 +186,21 @@ def check(args):
         require(manage("install", stage, expected, source) == "ACTIVE")
         folder = Path(stage) / install["APP"] / expected
         meta = json.loads((folder / "build.json").read_bytes())
-        require(meta["format"] == 4 and meta["arch"] == platform.machine())
+        require(meta["format"] == json.loads((folder / "manifest.json").read_bytes())["format"] == 5)
+        require(meta["arch"] == platform.machine())
         require(meta["target"] == "local-bench" and meta["vehicle"] is False)
         require(meta["installer_sha256"] == sha256(script.read_bytes()).hexdigest())
         require(meta["checker_sha256"] == sha256(here.read_bytes()).hexdigest())
-        exercise(install, stage, expected, rest[1:], stream)
+        banner = exercise(install, stage, expected, rest[1:], stream)
+        require(banner)
         require(manage("remove", stage, expected) == "REMOVED")
     if not upgrade:
-        return stream, "TRIAL_PASSED"
+        return stream, "TRIAL_PASSED", banner
     # Revalidate the source and compare the old selector under the install
     # lock. An intervening switch belongs to the other operator.
     require(manage("install", parent, expected, source, expected_active=previous) == "ACTIVE")
     require(manage("verify", parent, expected) == "VERIFIED")
-    return stream, "UPGRADE_ACTIVE"
+    return stream, "UPGRADE_ACTIVE", banner
 
 
 if __name__ == "__main__":
@@ -188,9 +211,11 @@ if __name__ == "__main__":
     except (Exception, KeyboardInterrupt):
         raise SystemExit("Bench check failed. Check installer status, active Mac build, scripts, Command Line Tools and any requested transfer before retrying.") from None
     if outcome is not None:
-        streamed, status = outcome
+        streamed, status, banner = outcome
         print("Mac bench passed. I420 and H.264, six displayed test images, three clears, route end, BMW priority and competing guidance.")
         if streamed:
             print("Provider stream passed. 300 I420 and 300 H.264 synthetic pictures at a target of 10 fps.")
+        if banner:
+            print("Visible banner stream passed. 11 synthetic frames, 5 images, expiry and BMW priority.")
         if status:
             print(status)

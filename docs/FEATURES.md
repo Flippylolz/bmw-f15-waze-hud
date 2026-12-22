@@ -1,6 +1,6 @@
 # Feature guide
 
-The aim is a **turn card on the windshield**. Each input already contains a drawn arrow, distance and street. The code selects pixels. It has no route engine, OCR, font substitution, GPS feed or Waze API client. The supplied roads and distances are illustrations.
+The aim is a **turn card on the windshield**. The secondary display path explained below selects pixels from an existing arrow, distance and street. The separate [visible banner path](BANNER_STREAM.md) reads an ordinary turn and its distance, then draws a new F15 symbol. Both use a simulated display. Neither includes a route engine, GPS feed or Waze API client. The supplied roads and distances are illustrations.
 
 [Cockpit](COCKPIT.md) · [Preview](preview.html) · [Verification](VERIFICATION.md) · [Source history](../SOURCES.md) · [Change log](../CHANGELOG.md)
 

@@ -37,6 +37,16 @@ inline uint64_t f15_card_deadline(const f15_card *card) {
     return card ? card->deadline_ms : 0;
 }
 
+/* A prefix-only ordering check. Does not advance state, check age, verify
+   permissions or authorize display. Reject stale session data before I/O. */
+#ifndef __cplusplus
+static
+#endif
+inline int f15_card_advances(const f15_card *card, const f15_card_frame *frame) {
+    return card && frame && card->session && frame->session == card->session &&
+           frame->route_ms >= card->route_ms && frame->captured_ms > card->captured_ms;
+}
+
 /* Exactly one serialized owner. Never alias card with frame or pixels.
    Pack B,G,R,X with optional end-of-row padding (including the last row).
    The recognizer does not retain the input, street name or an input image.

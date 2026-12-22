@@ -42,16 +42,17 @@ def sha(body):
     return hashlib.sha256(body).hexdigest()
 
 
-def package(folder, rev, version=4):
+def package(folder, rev, version=5):
     source = folder / rev
     source.mkdir(mode=0o700)
     inventory = {1: CODE["LEGACY_FILES"], 2: CODE["PIPE_FILES"],
-                 3: CODE["PROVIDER_FILES"], 4: CODE["FILES"]}[version]
+                 3: CODE["PROVIDER_FILES"], 4: CODE["CARD_FILES"], 5: CODE["FILES"]}[version]
     data = {name: (rev + "\0" + name).encode("ascii") for name in inventory}
     files = {k: {"bytes": len(v), "sha256": sha(v)} for k, v in data.items()}
     manifest = json.dumps({"format": version, "files": files}, sort_keys=True, separators=(",", ":"))
     record = (manifest + "\n").encode("ascii")
-    assert CODE["manifest"](data) == record and len(record) <= 4096
+    assert CODE["manifest"](data) == record
+    assert (4096 < len(record) <= 5120) if version == 5 else len(record) <= 4096
     for name, body in {**data, "manifest.json": record}.items():
         (source / name).write_bytes(body)
     return source, sha(record)
@@ -540,8 +541,8 @@ def unsafe(base, parent, app, source, digest):
 def bad_source(parent, app, source, digest):
     manifest = source / "manifest.json"
     original = manifest.read_bytes()
-    for bad in (b"", b"x" * 4097, original + b"\n", original.replace(b'"bytes":', b'"bytes":0,"bytes":'),
-                original.replace(b'"format":4', b'"format":3'), original.replace(b"LICENSE", b"../name")):
+    for bad in (b"", b"x" * 5121, original + b"\n", original.replace(b'"bytes":', b'"bytes":0,"bytes":'),
+                original.replace(b'"format":5', b'"format":4'), original.replace(b"LICENSE", b"../name")):
         assert bad != original
         manifest.write_bytes(bad)
         check("install", parent, source, sha(bad))
@@ -774,7 +775,8 @@ def previous_builds(base, parent, app, newer):
     legacy = package(base, "old", version=1)
     pipes = package(base, "pipes", version=2)
     provider = package(base, "provider", version=3)
-    builds = (legacy, pipes, provider, newer)
+    card = package(base, "card", version=4)
+    builds = (legacy, pipes, provider, card, newer)
     for build in builds:
         check("install", parent, *build, expect="ACTIVE")
     for _, digest in builds:
@@ -788,6 +790,8 @@ def previous_builds(base, parent, app, newer):
         ("f15_provider.h", "PROVIDER.md", "bench_preflight.py", "PREFLIGHT.md"),
         ("f15_card.h", "WAZE_F15.md", "WAZE-LICENSE", "WAZE-FONT-LICENSE", "WAZE-NOTICE",
          "F15-LICENSE", "F15-NOTICE", "f15-card"),
+        ("f15_card_stream.h", "banner_session.cpp", "banner_fixture.hpp", "startup_model.py",
+         "banner_evidence.py", "STARTUP_MODEL.md", "BANNER_EVIDENCE.md", "BANNER_STREAM.md"),
     ), 1):
         older, _ = builds[rev - 1]
         updated, _ = builds[rev]
@@ -822,7 +826,7 @@ if __name__ == "__main__":
         first, second, third = (package(base, name) for name in ("alpha", "beta", "gamma"))
         originals = [snapshot(root) for root, _ in (first, second, third)]
         guarded_install(base, parent, app, first, second)
-        managed_starts(parent, app, package(base, "guard-provider", version=3), second)
+        managed_starts(parent, app, package(base, "guard-card", version=4), second)
         staged_starts(parent, app, first, second)
         no_image_starts(parent, app, first)
         interrupted_starts(parent, app, first)

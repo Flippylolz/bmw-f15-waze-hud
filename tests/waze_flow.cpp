@@ -43,8 +43,15 @@ void fresh() {
 void positive(bool right, bool split) {
     Banner b(right,split,8);
     auto original=b.bytes;
+    const auto sample=observed(start);
+    assert(!f15_card_advances(nullptr,&sample));
+    assert(!f15_card_advances(&card,nullptr));
+    const f15_card closed={};
+    assert(!f15_card_advances(&closed,&sample));
     fresh();
+    assert(f15_card_advances(&card,&sample) && !f15_card_deadline(&card));
     check(push(b,start),F15_READ_NONE,start+1200);
+    assert(!f15_card_advances(&card,&sample));
     check(f15_card_tick(&card,start+3),F15_READ_NONE,start+1200);
     auto visible=push(b,start+101,start+10);
     check(visible,F15_READ_BITMAP,start+1210);

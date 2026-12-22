@@ -19,6 +19,10 @@ __pycache__/
 *.bak
 *.zip
 *.raw
+*.bgrx
+*.ppm
+*.f15b
+*.f15w
 *.i420
 *.yuv
 *.h264

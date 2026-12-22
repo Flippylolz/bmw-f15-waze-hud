@@ -15,7 +15,7 @@ transfer='/absolute/path/to/private-transfer.zip'
 expected='REVIEWED_TRANSFER_ZIP_SHA256'
 ```
 
-For a standalone check, use an installed format 3 or 4 build. From the trusted `f15-bench` package directory, use the same `$parent` as in the [installation guide](BENCH_INSTALL.md). Set `$active` to the reviewed manifest digest of the selected build. In that guide this is `$first` after the initial install or rollback, and `$second` after a successful upgrade. Earlier formats lack the transfer checker.
+For a standalone check, use an installed format 3, 4 or 5 build. From the trusted `f15-bench` package directory, use the same `$parent` as in the [installation guide](BENCH_INSTALL.md). Set `$active` to the reviewed manifest digest of the selected build. In that guide this is `$first` after the initial install or rollback, and `$second` after a successful upgrade. Earlier formats lack the transfer checker.
 
 ```sh
 active='ACTIVE_REVIEWED_MANIFEST_SHA256'

@@ -26,10 +26,18 @@ TABLE = "Records/File inventory.tsv"
 SETTINGS = b"[normal]\r\nWIDTH=640\r\nHeight = 400\r\nMaxFPS=25\r\n[large]\nwidth=1024\nheight=576\nmaxfps=30\n"
 PAIR = (b"example-app", b"example-core")
 SYNTHETIC = tuple(sha256(value).hexdigest() for value in PAIR)
+
+
+def offline_match(candidates):
+    return (
+        "OFFLINE_MATCH files=18 framework_pairs=2 menu_rows=8 vehicle_status=5 "
+        f"center_candidates={candidates} active_display=unknown live_waze=unverified "
+        "recovery=unverified vehicle_install=blocked"
+    )
+
+
 EXPECTED = (
-    "OFFLINE_MATCH files=18 framework_pairs=2 menu_rows=8 vehicle_status=5 "
-    "center_candidates=640x400,1024x576 active_display=unknown live_waze=unverified "
-    "recovery=unverified vehicle_install=blocked",
+    offline_match("640x400,1024x576"),
     "DIFFER dashboard reference mismatch. Vehicle installation remains blocked.",
     "UNVERIFIED check the local transfer, its records and the reviewed digest. Vehicle installation remains blocked.",
 )
@@ -39,7 +47,7 @@ def encode(obj):
     return (json.dumps(obj, indent=2) + "\n").encode()
 
 
-def fixture(settings=SETTINGS, replace=None, omit=None):
+def fixture(settings=SETTINGS, replace=None, omit=None, *, candidates=((640, 400), (1024, 576))):
     core = {}
     for lib in ("ID5/lib/", "lib/"):
         for label, blob in zip(("App", "Core"), PAIR):
@@ -68,7 +76,7 @@ def fixture(settings=SETTINGS, replace=None, omit=None):
     data = {"Checklist.pdf": b"placeholder", "Read first.md": b"example"}
     scope = {
         "captured": DATE, "hmi": "synthetic reference", "framework_reference": "N18032I",
-        "matched_pairs": 2, "display_candidates_px": [[640, 400], [1024, 576]],
+        "matched_pairs": 2, "display_candidates_px": candidates,
         "active_display_px": None, "live_waze_hud": None, "tested_boot_recovery": False,
         "folder_contents": {}, "source_archives": [],
         "menu_photos": {"row_count_observed": 8, "per_view": 6, "overlap": 4,
@@ -123,7 +131,7 @@ def pack(data, *, root=ROOT, mode=0o100600, override=None, compression=zipfile.Z
     return archive.getvalue()
 
 
-def check(*args, expected=2, cli=False):
+def check(*args, expected=2, cli=False, message=None):
     stdout, stderr = io.StringIO(), io.StringIO()
     with redirect_stdout(stdout), redirect_stderr(stderr):
         argv = list(map(str, args))
@@ -135,7 +143,15 @@ def check(*args, expected=2, cli=False):
                     code = exc.code
         else:
             code = CODE["main"](argv)
-    assert (code, stdout.getvalue(), stderr.getvalue()) == (expected, EXPECTED[expected] + "\n", "")
+    line = EXPECTED[expected] if message is None else message
+    assert (code, stdout.getvalue(), stderr.getvalue()) == (expected, line + "\n", "")
+
+
+def display_fixture(*sizes):
+    # Keep both settings copies, inventory and scope consistent for each geometry.
+    settings = "".join(f"[mode{i}]\nwidth={w}\nheight={h}\nmaxfps=30\n"
+                       for i, (w, h) in enumerate(sizes))
+    return fixture(settings.encode(), candidates=sizes)
 
 
 def exercise(folder):
@@ -214,6 +230,21 @@ def exercise(folder):
     for cfg in [b"width=800", SETTINGS * 2, SETTINGS.replace(b"640", b"0"),
                 SETTINGS.replace(b"640", b"704"), SETTINGS.replace(b"400", b"80")]:
         reject(pack(fixture(cfg)))
+    # Even a single exact match for the card reader cannot prove the active
+    # display, live Waze guidance, or startup recovery.
+    center = (1440, 540)
+    secondary = (288, 150)
+    native = display_fixture(center)
+    with patch.dict(MODULE, REFERENCE=SYNTHETIC):
+        raw = pack(native)
+        path.write_bytes(raw)
+        check(path, sha256(raw).hexdigest(), expected=0, message=offline_match("1440x540"))
+        for key, value in (("active_display_px", center), ("live_waze_hud", True),
+                           ("tested_boot_recovery", True)):
+            reject(pack({**native, SCOPE: encode({**json.loads(native[SCOPE]), key: value})}))
+        # A secondary raster is never a center candidate, even alongside a valid mode.
+        reject(pack(display_fixture(secondary)))
+        reject(pack(display_fixture(center, secondary)))
     # Regenerate every enclosing receipt after these changes. File-level checks
     # alone cannot catch an internally consistent transfer with the wrong inputs.
     for lib in ("ID5/lib/", "lib/"):

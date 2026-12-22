@@ -1,0 +1,181 @@
+// Installed synthetic smoke test. The supervisor owns both private pipes.
+// No frame source, screen, application data or diagnostic output.
+#define _POSIX_C_SOURCE 200809L
+#include "banner_fixture.hpp"
+#include "f15_card_stream.h"
+#include <algorithm>
+#include <cerrno>
+#include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <time.h>
+#include <unistd.h>
+
+namespace {
+// Match the fixed, non-sensitive failure categories in bench_check.py.
+enum { Closed=10, Handshake, Timer, Pipe, Expiry, Pixels, Protocol };
+constexpr uint64_t session=(uint64_t(1)<<43)+17;
+f15_read_state reader;
+uint64_t limit,visible_until;
+
+void check(bool ok,int code) {
+    if(ok) return;
+    visible_until=0;
+    f15_read_stop(&reader,code==Closed ? F15_READ_EOF : F15_READ_IO_ERROR);
+    std::exit(code);
+}
+
+uint64_t now_ms() {
+    timespec t;
+    check(clock_gettime(CLOCK_MONOTONIC,&t)==0,Timer);
+    return uint64_t(t.tv_sec)*1000+uint64_t(t.tv_nsec)/1000000;
+}
+
+bool retry() { return errno==EINTR || errno==EAGAIN || errno==EWOULDBLOCK; }
+
+void ready(int fd,short events,uint64_t deadline) {
+    if(visible_until) deadline=std::min(deadline,visible_until);
+    deadline=std::min(deadline,limit);
+    for(;;) {
+        pollfd p={fd,events,0};
+        const uint64_t now=now_ms();
+        check(now<deadline,deadline==limit ? Timer : Expiry);
+        const int n=poll(&p,1,int(deadline-now));
+        if(!n || (n<0 && errno==EINTR)) continue;
+        check(n>0 && (p.revents & (events|POLLHUP)),Pipe);
+        return;
+    }
+}
+
+size_t receive(uint8_t *bytes,size_t size,uint64_t deadline) {
+    for(;;) {
+        ready(STDIN_FILENO,POLLIN,deadline);
+        const ssize_t n=read(STDIN_FILENO,bytes,size);
+        if(n<0 && retry()) continue;
+        check(n>0,n==0 ? Closed : Pipe);
+        return size_t(n);
+    }
+}
+
+void announce() {
+    const char message[]="listening banner 1\n";
+    uint8_t bytes[sizeof(message)-1];
+    for(size_t used=0;used<sizeof(bytes);)
+        used+=receive(bytes+used,sizeof(bytes)-used,limit);
+    check(!std::memcmp(bytes,message,sizeof(bytes)),Handshake);
+    check(f15_read_banner_open(&reader)==1,Handshake);
+}
+
+void send_bytes(const uint8_t *p,size_t size,uint64_t oldest) {
+    while(size) {
+        ready(STDOUT_FILENO,POLLOUT,oldest ? oldest+F15_RX_MAX_AGE_MS : limit);
+        const uint64_t now=now_ms();
+        const auto idle=f15_read_next(&reader,now,nullptr,0);
+        check(idle.event==F15_READ_NONE && !idle.clear && idle.expires_ms==visible_until,Expiry);
+        check(!oldest || f15_rx_fresh(now,oldest),Expiry);
+        const ssize_t n=write(STDOUT_FILENO,p,std::min<size_t>(size,65536));
+        if(n<0 && retry()) continue;
+        check(n>0,Pipe);
+        p+=n;
+        size-=size_t(n);
+    }
+}
+
+void verify_pixels(const uint8_t *image,bool right) {
+    // FNV-1a regression values for the independent 100 m reference image
+    // and its left turn, mirroring only the 100 x 100 arrow box.
+    uint32_t hash=2166136261u;
+    for(size_t i=0;i<F15_READ_BYTES;++i) hash=(hash^image[i])*16777619u;
+    check(hash==(right ? 0xc03faaacu : 0xa90d232cu),Pixels);
+}
+
+void reply(uint32_t expected,uint64_t deadline,bool right=false) {
+    // One outstanding request. A second event in the same read is unexpected.
+    static uint8_t bytes[65536];
+    for(;;) {
+        const size_t n=receive(bytes,sizeof(bytes),deadline);
+        const auto r=f15_read_next(&reader,now_ms(),bytes,n);
+        if(r.clear) visible_until=0;
+        check(r.consumed==n,Protocol);
+        if(r.event==F15_READ_NONE) {
+            check(!r.clear && r.expires_ms==visible_until && bool(r.bgra)==bool(visible_until),Expiry);
+            continue;
+        }
+        check(r.event==expected,Protocol);
+        if(expected==F15_READ_BITMAP) {
+            check(!r.clear && r.bgra && r.expires_ms==deadline,Expiry);
+            verify_pixels(r.bgra,right);
+            check(now_ms()<deadline,Expiry);
+            visible_until=deadline;
+        } else {
+            check(r.clear && !r.bgra && !r.expires_ms,Expiry);
+        }
+        return;
+    }
+}
+
+void picture(bool right,bool split,uint32_t expected,bool blank=false) {
+    const uint64_t route=now_ms();
+    f15card_test::Banner b(right,split);
+    if(blank) std::fill(b.bytes.begin(),b.bytes.end(),0);
+    // Distinct real clock ticks catch a receiver that renews freshness at
+    // capture or recognition instead of using the original route observation.
+    while(now_ms()==route) check(poll(nullptr,0,1)==0 || errno==EINTR,Timer);
+    const f15_card_frame frame={session,route,now_ms(),1,1,1,b.width,b.height,uint32_t(b.stride)};
+    f15_rx_prefix prefix;
+    check(f15_card_picture(&prefix,now_ms(),&frame)==1 && prefix.size==F15_CARD_HEADER &&
+          prefix.oldest_ms==route && b.size()==F15_CARD_PAYLOAD,Protocol);
+    send_bytes(prefix.data,prefix.size,prefix.oldest_ms);
+    send_bytes(b.data(),b.size(),prefix.oldest_ms);
+    reply(expected,route+F15_RX_MAX_AGE_MS,right);
+}
+
+void pair(bool right,bool split) {
+    picture(right,split,F15_READ_CLEAR);
+    picture(right,split,F15_READ_BITMAP);
+}
+
+void expire() {
+    // The local timer must withdraw the image without waiting for input.
+    // Consume the independent receiver notification only after that check.
+    check(visible_until && visible_until<limit,Expiry);
+    for(;;) {
+        const uint64_t now=now_ms();
+        if(now>=visible_until) break;
+        pollfd p={STDIN_FILENO,POLLIN,0};
+        const int n=poll(&p,1,int(visible_until-now));
+        if(n<0 && errno==EINTR) continue;
+        check(n>=0 && (!n || now_ms()>=visible_until),Expiry);
+    }
+    const auto r=f15_read_next(&reader,now_ms(),nullptr,0);
+    check(r.event==F15_READ_EXPIRED && r.clear && !r.bgra && !r.expires_ms,Expiry);
+    visible_until=0;
+    reply(F15_READ_EXPIRED,limit);
+}
+} // namespace
+
+int main(int argc,char **) {
+    check(argc==1,Protocol);
+    limit=now_ms()+10000;
+    check(signal(SIGPIPE,SIG_IGN)!=SIG_ERR,Pipe);
+    for(int fd:{STDIN_FILENO,STDOUT_FILENO}) {
+        const int flags=fcntl(fd,F_GETFL);
+        check(flags>=0 && fcntl(fd,F_SETFL,flags|O_NONBLOCK)==0,Pipe);
+    }
+    announce();
+    pair(true,false);
+    pair(false,false); // same layout, changed turn
+    pair(false,true);  // same turn, changed layout
+    picture(false,true,F15_READ_CLEAR,true);
+    pair(false,true);  // the blank discarded the old match
+    expire();
+    pair(false,true);  // expiry also requires two new captures
+    f15_rx_prefix finish;
+    check(f15_card_finish(&finish,session,F15_READ_FACTORY)==1 &&
+          finish.size==F15_CARD_HEADER && !finish.oldest_ms,Protocol);
+    send_bytes(finish.data,finish.size,finish.oldest_ms);
+    reply(F15_READ_FACTORY,limit);
+    return 0;
+}
