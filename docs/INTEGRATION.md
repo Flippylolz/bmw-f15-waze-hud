@@ -16,7 +16,9 @@ The [My Vehicle study](MY_VEHICLE.md) covers the N18032I reference, menu evidenc
 
 ## Check the source before touching the car
 
-The [C pipe interfaces](PIPE_SDK.md) handle incoming evidence and outgoing pixels separately. A provider with an independent route observation, screen readback and authorized frame callback can use these interfaces to connect to the Mac process. A display can withdraw a picture on its own timer, including when a new frame stalls. The installed self-test uses artificial inputs. Seeing its success message establishes no phone or vehicle support.
+The [provider session](PROVIDER.md) coordinates the [C pipe interfaces](PIPE_SDK.md) for a caller with an independent route observation, screen readback and authorized frame callback. The installed Mac test connects a C99 or C++98 caller to a real receiver process. It sends generated pictures and checks cancellation and handback. An independent display timer must still withdraw an expired picture if the caller stops running.
+
+The [backup check](PREFLIGHT.md) compares saved settings and menu evidence locally. Its center-screen options help size the preview. Only an active session can report the negotiated secondary screen. A successful backup check never supplies a route observation or enables a vehicle install.
 
 ### Does guidance last through the turn?
 
@@ -28,7 +30,9 @@ On a supported bench, log the center display, instrument cluster and windshield 
 
 [Waze](https://support.google.com/waze/answer/9123774?hl=en) supports instrument cluster navigation on compatible vehicles. [Apple distinguishes additional video from guidance metadata](https://developer.apple.com/videos/play/wwdc2023/10150/?time=979). A center-screen map, a cluster map and a windshield guidance cue are separate results.
 
-Apple’s [navigation metadata API](https://developer.apple.com/videos/play/wwdc2025/216/?time=988) and [route sharing](https://developer.apple.com/videos/play/wwdc2026/212/?time=822) let a navigation app supply its own information to supported vehicles. Neither documents a subscription to Waze from a different iPhone app. [Google Navigation Connect](https://developers.google.com/maps/documentation/navigation/connect/overview) excludes CarPlay. Vehicle-side CarPlay integration is part of [Apple’s MFi program](https://mfi.apple.com/en/how-it-works.html).
+Apple’s [navigation metadata API](https://developer.apple.com/videos/play/wwdc2025/216/?time=988) and [route sharing](https://developer.apple.com/videos/play/wwdc2026/212/?time=822) let a navigation app supply its own information to supported vehicles. Neither documents a subscription to Waze from a different iPhone app. Vehicle-side CarPlay integration is part of [Apple’s MFi program](https://mfi.apple.com/en/how-it-works.html).
+
+Google ended support for the [Waze Transport SDK](https://developers.google.com/waze/intro-transport) on November 1, 2026. Its proposed replacement, [Navigation Connect](https://developers.google.com/maps/documentation/navigation/connect/overview), excludes CarPlay. The next useful evidence is a supported interface from the owner of the actual CarPlay session.
 
 The [reference reader](https://github.com/st1ng/nbtevo-carplay-advanced/blob/be41194b9c37528fece43731f709b28ddc2d90f8/src/pipplayer.h#L4-L10) frames compressed pictures with a length. It supplies no trusted app identity, original capture time or independent screen receipt in those bytes. The SDK needs that evidence from the owner. Stop if the available integration can only repeat the requested settings. A raw camera image, a center-screen recording or a firmware dump cannot fill in the missing state.
 

@@ -109,7 +109,10 @@ async function checkVehicleList(c) {
       window.location.hash='#factory';
     });
   });
-  for (const [width,height] of [[320,740],[390,844],[691,480],[800,480],[960,540],[1280,896]]) {
+  // The four saved center-screen modes are layout candidates only. A working
+  // preview at one of these sizes says nothing about a secondary display.
+  const centerModes = [[711,480],[750,480],[800,480],[900,540]];
+  for (const [width,height] of [[320,740],[390,844],[691,480],...centerModes,[960,540],[1280,896]]) {
     await c.send('Emulation.setDeviceMetricsOverride',{width,height,mobile:width<691,deviceScaleFactor:1});
     const result = await c.inspect(async () => {
       const get = id=>document.getElementById(id);

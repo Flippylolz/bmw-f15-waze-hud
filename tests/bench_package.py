@@ -73,7 +73,8 @@ def check_runner(target, expected, checker, home, work, stream):
     args = [str(target), expected]
     with patch.object(sys, "argv", [str(tool), *args]):
         runpy.run_path(str(tool), run_name="__main__")
-    for bad in ([], [str(target), "f" * 64]):
+    for bad in ([], [str(target), "f" * 64], [*args, "--invalid", "test", "test"],
+                [*args, "--stream", "--stream"], [*args, "--stream", "--backup", "file", "digest"]):
         with patch.object(sys, "argv", [str(tool), *bad]):
             try:
                 runpy.run_path(str(tool), run_name="__main__")
@@ -81,6 +82,55 @@ def check_runner(target, expected, checker, home, work, stream):
                 assert "Bench check failed" in str(exc)
             else:
                 raise AssertionError("Invalid self-test invocation")
+    # A synthetic archive cannot actually match the published dashboard.
+    # Exercise that refusal before compiling the client, then supply a
+    # synthetic reference only within the installed checker's test module.
+    fixture = runpy.run_path(str(ROOT / "tests" / "bench_preflight.py"))
+    sample = work / "private-example.zip"
+    sample.write_bytes(fixture["pack"](fixture["fixture"]()))
+    digest = sha256(sample.read_bytes()).hexdigest()
+    request = [*args, "--backup", str(sample), digest]
+    original = runpy.run_path
+    runner = original(str(tool))["check"]
+    def simulated(path):
+        module = original(path)
+        if Path(path).name == "bench_preflight.py":
+            module["main"].__globals__["REFERENCE"] = fixture["SYNTHETIC"]
+        return module
+    with patch.object(subprocess, "run") as launch:
+        for checksum, code in ((digest, 1), ("f" * 64, 2)):
+            log = StringIO()
+            with redirect_stdout(log):
+                try:
+                    runner([*request[:-1], checksum])
+                except ValueError:
+                    assert log.getvalue() == fixture["EXPECTED"][code] + "\n"
+                else:
+                    raise AssertionError("Unverified transfer accepted")
+        launch.assert_not_called()
+    log = StringIO()
+    with patch.object(runpy, "run_path", simulated), redirect_stdout(log):
+        runner(request)
+    assert log.getvalue() == fixture["EXPECTED"][0] + "\n"
+    assert sha256(sample.read_bytes()).hexdigest() == digest
+    # Check flag handling independently of the timed run below. Neither
+    # the receiver nor the owner receives the private path or its digest.
+    log = StringIO()
+    with patch.object(runpy, "run_path", simulated), redirect_stdout(log), \
+            patch.object(sys, "argv", [str(tool), *request, "--stream"]), \
+            patch.object(subprocess, "Popen") as start, patch.object(subprocess, "run") as launch:
+        proc = start.return_value.__enter__.return_value
+        proc.wait.return_value = 0
+        proc.stdout.read.return_value = b""
+        original(str(tool), run_name="__main__")
+        assert log.getvalue().startswith(fixture["EXPECTED"][0] + "\nMac bench passed.")
+        assert "Provider stream passed." in log.getvalue()
+        assert start.call_count == 5 and launch.call_count == 6
+        assert all(str(sample) not in str(c) and digest not in str(c)
+                   for c in start.call_args_list + launch.call_args_list)
+        assert [c.args[0][1:] for c in launch.call_args_list[1:]] == [
+            ["end"], ["factory"], ["yield"], ["end", "stream"], ["factory", "stream"]]
+        assert [c.kwargs["timeout"] for c in launch.call_args_list[1:]] == [7, 7, 7, 45, 45]
     session = runpy.run_path(str(tool))["test_session"]
     with patch.object(subprocess, "Popen") as start:
         child = start.return_value.__enter__.return_value
@@ -104,8 +154,14 @@ def check_runner(target, expected, checker, home, work, stream):
         assert failure.stderr.startswith("Bench check failed.") and "Traceback" not in failure.stderr
         assert str(work) not in failure.stderr and incomplete.name not in failure.stderr
         command = [sys.executable, "-I", "-B", str(checker), *args]
-        result = subprocess.run(command, cwd=work, text=True, capture_output=True, timeout=90)
+        refused = subprocess.run([*command, "--backup", str(sample), digest], cwd=work, text=True,
+                                 capture_output=True, timeout=15)
+        assert refused.returncode != 0 and refused.stdout == fixture["EXPECTED"][1] + "\n"
+        assert refused.stderr.startswith("Bench check failed.") and "Traceback" not in refused.stderr
+        assert str(sample) not in refused.stderr and digest not in refused.stderr
+        result = subprocess.run([*command, "--stream"], cwd=work, text=True, capture_output=True, timeout=170)
         assert result.returncode == 0 and result.stdout.startswith("Mac bench passed.") and not result.stderr
+        assert "Provider stream passed. 300 I420 and 300 H.264" in result.stdout
         probe = home / "receiver_check.c"
         original = probe.read_bytes()
         probe.write_bytes(original + b"\n")
@@ -162,13 +218,23 @@ def check_install(archive, *, stream):
         command("install", "ACTIVE")
         metadata = json.loads((home / "build.json").read_text())
         assert metadata["arch"] == arch and metadata["vehicle"] is False
-        assert metadata["format"] == json.loads((home / "manifest.json").read_text())["format"] == 2
+        assert metadata["format"] == json.loads((home / "manifest.json").read_text())["format"] == 3
+        assert (home / "bench_preflight.py").read_bytes() == (ROOT / "tools" / "bench_preflight.py").read_bytes()
+        assert (home / "f15_provider.h").read_bytes() == (ROOT / "src" / "f15_provider.h").read_bytes()
         assert metadata["installer_sha256"] == sha256(installer.read_bytes()).hexdigest()
         assert metadata["checker_sha256"] == sha256(checker.read_bytes()).hexdigest()
         assert metadata["vendor_inventory_sha256"] == sha256((ROOT / "vendor/origins.json").read_bytes()).hexdigest()
         for guide in home.glob("*.md"):
             for dest in re.findall(r"\]\(([^)]+)\)", guide.read_text()):
-                assert dest.startswith("https://") or (home / dest).is_file(), (guide.name, dest)
+                if dest.startswith("https://"):
+                    continue
+                name, separator, anchor = dest.partition("#")
+                document = home / name if name else guide
+                assert document.parent == home and document.is_file(), (guide.name, dest)
+                if separator:
+                    titles = re.findall(r"^#{1,6} (.+)$", document.read_text(), re.M)
+                    anchors = {re.sub(r"[^\w -]", "", t.lower()).replace(" ", "-") for t in titles}
+                    assert anchor in anchors, (guide.name, dest)
         assert (home / "cockpit.html").read_bytes() == (ROOT / "docs" / "cockpit.html").read_bytes()
         receiver = home / "f15-receiver"
         runpy.run_path(str(ROOT / "tests" / "run.py"))["check_imports"](receiver)

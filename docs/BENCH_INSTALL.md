@@ -32,6 +32,8 @@ Continue only after `ACTIVE` and `VERIFIED`. To check the installed receiver man
 
 The same folder contains the [receiver guide](RECEIVER.md), [C interface](CARPLAY_HOST.md), [Mac decoder guide](MAC_DECODER.md), static library, headers, offline cockpit, build record and notices. Write any outputs to a separate private folder. Each installation must retain its exact contents, including hidden files.
 
+Format 3 also includes the [provider interface](PROVIDER.md) and a separate [offline backup check](PREFLIGHT.md). Run that check only with an existing private development backup. Keep the backup outside the installation. Installing, verifying, switching or removing a build never opens a backup. A successful comparison does not establish a live Waze feed or a way to restore iDrive.
+
 ## Optional test on your Mac
 
 From the reviewed `f15-bench` directory, run the separate checker with the verified installation and its manifest digest. This step requires macOS Command Line Tools.
@@ -42,9 +44,33 @@ python3 -I -B bench_check.py "$parent" "$first"
 
 The checker verifies the active build, compiles its test client in a temporary directory, runs the installed receiver over local pipes and verifies the files again. Expect `Mac bench passed` after six synthetic images, three clear events and three different route endings. No iPhone, ENET or BMW session is needed. See the [pipe integration guide](PIPE_SDK.md) for what the check proves. If it fails, stop and check the package, host architecture, permissions and Command Line Tools. The installer itself never starts these programs.
 
+If you already have a compatible [private development transfer](PREFLIGHT.md), format 3 can also verify it before the test. Use the transfer path and independently verified ZIP digest from that guide.
+
+```sh
+python3 -I -B bench_check.py "$parent" "$first" --backup "$transfer" "$expected"
+```
+
+This optional mode checks the active installation, runs its transfer checker and requires `OFFLINE_MATCH` before compiling the synthetic client. The receiver gets no backup bytes or file names. The final package check still runs after the receiver. A matching backup and a passing test only establish desktop readiness.
+
+### Test a longer route
+
+For format 3, add `--stream` at the very end of either command. Allow about one extra minute on the Mac.
+
+```sh
+python3 -I -B bench_check.py "$parent" "$first" --stream
+```
+
+After the three short tests, the checker launches two fresh sessions. Each sends 300 generated pictures at a target of 10 per second. It refreshes the simulated route and screen, then checks each returned image, original deadline and clear event. The I420 route ends normally. The H.264 route yields to BMW navigation. Look for **Provider stream passed**. This measures a local exchange. It cannot establish a frame rate on a phone or vehicle.
+
 ## Update, roll back and remove
 
-Use the format 2 installer for directories that contain both versions. It recognizes the exact original format 1 inventory and the new format 2 inventory. The original tool cannot manage a mixed directory. Only format 2 includes the two pipe headers, synthetic test client and integration guide. The process protocol stays at version 1.
+Use the format 3 installer to manage a directory containing multiple package formats. It checks every retained build against its original inventory. Older installers cannot manage a directory containing newer formats. Rolling back also changes which local tools and headers are available.
+
+| Format | Files before the manifest | Contents |
+| --- | ---: | --- |
+| 1 | 18 | Original receiver, library, host and decoder interfaces, cockpit, guides and notices |
+| 2 | 22 | Format 1 plus the two pipe headers, synthetic test client and pipe integration guide |
+| 3 | 26 | Format 2 plus the provider header, offline backup checker and their two guides |
 
 Keep the independent record for each build. From the directory of a second trusted package, install and check that build with its own digest. Repeating an install with the same verified files leaves the active build unchanged.
 
@@ -82,6 +108,8 @@ The installer regenerates the canonical manifest from a fixed list of filenames,
 
 A private directory named for the manifest digest holds each build. After copying, the installer rereads the files and atomically replaces a plain text `current` file with the selected digest and a newline. A directory lock coordinates installer invocations. It cannot stop other programs using the same account. The checks cover file bytes and installed permissions. They cannot verify extended attributes, ACLs, mount provenance or independence of the trust record.
 
-On a failed install, the installer attempts to remove its unchanged staged files. On interrupted removal, it attempts to restore deleted bytes without overwriting existing files. If the OS refuses to delete the final empty app folder after the build and selector are gone, a repeat removal returns `ABSENT`. A later verified install can reuse the empty private folder.
+On a failed install, the installer attempts to remove its unchanged staged files. After an interruption, check which build is active with `verify` before retrying. An interruption can arrive after the system has already switched builds.
+
+During removal the installer keeps the verified bytes in memory. If interrupted while the build directory still exists, it attempts to restore missing files without overwriting any replacements. For the last build, it verifies the restored contents before recreating `current`. Once the system has deleted the build directory, the installer leaves that build removed. A repeat removal returns `ABSENT` even if an empty app folder remains. A verified install can reuse that empty private folder.
 
 A process kill, power loss, storage failure or concurrent edits can leave incomplete files. Preserve the folder, avoid running a failed build and verify against your trusted records. If verification keeps failing, start in a fresh private parent with a reviewed package. There is no force removal or automatic cleanup of unexpected files.

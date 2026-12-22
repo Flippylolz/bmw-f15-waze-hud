@@ -15,7 +15,8 @@ LEGACY_FILES = (
     "CLUSTERHUD-LICENSE", "SOURCES.md", "CARPLAY_HOST.md", "RECEIVER.md",
     "BENCH_INSTALL.md", "cockpit.html", "build.json", "f15_mac_decoder.h", "MAC_DECODER.md",
 )
-FILES = LEGACY_FILES + ("f15_receiver_reader.h", "f15_receiver_writer.h", "receiver_check.c", "PIPE_SDK.md")
+PIPE_FILES = LEGACY_FILES + ("f15_receiver_reader.h", "f15_receiver_writer.h", "receiver_check.c", "PIPE_SDK.md")
+FILES = PIPE_FILES + ("f15_provider.h", "PROVIDER.md", "bench_preflight.py", "PREFLIGHT.md")
 APP = "f15-carplay-bench"
 MARKER = "current"
 MANIFEST = "manifest.json"
@@ -35,8 +36,10 @@ def schema(names):
     """Keep earlier verified builds reachable. No partial or mixed inventories."""
     if names == set(LEGACY_FILES):
         return 1, LEGACY_FILES
+    if names == set(PIPE_FILES):
+        return 2, PIPE_FILES
     require(names == set(FILES))
-    return 2, FILES
+    return 3, FILES
 
 
 def manifest(data):
@@ -189,19 +192,46 @@ def write(parent, name, body, cleanup=None):
                 cleanup.callback(discard, parent, name, stamp(os.fstat(stream.fileno())))
 
 
+def restore_missing(parent, name, body):
+    try:
+        lookup(parent, name)
+    except FileNotFoundError:
+        write(parent, name, body)
+
+
+def repair_removal(app, version, fd, pending):
+    # A signal can arrive after rmdir has committed. Never point current at a
+    # deleted generation, or write into a directory that replaced it.
+    try:
+        linked = lookup(app, version)
+    except FileNotFoundError:
+        return
+    require(os.path.samestat(linked, os.fstat(fd)))
+    marker = pending.pop(MARKER, None)
+    with ExitStack() as files:
+        for name, body in pending.items():
+            files.callback(restore_missing, fd, name, body)
+    if marker is not None:
+        payload(fd, version)
+        restore_missing(app, MARKER, marker)
+
+
 def remove(parent, app, version, sole):
-    # Save the verified bytes until deletion succeeds. Recovery never overwrites a file.
+    # Journal each verified file before unlink. An interrupt may arrive just
+    # after the OS deletes it, before Python reaches the next statement.
     with directory(app, version) as fd, ExitStack() as repair:
         data = payload(fd, version)
+        pending = {}
+        repair.callback(repair_removal, app, version, fd, pending)
         for name, body in data.items():
             require(read(fd, name, len(body)) == body)
+            pending[name] = body
             os.unlink(name, dir_fd=fd)
-            repair.callback(write, fd, name, body)
         if sole:
             current = read(app, MARKER, 65)
             require(current == (version + "\n").encode("ascii"))
+            pending[MARKER] = current
             os.unlink(MARKER, dir_fd=app)
-            repair.callback(write, app, MARKER, current)
         os.rmdir(version, dir_fd=app)
         repair.pop_all()
     if sole:

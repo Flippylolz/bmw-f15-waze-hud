@@ -46,7 +46,7 @@ def run():
         raise RuntimeError("The included synthetic input frames have changed.")
     suites = ("controls", "faults", "idrive", "suite", "host", "host98", "host_rescue",
               "deck_view", "vehicle_dispatch", "carplay", "carplay_host", "carplay_host98", "arbiter_compat",
-              "receiver_reader", "receiver_writer", "recovery", "recovery_io")
+              "receiver_reader", "receiver_writer", "provider", "vehicle_guidance", "recovery", "recovery_io")
     if sys.argv[2:] == ["--receiver"]:
         with tempfile.TemporaryDirectory(dir=build, prefix="pipe-suite-") as tmp:
             for exe in ("mac_decoder", "receiver_faults", "f15-receiver"):
