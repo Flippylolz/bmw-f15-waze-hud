@@ -101,6 +101,64 @@ function browser(folder) {
   return { start, send, inspect, open, downloaded, requests, errors:() => exceptions, close };
 }
 
+async function checkVehicleList(c) {
+  console.log('Chrome preview · compare the eight BMW rows and six proposed entries offline');
+  await c.inspect(async () => {
+    await new Promise(resolve => {
+      window.addEventListener('hashchange',resolve,{once:true});
+      window.location.hash='#factory';
+    });
+  });
+  for (const [width,height] of [[320,740],[390,844],[691,480],[800,480],[960,540],[1280,896]]) {
+    await c.send('Emulation.setDeviceMetricsOverride',{width,height,mobile:width<691,deviceScaleFactor:1});
+    const result = await c.inspect(async () => {
+      const get = id=>document.getElementById(id);
+      const click = id=>get(id).click();
+      const key = name=>document.dispatchEvent(new KeyboardEvent('keydown',{key:name,cancelable:true}));
+      const order = ['settings','idrive','contents','profiles','status','technology','driving','manual'];
+      const inserted = ['waze','map','flap','sound','burble','codes'];
+      const updated = [...order.slice(0,5),...inserted,...order.slice(5)];
+      const names = rows=>rows.map(row=>row.id.slice(8)).join(',');
+      const visible = async (all,expected) => {
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        const rows = [...document.querySelectorAll('.vehicle-row:not([hidden])')];
+        const list = get('vehicle-list').getBoundingClientRect();
+        const windowRows = rows.filter(row=>{
+          const box = row.getBoundingClientRect();
+          return box.top>=list.top-1 && box.bottom<=list.bottom+1;
+        });
+        if (names(rows)!==all.join(',') || names(windowRows)!==expected.join(',')) return false;
+        if (windowRows.some(row=>row.scrollWidth>row.clientWidth+1 || row.scrollHeight>row.clientHeight+1)) return false;
+        if (innerHeight<=540 && get('home').getBoundingClientRect().bottom+scrollY>innerHeight+1) return false;
+        return document.documentElement.scrollWidth<=innerWidth && windowRows.includes(document.activeElement);
+      };
+      for (const lang of ['en','ru']) {
+        get('bmw-language').value=lang;
+        get('bmw-language').dispatchEvent(new Event('change'));
+        click('mode-factory');
+        key('Home');
+        if (!get('vehicle-jump').hidden || !await visible(order,order.slice(0,6))) return lang+' first rows';
+        key('End');
+        if (!await visible(order,order.slice(2))) return lang+' last rows';
+        click('vehicle-up');
+        if (document.activeElement.id!=='vehicle-driving') return lang+' previous';
+        click('vehicle-down');
+        if (document.activeElement.id!=='vehicle-manual') return lang+' next';
+        for (const mode of ['demo','prototype']) {
+          click('mode-'+mode);
+          if (get('vehicle-jump').hidden) return lang+' hidden shortcut';
+          click('vehicle-jump');
+          if (!await visible(updated,inserted) || document.activeElement.id!=='vehicle-waze') return lang+' '+mode;
+          click('mode-factory');
+          if (document.activeElement.id!=='vehicle-status' || get('vehicle-position').textContent!=='5 / 8') return lang+' status';
+        }
+      }
+      return 'OK';
+    });
+    assert.equal(result,'OK','My Vehicle at '+width+' × '+height+' · '+result);
+  }
+}
+
 async function verify(c, server, folder) {
   console.log('Chrome preview · start temporary profile');
   await c.start();
@@ -390,6 +448,7 @@ async function verify(c, server, folder) {
     get('entry-refresh').click();
     return get('entry-model').textContent==='Auto' && !get('ask').open;
   }), 'Offline read-only entry did not refresh, expire and reopen');
+  await checkVehicleList(c);
   assert.equal(c.errors(), 0);
   assert(c.requests.every(url => url === root || url === root + 'cockpit.html'), 'Unexpected web request');
 }

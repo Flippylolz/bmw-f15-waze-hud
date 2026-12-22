@@ -2,7 +2,26 @@
 
 [Open the read-only prototype](https://flippylolz.github.io/bmw-f15-waze-hud/#prototype) · [Full simulator](https://flippylolz.github.io/bmw-f15-waze-hud/#vehicle) · [Backup checklist](BACKUPS.md) · [Parked worksheet](#parked-menu-worksheet)
 
-**Native app entries under My Vehicle look feasible on ID6. The exact layout is unverified on this X5.** The home tiles identify the menu style. They tell us little about the contents of the next screen. The preview shows one factory example, Vehicle status, followed by six proposed entries. Preserve every existing BMW row in its original relative order, including ones omitted from the illustration.
+**The browser preserves the eight BMW rows observed on an F15. Native placement of the six additions remains unverified.** Two six-row views overlap by four labels. They establish the order below and the position of Vehicle status. The starting selection, right pane and behavior after Back are simulator choices.
+
+## Factory menu reference
+
+[![Factory view with the first six My Vehicle rows and Vehicle settings highlighted](assets/vehicle-factory.png)](https://flippylolz.github.io/bmw-f15-waze-hud/#factory)
+
+| Row | English preview | Russian label | Row with additions |
+| ---: | --- | --- | ---: |
+| 1 | Vehicle settings | Автомобильные настройки | 1 |
+| 2 | iDrive settings | Настройки iDrive | 2 |
+| 3 | Main menu contents | Содержание главного меню | 3 |
+| 4 | Driver profiles | Водительские профили | 4 |
+| 5 | Vehicle status | Состояние автомобиля | 5 |
+| 6 | Technology in action | Техника в работе | 12 |
+| 7 | Driving information | Информация по движению | 13 |
+| 8 | Owner's Manual | Руководство по эксплуатации | 14 |
+
+[Factory](https://flippylolz.github.io/bmw-f15-waze-hud/#factory) shows only these labels. The English names are translations. Other cars can have different entries. The browser opens a sample Vehicle status screen and displays descriptions for the remaining labels. It contains no BMW settings pages or manual.
+
+**Demo** and **Read-only** place the six proposed entries in positions 6–11. The original items keep their relative order. **F15 features** jumps directly to the six additions. A physical implementation must preserve all existing items, including any extra rows on a different vehicle.
 
 ## What the public evidence establishes
 
@@ -19,7 +38,7 @@ Owner reports help choose tests. [One owner opened several apps but still had di
 
 The **Read-only** switch runs the [C++98 entry adapter](../src/f15_vehicle_entry.hpp) and [C host](NATIVE_HOST.md) in WebAssembly. Highlighting a row only changes the browser preview. Opening a page, redrawing it or pressing Back never calls a settings or engine reader. There is no handler to change a setting, launch Waze, transmit a card or clear a code in these entries.
 
-[![Read-only My Vehicle list with six proposed entries and a factory Vehicle status example](assets/vehicle-prototype.png)](https://flippylolz.github.io/bmw-f15-waze-hud/#prototype)
+[![The six Read-only entries together after selecting F15 features](assets/vehicle-prototype.png)](https://flippylolz.github.io/bmw-f15-waze-hud/#prototype)
 
 | Entry | Host context | Root state | Text model | Explicit action |
 | --- | --- | --- | --- | --- |
@@ -54,12 +73,14 @@ Copy this section privately. **No cable, coding or additional software is needed
 | 4 | | |
 | 5 | | |
 | 6 | | |
+| 7 | | |
+| 8 | | |
 
 Add rows as needed. Record the initial selection, language and split-screen setting. Note whether Vehicle status opens, and which row has focus after Back. Preserve the starting point alongside the [private backup record](BACKUPS.md). The parked observation can improve the illustration now. It cannot verify an installation.
 
 ## Vehicle acceptance remains blocked
 
-- [ ] Obtain the complete factory list and confirm the installed display, head unit and optional equipment. Verify the [backup and recovery path](BACKUPS.md) independently. BimmerCode exports cover [coding data for the modules read](https://bimmercode.app/manual/). Recovery of the existing iDrive software and prior CarPlay modifications needs separate evidence.
+- [ ] Compare the full menu with the target car and confirm the installed display, head unit and optional equipment. Verify the [backup and recovery path](BACKUPS.md) independently. Offline development requires no coding export. Recovery of the current iDrive software and prior CarPlay modifications needs separate evidence.
 - [ ] On a matching supported bench, verify independent app identity, descriptor recognition, real visibility events, localized text, layout dimensions and complete withdrawal. There is no deployable plugin, registration package or vehicle installer here.
 - [ ] Compare every factory row and the six home tiles to the original. Check Vehicle status, BMW navigation, media, phone, ConnectedDrive and notifications. Exercise controller focus, Back, a call or overlay, interruption, a cold start and sleep/wake. Stop on any missing row, stuck focus, frozen view, startup regression or unrecoverable fault.
 - [ ] Verify the actual placement, order, heading, right pane, row values and focus restoration separately. If the factory shell cannot reproduce them, document the difference before considering a single grouped entry. A grouped entry would add a selection step.
