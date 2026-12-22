@@ -1,5 +1,13 @@
 # Change log
 
+## CarPlay provider and Mac installer · 2026-12-22
+
+- Joined the existing pipe writer and reader in a [nonblocking C99 session](docs/PROVIDER.md). The session preserves original timestamps and withdraws its display immediately on takeover, expiry or disconnection. Tests use synthetic inputs.
+- Connected provider status to the proposed [My Vehicle Waze row](docs/MY_VEHICLE.md). Reopening a hidden page requires a fresh picture.
+- Added a [one-minute playback check](docs/BENCH_INSTALL.md#test-a-longer-route) for two sustained sessions, including 600 synthetic pictures, repeated screen observations and handback to BMW.
+- Added an optional [private transfer check](docs/PREFLIGHT.md) and a combined self-test to the [format 3 Mac package](docs/BENCH_INSTALL.md). Preserved formats 1 and 2 and repaired interrupted removal.
+- A supported source, physical display access, a compatible head-unit build and tested recovery remain open. No in-car installer is included.
+
 ## My Vehicle menu comparison · 2026-12-22
 
 - Added the [Factory view](https://flippylolz.github.io/bmw-f15-waze-hud/#factory) with eight BMW labels, a six-row scrolling list, red selection bar and separate Home and Back buttons. English opens first. Russian is available in Menu language.

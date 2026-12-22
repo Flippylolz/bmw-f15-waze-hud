@@ -21,7 +21,7 @@ BINS = ("lab", "most", "profiles", "card", "fixturegen", "card_faults", "fixture
         "carplay", "controls", "faults", "idrive", "suite", "host", "host98", "host_rescue",
         "deck_view", "vehicle_dispatch", "recovery", "recovery_io", "replay", "replay_faults", "menu_replay",
         "carplay_host", "carplay_host98", "arbiter_compat", "receiver_reader", "receiver_writer",
-        "mac_decoder", "f15-receiver", "receiver_faults")
+        "provider", "vehicle_guidance", "mac_decoder", "f15-receiver", "receiver_faults")
 
 
 def require(ok, message):
@@ -161,7 +161,7 @@ def measured_python():
     execute("audit.py")
     execute("build_id.py")
     for suite in ("upstream.py", "refresh_pr.py", "scan_cases.py", "route_check.py", "backup_check.py",
-                  "bench_install.py", "bench_package.py", "menu_descriptors.py", "menu_profile.py"):
+                  "bench_install.py", "bench_preflight.py", "bench_package.py", "menu_descriptors.py", "menu_profile.py"):
         runpy.run_path(str((Path("tests") / suite).resolve()), run_name="__main__")
     execute("preview.py", error="Run make preview")
     execute("preview.py", "other", "--check", error="Expected a local build")
@@ -299,7 +299,7 @@ def run():
             members = command("ar", "-t", str(archive), capture=True).splitlines()
             require([m for m in members if not m.startswith("__.SYMDEF")] ==
                     ["f15_carplay_host.o", "f15_6wa.o", "f15_receiver_reader.o",
-                     "f15_receiver_writer.o", "f15_mac_decoder.o"], "unexpected SDK member")
+                     "f15_receiver_writer.o", "f15_provider.o", "f15_mac_decoder.o"], "unexpected SDK member")
             redraw = stage / "build" / "redraw"
             (redraw / "fixtures").mkdir(parents=True)
             command(str(stage / "build" / "fixturegen"), cwd=redraw,

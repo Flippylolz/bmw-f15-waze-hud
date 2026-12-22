@@ -1,6 +1,6 @@
 # Connecting a local provider and a display on macOS
 
-[Mac installation](BENCH_INSTALL.md) · [Receiver protocol](RECEIVER.md) · [Direct callbacks](CARPLAY_HOST.md)
+[Full provider session](PROVIDER.md) · [Mac installation](BENCH_INSTALL.md) · [Receiver protocol](RECEIVER.md) · [Direct callbacks](CARPLAY_HOST.md)
 
 Use the C99 interfaces below when the application that owns navigation and the one displaying the picture use the receiver process. A C++98 caller can use the same headers and archive. These routines perform no I/O, clock access, phone discovery or vehicle communication. The owner supplies those capabilities separately. Only accept private pipes from trusted processes.
 
@@ -16,9 +16,9 @@ The check requires macOS Command Line Tools. It verifies the installed files, co
 
 | Input | Evidence |
 | --- | --- |
-| Two normal I420 routes | Four returned images match the regression value computed over all BGRA bytes. A blank image clears the display on each route. The routes end with cancellation and a competing display. |
+| Two normal I420 routes | Four returned images match the regression value computed over all BGRA bytes. One blank clears the display and a second blank produces no reply. The routes end with cancellation and a competing display. |
 | One full H.264 route | The Mac decoder processes a synthetic turn, a blank picture and a fresh IDR. Both turns have the expected alpha mask and bright pixels. BMW guidance then takes priority. |
-| Both formats | Every deadline stays tied to the original observation. The final events and clear instructions leave no visible image. |
+| Both formats | The first deadline follows the earlier observation and the second follows the earlier capture. An observation refresh needs no reply. The final events and clear instructions leave no visible image. |
 
 The two short H.264 samples inside the test client came from the [synthetic macOS encoder](https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/tests/mac_decoder.cpp) with `--emit`. Only the parameter sets, IDR and P-picture are retained. The test checks the image mask to accommodate decoder rounding. Keep real route information out of this test.
 
@@ -43,4 +43,4 @@ Include `f15_receiver_reader.h`. Use the reader with `--pixels` only. Keep one `
 4. Schedule a separate display timer. Call `f15_read_next(&reader, now_ms, NULL, 0)` even during a stall. Blank the display by the exclusive `expires_ms` deadline and check that deadline again immediately before presenting. The library clears its own buffers. A window or physical display needs an independent owner capable of withdrawing its last picture.
 5. On EOF, I/O failure or loss of presentation rights, call `f15_read_stop` immediately with `F15_READ_EOF`, `F15_READ_IO_ERROR` or `F15_READ_REVOKED`. Retire the display without waiting for the pipe to report the event. A new route needs its own session ID and fresh pipe.
 
-See the [reader tests](https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/tests/receiver_reader.c), [writer tests](https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/tests/receiver_writer.c) and [synthetic test client](https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/tests/receiver_check.c). The test client scripts a fixed exchange, generates artificial evidence and waits for one response at a time. Never use its observations or polling loop for a real navigation route.
+See the [reader tests](https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/tests/receiver_reader.c), [writer tests](https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/tests/receiver_writer.c) and [synthetic test client](https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/tests/receiver_check.c). The test client uses the [nonblocking session](PROVIDER.md) for reads and writes. It generates artificial observations and uses fixed test deadlines. A live owner must supply actual evidence and independently revoke presentation.

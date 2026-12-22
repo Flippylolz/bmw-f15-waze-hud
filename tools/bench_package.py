@@ -25,11 +25,12 @@ def inputs():
     for folder, names in (
         ("build-release", ("f15-receiver", "libf15_carplay.a")),
         ("src", ("f15_carplay_host.h", "f15_rescue.h", "f15_mac_decoder.h",
-                 "f15_receiver_reader.h", "f15_receiver_writer.h")),
+                 "f15_receiver_reader.h", "f15_receiver_writer.h", "f15_provider.h")),
+        ("tools", ("bench_preflight.py",)),
         ("tests", ("receiver_check.c",)),
         ("vendor/clusterhud/include", ("clusterhud.h",)),
         ("docs", ("BENCH_INSTALL.md", "CARPLAY_HOST.md", "MAC_DECODER.md", "RECEIVER.md",
-                  "PIPE_SDK.md", "cockpit.html")),
+                  "PIPE_SDK.md", "PROVIDER.md", "PREFLIGHT.md", "cockpit.html")),
         (".", ("SOURCES.md",)),
     ):
         for name in names:
@@ -75,7 +76,7 @@ def assemble():
     script = read(INSTALLER)
     checker = read(CHECKER)
     origins = read(ROOT / "vendor" / "origins.json")
-    metadata = {"arch": arch, "build": build, "format": 2, "host": "macOS", "minimum": "14.0",
+    metadata = {"arch": arch, "build": build, "format": 3, "host": "macOS", "minimum": "14.0",
                 "vendor_inventory_sha256": sha256(origins).hexdigest(),
                 "checker_sha256": sha256(checker).hexdigest(),
                 "installer_sha256": sha256(script).hexdigest(), "target": "local-bench", "vehicle": False}

@@ -1,0 +1,267 @@
+// C++98 owner with independent visibility and text callbacks. The entry and
+// status adapter here are the same ones a provider owner would call.
+#include "f15_vehicle_guidance.hpp"
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace {
+const char *off="No verified guidance";
+const char *active="Waze guidance active";
+const uint8_t surface[F15_READ_BYTES]={200,200,200,255};
+
+f15_provider_result event(uint32_t code,uint64_t until=0,uint32_t clear=0) {
+  const f15_provider_result r={{0,code,clear,until ? surface : 0,until},0,0,until};
+  return r;
+}
+
+struct App;
+struct Parcel {
+  bool visible;
+  bool readBool(bool& out) const { out=visible; return true; }
+};
+struct Handler {
+  void *context;
+  bool (*invoke)(void*,const Parcel&);
+};
+typedef f15::VehicleEntry<App,std::string,Parcel,Handler> Entry;
+typedef f15::VehicleGuidance<Entry> Status;
+
+struct App {
+  Handler focus;
+  Status *duringPaint;
+  bool fail;
+  std::vector<std::string> labels;
+  App() : focus(),duringPaint(0),fail(false),labels() {}
+  void addHandler(unsigned state,unsigned id,const Handler& handler) {
+    assert((state==105 || state==100 || state==101) && id==11);
+    focus=handler;
+  }
+  void addHandler(unsigned action,const Handler& handler) {
+    // Synchronous dispatch during registration must never reach a reader.
+    assert(action==41 || action==23 || action==29);
+    assert(!handler.invoke(handler.context,Parcel()));
+  }
+  bool show(bool visible) {
+    const Parcel p={visible};
+    return focus.invoke(focus.context,p);
+  }
+  void updateModel(unsigned id,const std::string& text) {
+    assert(id==54 || id==50 || (id>=80 && id<=94));
+    if (fail) throw 1;
+    if (duringPaint) assert(!duringPaint->accept(event(F15_READ_YIELD)));
+    labels.push_back(text);
+  }
+};
+
+extern "C" int settings(void*,uint64_t,f15_settings*) { assert(false); return 0; }
+extern "C" uint32_t engine(void*,f15_report*) { assert(false); return F15_REPORT_FAILED; }
+
+struct Page {
+  uint64_t now;
+  App app;
+  Entry entry;
+  Status status;
+  explicit Page(unsigned feature=1) : now(2000),app(),entry(app,now),status(entry,now) {
+    f15_config config=f15_config_init();
+    if (feature==2) { config.access=F15_READ_SETTINGS; config.read_settings=settings; }
+    if (feature==6) { config.access=F15_READ_ENGINE; config.read_engine=engine; }
+    assert(entry.onInit(feature,config));
+  }
+  ~Page() { app.focus=Handler(); }
+  void picture() {
+    assert(status.accept(event(F15_READ_BITMAP,now+1200)));
+    assert(app.labels.back()==active);
+  }
+};
+
+void timing() {
+  Page p;
+  assert(p.app.show(true) && p.app.labels.back()==off);
+  p.app.duringPaint=&p.status;
+  assert(p.status.accept(event(F15_READ_READY)) && p.app.labels.size()==1);
+  p.picture();
+  p.now+=1199;
+  assert(p.status.accept(event(F15_READ_NONE,p.now+1)));
+  assert(p.status.accept(event(F15_READ_KEYFRAME,p.now+1)));
+  assert(p.app.labels.size()==2 && p.app.labels.back()==active);
+  ++p.now;
+  assert(p.status.accept(event(F15_READ_NONE)) && p.app.labels.back()==off);
+  assert(p.status.accept(event(F15_READ_EXPIRED,0,1)) && p.app.labels.size()==3);
+  p.picture();
+  assert(p.status.accept(event(F15_READ_BITMAP,p.now+1200,1)));
+  assert(p.app.labels.size()==6 && p.app.labels[4]==off && p.app.labels[5]==active);
+  assert(p.status.accept(event(F15_READ_NONE,0,1)) && p.app.labels.back()==off);
+  for (unsigned i=F15_READ_CLEAR;i<=F15_READ_DROPPED;++i) {
+    p.picture();
+    assert(p.status.accept(event(i)) && p.app.labels.back()==off);
+  }
+}
+
+void lifecycle() {
+  Page p;
+  assert(p.status.accept(event(F15_READ_BITMAP,p.now+100)) && p.app.labels.empty());
+  assert(p.app.show(true) && p.app.labels.back()==off);
+  p.picture();
+  assert(p.app.show(false) && !p.entry.selected());
+  assert(p.status.accept(event(F15_READ_BITMAP,p.now+1200)) && p.app.labels.size()==2);
+  assert(p.app.show(true) && p.app.labels.back()==off);
+  // A partial reply can still carry the previous surface. It cannot
+  // re-activate a hidden or deactivated page on the next visit.
+  assert(p.status.accept(event(F15_READ_NONE,p.now+1200)) && p.app.labels.size()==3);
+  p.picture();
+  assert(p.entry.deactivate() && p.app.show(true) && p.app.labels.back()==off);
+  assert(p.status.accept(event(F15_READ_KEYFRAME,p.now+1200)) && p.app.labels.size()==5);
+  p.picture();
+  assert(p.entry.disconnect() && !p.entry.selected());
+  assert(p.status.accept(event(F15_READ_EOF)) && p.app.labels.size()==6);
+  assert(p.app.show(true) && p.app.labels.back()==off);
+  assert(!p.status.accept(event(F15_READ_BITMAP,p.now+100)));
+  Status next(p.entry,p.now);
+  assert(next.accept(event(F15_READ_BITMAP,p.now+500)) && p.app.labels.back()==active);
+  assert(p.entry.onFinalize() && next.accept(event(F15_READ_REVOKED)) && p.app.labels.size()==8);
+
+  for (unsigned feature=2;feature<=6;feature+=4) {
+    Page other(feature);
+    assert(other.app.show(true) && other.entry.selected()==feature);
+    const size_t count=other.app.labels.size();
+    assert(other.status.accept(event(F15_READ_BITMAP,other.now+50)));
+    assert(other.status.accept(event(F15_READ_FACTORY)) && other.app.labels.size()==count);
+  }
+}
+
+void retire() {
+  for (unsigned reason=F15_READ_END;reason<=F15_READ_CLOSED;++reason) {
+    Page p;
+    assert(p.app.show(true));
+    p.picture();
+    assert(p.status.accept(event(reason)));
+    assert(p.app.labels.size()==3 && p.app.labels.back()==off);
+    assert(!p.status.accept(event(F15_READ_BITMAP,p.now+1200)) && p.app.labels.size()==3);
+  }
+}
+
+void invalid() {
+  Page p;
+  assert(p.app.show(true));
+  p.picture();
+  f15_provider_result empty=event(F15_READ_BITMAP,p.now+2);
+  empty.display.bgra=0;
+  assert(!p.status.accept(empty) && p.app.labels.back()==off);
+  empty.display.bgra=surface;
+  empty.display.expires_ms=0;
+  assert(!p.status.accept(empty) && p.app.labels.back()==off);
+  p.picture();
+  assert(!p.status.accept(event(F15_READ_BITMAP,p.now)) && p.app.labels.back()==off);
+  assert(!p.status.accept(event(F15_READ_BITMAP,p.now+1201)) && p.app.labels.back()==off);
+  p.picture();
+  p.app.fail=true;
+  assert(!p.status.accept(event(F15_READ_BITMAP,p.now+1200,1)));
+  f15_incident incident;
+  uint32_t saved=1;
+  assert(!p.entry.selected() && p.entry.incident(incident,saved));
+  assert(incident.stage==F15_STAGE_RENDER && incident.reason==F15_REASON_EXCEPTION && !saved);
+}
+
+// Use the library's real producer, reply parser and deadline tracking. Only
+// the source observation, picture and receiver bytes are scripted here.
+struct Stream {
+  Page page;
+  f15_provider& wire;
+  uint64_t& now;
+  f15_rx_route route;
+  Stream(f15_provider& owner,uint64_t session) : page(),wire(owner),now(page.now),route() {
+    route.observed.session=session;
+    route.observed.stream=F15_RX_STREAM;
+    route.observed.ms=now;
+    route.app=F15_RX_WAZE;
+    route.guiding=1;
+    assert(page.app.show(true));
+    send(f15_provider_open(&wire,now,&route,F15_RX_NORMAL,F15_RX_I420));
+    reply("plan normal\n",F15_READ_PLAN_NORMAL);
+    observe();
+    reply("ready\n",F15_READ_READY);
+    assert(page.app.labels.size()==1 && page.app.labels.back()==off);
+  }
+  void send(f15_provider_result packet) {
+    assert(packet.output && packet.length && page.status.accept(packet));
+    const f15_provider_result done=f15_provider_sent(&wire,now,packet.length);
+    assert(!done.length && !done.output && page.status.accept(done));
+  }
+  void reply(const char *text,unsigned code) {
+    const size_t n=std::strlen(text);
+    const uint8_t *bytes=reinterpret_cast<const uint8_t*>(text);
+    const f15_provider_result answer=f15_provider_read(&wire,now,bytes,n);
+    assert(answer.display.consumed==n && answer.display.event==code);
+    assert(page.status.accept(answer));
+  }
+  void observe() {
+    route.observed.ms=now;
+    const f15_rx_screen screen={route.observed,1,F15_RX_NORMAL,F15_RX_SECONDARY,
+                                1,1,1,288,150,286,150,0,0};
+    send(f15_provider_observe(&wire,now,&route,&screen));
+  }
+  void turn(uint64_t deadline) {
+    static const uint8_t i420[64800]={16};
+    uint8_t head[15]={'b','i','t','m','a','p','\n'};
+    for (unsigned i=0;i<8;++i) head[7+i]=uint8_t(deadline>>(56-8*i));
+    route.observed.ms=++now;
+    const f15_rx_frame f={route.observed,F15_RX_SECONDARY,sizeof i420};
+    send(f15_provider_frame(&wire,now,&route,&f,i420,sizeof i420));
+    assert(page.status.accept(f15_provider_read(&wire,now,head,sizeof head)));
+    assert(page.app.labels.back()==off);
+    const f15_provider_result image=f15_provider_read(&wire,now,surface,sizeof surface);
+    assert(image.display.event==F15_READ_BITMAP && image.display.expires_ms==deadline);
+    assert(page.status.accept(image) && page.app.labels.back()==active);
+  }
+};
+
+void provider() {
+  static f15_provider wire;
+  Stream s(wire,17);
+  Page& p=s.page;
+  const uint64_t first=p.now;
+  const uint64_t expiry=first+F15_RX_MAX_AGE_MS;
+  s.turn(expiry);
+  p.now=expiry-1;
+  assert(f15_rx_fresh(p.now,first));
+  assert(p.app.show(true) && p.app.labels.back()==active);
+  s.observe(); // The refreshed observation cannot extend an existing label.
+  assert(f15_provider_deadline(&wire)==expiry);
+  ++p.now;
+  assert(!f15_rx_fresh(p.now,first));
+  assert(p.status.accept(f15_provider_read(&wire,p.now,0,0)) && p.app.labels.back()==off);
+  s.turn(f15_provider_deadline(&wire));
+  assert(p.entry.deactivate() && p.app.show(true) && p.app.labels.back()==off);
+  const f15_provider_result tick=f15_provider_read(&wire,p.now,0,0);
+  assert(tick.display.bgra && p.status.accept(tick) && p.app.labels.back()==off);
+  s.turn(f15_provider_deadline(&wire));
+  assert(p.status.accept(f15_provider_abort(&wire,F15_READ_EOF)));
+  assert(!f15_provider_deadline(&wire) && p.app.labels.back()==off);
+  assert(p.entry.disconnect() && p.app.show(true) && p.app.labels.back()==off);
+  assert(!p.status.accept(event(F15_READ_BITMAP,p.now+1)) && p.app.labels.back()==off);
+
+  Stream next(wire,18);
+  next.turn(f15_provider_deadline(&wire));
+  const f15_provider_result ending=f15_provider_finish(&wire,next.now,F15_READ_FACTORY,&next.route.observed);
+  assert(ending.display.clear && next.page.status.accept(ending));
+  assert(next.page.app.labels.back()==off); // Withdraw before sending the final bytes.
+  assert(next.page.status.accept(f15_provider_sent(&wire,next.now,ending.length)));
+  next.reply("factory\n",F15_READ_FACTORY);
+  assert(next.page.app.labels.back()==off && next.page.app.labels.size()==3);
+}
+}
+
+int main() {
+  provider();
+  timing();
+  lifecycle();
+  retire();
+  invalid();
+  std::puts("My Vehicle Waze status passed visibility, deadlines, handover and withdrawal.");
+}

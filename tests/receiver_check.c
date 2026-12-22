@@ -2,8 +2,10 @@
    the two private pipes of one local receiver. Do not use this fake source to
    supply evidence for a live route. No images or session data go to a log. */
 #define _POSIX_C_SOURCE 200809L
-#include "f15_receiver_reader.h"
-#include "f15_receiver_writer.h"
+#include "f15_provider.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
 #include <poll.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -11,8 +13,20 @@
 #include <time.h>
 #include <unistd.h>
 
-static f15_read_state reader;
-static f15_rx_prefix prefix;
+#ifdef F15_PINNED_HMI
+/* Only the separate host compatibility test supplies this observer. */
+#ifdef __cplusplus
+extern "C"
+#endif
+void f15_test_hmi(const f15_provider_result *r, uint64_t now_ms);
+#endif
+
+static f15_provider provider;
+static f15_provider_result io;
+static uint64_t limit, expected_expiry, visible_until;
+static unsigned phase, terminal, turns, clears;
+enum { START, PLANNED, READY, FIRST_TURN, CLEARED, NEXT_TURN, STOPPED };
+enum { STREAM_GROUPS = 100, FRAME_MS = 100 };
 static uint8_t input[64800];
 static int compressed;
 
@@ -60,7 +74,8 @@ static const uint8_t predicted[] = {
 
 static void check(int ok) {
     if (!ok) {
-        (void)f15_read_stop(&reader, F15_READ_IO_ERROR);
+        visible_until = 0;
+        (void)f15_provider_abort(&provider, F15_READ_IO_ERROR);
         exit(1);
     }
 }
@@ -71,102 +86,44 @@ static uint64_t now_ms(void) {
     return (uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000;
 }
 
-/* One synthetic screen and route observation after plan acceptance. */
+/* Original measurements share the local monotonic clock. */
 static f15_rx_sample sample(void) {
     f15_rx_sample s = { 7, now_ms(), F15_RX_STREAM };
     return s;
 }
 
+static void nonblocking(int fd) {
+    int flags = fcntl(fd, F_GETFL);
+    check(flags >= 0 && fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0);
+}
+
+static int retry(void) {
+    return errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK;
+}
+
 static void await_start(void) {
     static const char expected[] = "listening 1\n";
-    size_t i;
-    for (i = 0; i < sizeof expected - 1; ++i) {
+    size_t i = 0;
+    while (i < sizeof expected - 1) {
         char ch;
         struct pollfd in = { STDIN_FILENO, POLLIN, 0 };
-        check(poll(&in, 1, 5000) == 1 && read(in.fd, &ch, 1) == 1 && ch == expected[i]);
-    }
-}
-
-static void transmit(const uint8_t *p, size_t n) {
-    while (n) {
-        ssize_t sent;
-        struct pollfd out = { STDOUT_FILENO, POLLOUT, 0 };
-        check(poll(&out, 1, 200) == 1 && (out.revents & POLLOUT));
-        check(f15_rx_fresh(now_ms(), prefix.oldest_ms));
-        sent = write(out.fd, p, n < 509 ? n : 509);
-        check(sent > 0);
-        p += sent;
-        n -= (size_t)sent;
-    }
-}
-
-static void record(int ok) {
-    check(ok && prefix.size);
-    transmit(prefix.data, prefix.size);
-}
-
-/* This producer waits for one distinct response at each stage. A live
-   owner must process all returned events and schedule its own deadline. */
-static f15_read_result expect(uint32_t wanted) {
-    struct pollfd in = { STDIN_FILENO, POLLIN, 0 };
-    uint8_t data[3079];
-    const uint64_t start = now_ms();
-    for (;;) {
         int ready;
-        ssize_t n = 0;
-        f15_read_result r;
-        check(now_ms() - start < 2000);
-        ready = poll(&in, 1, 10);
-        check(ready >= 0);
-        if (ready) {
-            n = read(in.fd, data, sizeof data);
-            check(n > 0);
-        }
-        r = f15_read_next(&reader, now_ms(), data, (size_t)n);
-        check(r.consumed == (size_t)n);
-        if (r.event == F15_READ_NONE) continue;
-        check(r.event == wanted);
-        return r;
+        ssize_t got;
+        check(now_ms() < limit);
+        ready = poll(&in, 1, 50);
+        if (!ready || (ready < 0 && errno == EINTR)) continue;
+        check(ready > 0 && (in.revents & POLLIN));
+        got = read(in.fd, &ch, 1);
+        if (got < 0 && retry()) continue;
+        check(got == 1 && ch == expected[i]);
+        ++i;
     }
 }
 
-static void picture(const f15_rx_route *route, int turn) {
-    unsigned row;
-    const struct timespec gap = {0, 5000000};
-    f15_rx_frame f;
-    check(nanosleep(&gap, NULL) == 0);
-    if (compressed) {
-        f.captured = sample();
-        f.feed = F15_RX_SECONDARY;
-        f.bytes = turn ? sizeof idr : sizeof predicted;
-        record(f15_rx_annexb(&prefix, now_ms(), route, &f));
-        transmit(turn ? idr : predicted, f.bytes);
-        return;
-    }
-    memset(input, 160, 43200);
-    memset(input + 43200, 128, 21600);
-    if (turn) {
-        memset(input, 0, 40 * 288);
-        for (row = 10; row < 22; ++row) {
-            memset(input + row * 288 + 30, 208, 8);
-            memset(input + row * 288 + 92, 208, 6);
-            memset(input + row * 288 + 105, 208, 5);
-        }
-    }
-    f.captured = sample();
-    f.feed = F15_RX_SECONDARY;
-    f.bytes = sizeof input;
-    record(f15_rx_i420(&prefix, now_ms(), route, &f));
-    transmit(input, sizeof input);
-}
-
-static void verify_turn(const f15_rx_route *route) {
-    f15_read_result r;
+static void verify_turn(f15_read_result r) {
     size_t i;
     uint32_t hash = 2166136261u;
-    picture(route, 1);
-    r = expect(F15_READ_BITMAP);
-    check(!r.clear && r.bgra && r.expires_ms == route->observed.ms + F15_RX_MAX_AGE_MS);
+    check(r.bgra && r.expires_ms == expected_expiry);
     if (compressed) {
         /* Verify the precise mask independently of codec rounding. */
         for (i = 0; i < F15_READ_BYTES; i += 4) {
@@ -185,43 +142,196 @@ static void verify_turn(const f15_rx_route *route) {
     check(hash == 0x1e1dd245u && now_ms() < r.expires_ms);
 }
 
-int main(int argc, char **argv) {
-    uint32_t terminal;
-    f15_rx_sample end;
-    f15_read_result r;
-    f15_rx_route route = { {0, 0, 0}, F15_RX_WAZE, 1 };
-    f15_rx_screen screen = { {0, 0, 0}, 1, F15_RX_NORMAL, 1, 1, 1, 1, 288, 150, 286, 150, 0, 0 };
-    check(argc == 2);
-    compressed = strcmp(argv[1], "factory") == 0;
-    if (compressed) screen.mode = F15_RX_FULL;
-    check(f15_read_open(&reader, compressed ? 4 : 1));
-    await_start();
-    route.observed = sample();
-    record(f15_rx_open(&prefix, now_ms(), &route, compressed ? F15_RX_FULL : F15_RX_NORMAL,
-                       compressed ? F15_RX_ANNEXB : F15_RX_I420));
-    (void)expect(compressed ? F15_READ_PLAN_FULL : F15_READ_PLAN_NORMAL);
-    route.observed = sample();
-    screen.observed = sample();
-    record(f15_rx_observe(&prefix, now_ms(), &route, &screen));
-    (void)expect(F15_READ_READY);
-    verify_turn(&route);
-    picture(&route, 0);
-    r = expect(F15_READ_CLEAR);
-    check(r.clear && !r.bgra && !r.expires_ms);
-    verify_turn(&route);
-    end = sample();
-    if (strcmp(argv[1], "factory") == 0) {
-        record(f15_rx_factory(&prefix, now_ms(), &end));
-        terminal = F15_READ_FACTORY;
-    } else if (strcmp(argv[1], "yield") == 0) {
-        record(f15_rx_yield(&prefix, now_ms(), &end));
-        terminal = F15_READ_YIELD;
+/* Observe replies as they arrive, including during writes. Never retain a
+   borrowed bitmap beyond the operation that produced it. */
+static void accept_result(f15_provider_result result) {
+    f15_read_result d = result.display;
+    int was_visible = visible_until != 0;
+    if (d.clear) visible_until = 0;
+    io = result;
+#ifdef F15_PINNED_HMI
+    f15_test_hmi(&result, now_ms());
+#endif
+    check((io.length != 0) == (io.output != NULL));
+    if (d.event == F15_READ_NONE) {
+        check(d.expires_ms == visible_until && (d.bgra != NULL) == (visible_until != 0));
+        return;
+    }
+    if (phase == START) {
+        check(d.event == (compressed ? F15_READ_PLAN_FULL : F15_READ_PLAN_NORMAL));
+    } else if (phase == PLANNED) {
+        check(d.event == F15_READ_READY);
+    } else if (phase == READY || phase == CLEARED) {
+        /* Across group boundaries a fresh turn replaces a still-visible one. */
+        check(d.event == F15_READ_BITMAP && !d.clear && was_visible == (phase == READY && turns != 0));
+        verify_turn(d);
+        visible_until = d.expires_ms;
+        ++turns;
+    } else if (phase == FIRST_TURN) {
+        check(d.event == F15_READ_CLEAR && was_visible && d.clear && !d.bgra && !d.expires_ms);
+        ++clears;
     } else {
+        check(phase == NEXT_TURN && d.event == terminal && f15_read_terminal(d.event));
+        check(d.clear && !d.bgra && !d.expires_ms && !io.length);
+    }
+    ++phase;
+}
+
+static void receive_chunk(void) {
+    uint8_t bytes[3079];
+    size_t pos = 0;
+    ssize_t n = read(STDIN_FILENO, bytes, sizeof bytes);
+    if (n < 0 && retry()) return;
+    if (n == 0) {
+        visible_until = 0;
+        (void)f15_provider_abort(&provider, F15_READ_EOF);
+        exit(1);
+    }
+    check(n > 0);
+    while (pos < (size_t)n) {
+        check(phase != STOPPED);
+        accept_result(f15_provider_read(&provider, now_ms(), bytes + pos, (size_t)n - pos));
+        check(io.display.consumed && io.display.consumed <= (size_t)n - pos);
+        pos += io.display.consumed;
+    }
+}
+
+/* Drain one record, processing replies in parallel. Some records produce no
+   reply. Wait only for explicit milestones and distinct capture ticks. */
+static void pump(unsigned goal, uint64_t after) {
+    while (io.length || phase < goal || now_ms() <= after) {
+        struct pollfd fds[2] = { { STDIN_FILENO, POLLIN, 0 }, { -1, POLLOUT, 0 } };
+        int ready, timeout = 10;
+        uint64_t now = now_ms();
+        check(phase != STOPPED && now < limit);
+        accept_result(f15_provider_read(&provider, now, NULL, 0));
+        if (io.length) fds[1].fd = STDOUT_FILENO;
+        if (now <= after && after - now < (uint64_t)timeout) timeout = (int)(after - now) + 1;
+        check(io.wake_ms > now);
+        if (io.wake_ms - now < (uint64_t)timeout) timeout = (int)(io.wake_ms - now);
+        ready = poll(fds, 2, timeout);
+        if (!ready || (ready < 0 && errno == EINTR)) continue;
+        check(ready > 0);
+        if (fds[0].revents) receive_chunk();
+        if (phase == STOPPED || !fds[1].revents) continue;
+        check(fds[1].revents & POLLOUT);
+        accept_result(f15_provider_read(&provider, now_ms(), NULL, 0));
+        check(io.length && io.output);
+        {
+            /* Deliberately split small records as well as video frames. */
+            size_t chunk = io.length > 509 ? 509 : (io.length > 13 ? 13 : io.length);
+            ssize_t sent = write(STDOUT_FILENO, io.output, chunk);
+            if (sent < 0 && retry()) continue;
+            check(sent > 0);
+            accept_result(f15_provider_sent(&provider, now_ms(), (size_t)sent));
+        }
+    }
+}
+
+static uint64_t earlier(uint64_t a, uint64_t b) {
+    return a < b ? a : b;
+}
+
+static uint64_t observe(f15_rx_route *route) {
+    f15_rx_screen screen = { {0, 0, 0}, 1, F15_RX_NORMAL, 1, 1, 1, 1, 288, 150, 286, 150, 0, 0 };
+    if (compressed) screen.mode = F15_RX_FULL;
+    route->observed = sample();
+    screen.observed = sample();
+    accept_result(f15_provider_observe(&provider, now_ms(), route, &screen));
+    return earlier(route->observed.ms, screen.observed.ms);
+}
+
+static const uint8_t *paint(int turn, f15_rx_frame *frame) {
+    unsigned row;
+    frame->feed = F15_RX_SECONDARY;
+    if (compressed) {
+        frame->bytes = turn ? sizeof idr : sizeof predicted;
+        return turn ? idr : predicted;
+    }
+    memset(input, 160, 43200);
+    memset(input + 43200, 128, 21600);
+    if (turn) {
+        memset(input, 0, 40 * 288);
+        for (row = 10; row < 22; ++row) {
+            memset(input + row * 288 + 30, 208, 8);
+            memset(input + row * 288 + 92, 208, 6);
+            memset(input + row * 288 + 105, 208, 5);
+        }
+    }
+    frame->bytes = sizeof input;
+    return input;
+}
+
+static void picture(f15_rx_route *route, int turn, int refresh) {
+    f15_rx_frame f;
+    const uint8_t *bytes = paint(turn, &f);
+    uint64_t observed = route->observed.ms;
+    f.captured = sample();
+    /* The second turn was captured just before a silent refresh. It must
+       expire on capture time even though the next observation is newer. */
+    if (refresh) {
+        pump(CLEARED, f.captured.ms);
+        observed = observe(route);
+        check(observed > f.captured.ms);
+        pump(CLEARED, 0);
+    }
+    if (turn) expected_expiry = earlier(observed, f.captured.ms) + F15_RX_MAX_AGE_MS;
+    accept_result(f15_provider_frame(&provider, now_ms(), route, &f, bytes, f.bytes));
+    pump(READY, f.captured.ms);
+}
+
+int main(int argc, char **argv) {
+    f15_rx_sample end;
+    f15_rx_route route = { {0, 0, 0}, F15_RX_WAZE, 1 };
+    uint64_t due;
+    unsigned group, groups, period;
+    check(argc == 2 || (argc == 3 && strcmp(argv[2], "stream") == 0));
+    groups = argc == 3 ? STREAM_GROUPS : 1;
+    period = argc == 3 ? FRAME_MS : 0;
+    if (strcmp(argv[1], "factory") == 0) terminal = F15_READ_FACTORY;
+    else if (strcmp(argv[1], "yield") == 0) terminal = F15_READ_YIELD;
+    else {
         check(strcmp(argv[1], "end") == 0);
-        record(f15_rx_end(&prefix, now_ms(), &end));
         terminal = F15_READ_END;
     }
-    r = expect(terminal);
-    check(f15_read_terminal(r.event) && r.clear && !r.bgra && !r.expires_ms);
+    compressed = terminal == F15_READ_FACTORY;
+    check(signal(SIGPIPE, SIG_IGN) != SIG_ERR);
+    limit = now_ms() + 6000 + 3 * groups * period;
+    nonblocking(STDIN_FILENO);
+    nonblocking(STDOUT_FILENO);
+    await_start();
+    route.observed = sample();
+    accept_result(f15_provider_open(&provider, now_ms(), &route, compressed ? F15_RX_FULL : F15_RX_NORMAL,
+                                    compressed ? F15_RX_ANNEXB : F15_RX_I420));
+    pump(PLANNED, 0);
+    (void)observe(&route);
+    pump(READY, 0);
+    /* One handshake, then either a short smoke test or 300 timed pictures.
+       Pace against absolute deadlines to avoid accumulating decoder latency.
+       Only the schedule is synthetic. Capture timestamps use the real clock. */
+    due = now_ms();
+    for (group = 0; group < groups; ++group) {
+        if (group) phase = READY;
+        due += period;
+        pump(READY, due);
+        picture(&route, 1, 0);
+        if (period) {
+            due += period;
+            pump(READY, due);
+        }
+        picture(&route, 0, 0);
+        due += period;
+        pump(CLEARED, period ? due : 0);
+        /* The I420 smoke test adds a silent blank. Never repeat a dependent P-picture. */
+        if (!period && !compressed) picture(&route, 0, 0);
+        picture(&route, 1, 1);
+        pump(NEXT_TURN, 0);
+        check(visible_until && !io.length);
+    }
+    check(turns == groups * 2 && clears == groups);
+    end = sample();
+    accept_result(f15_provider_finish(&provider, now_ms(), terminal, &end));
+    check(io.display.clear && !visible_until && !io.display.bgra && !io.display.expires_ms && io.length);
+    pump(STOPPED, 0);
     return 0;
 }
