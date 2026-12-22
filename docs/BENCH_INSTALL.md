@@ -12,6 +12,19 @@ For a distributed build, authenticate the complete ZIP through a trusted, indepe
 
 Check the entire archive with `shasum -a 256` and compare every character to the trusted ZIP digest. Extract the verified ZIP into a new local directory. Enter the extracted `f15-bench` folder, which contains `bench_install.py` alongside `payload/`. This is a developer build without Developer ID distribution signing or notarization. If macOS prevents execution, stop and build from reviewed source on that Mac. Leave system protections enabled.
 
+## Try a build before selecting it
+
+The optional checker needs macOS Command Line Tools and Python 3.9 or newer. From the authenticated package directory, replace the placeholder with your independently reviewed manifest digest.
+
+```sh
+first='REVIEWED_MANIFEST_SHA256'
+python3 -I -B bench_check.py --trial payload "$first" --stream
+```
+
+Look for **TRIAL_PASSED**. The checker verifies a temporary Mac installation, checks that the two scripts belong to this exact build, plays generated pictures through the receiver and removes the test copy. It never selects a version in your regular installation. Omit `--stream` for the short test. To include a [private transfer check](PREFLIGHT.md), insert `--backup "$transfer" "$expected"` immediately before `--stream`.
+
+The trial runs trusted local code with your account’s permissions. It is not a sandbox for unknown packages. Use the same architecture as the Mac that built the kit.
+
 ## Install and verify
 
 Use Python 3.9 or later as your ordinary user. In the directory containing `bench_install.py` and `payload/`, replace the quoted digest placeholder with the reviewed 64 lowercase hexadecimal characters. Use a new private directory with mode `0700` on fully local storage. Keep it separate from the package, backups, shared folders, cloud storage and network mounts. Avoid symbolic links or `..` anywhere in either path. Stop other programs that could edit these files.
@@ -72,13 +85,17 @@ Use the format 3 installer to manage a directory containing multiple package for
 | 2 | 22 | Format 1 plus the two pipe headers, synthetic test client and pipe integration guide |
 | 3 | 26 | Format 2 plus the provider header, offline backup checker and their two guides |
 
-Keep the independent record for each build. From the directory of a second trusted package, install and check that build with its own digest. Repeating an install with the same verified files leaves the active build unchanged.
+Keep the independent record for each build. In the directory of the new, trusted package, use `--upgrade` to test the candidate before activating it. Here `$parent` is the existing private parent and `$first` identifies the currently selected build. The new manifest digest must be different.
 
 ```sh
 second='SECOND_REVIEWED_MANIFEST_SHA256'
-python3 -I -B bench_install.py install "$parent" payload "$second"
+python3 -I -B bench_check.py --upgrade "$parent" "$first" payload "$second" --stream
 python3 -I -B bench_install.py verify "$parent" "$second"
 ```
+
+Expect **UPGRADE_ACTIVE** and **VERIFIED**. The checker verifies the current build first. It runs the candidate in a temporary directory, just as in a trial. A failed trial leaves the current selection alone. Before switching, the installer locks the private directory, rechecks the candidate and all retained files, and requires the active digest to still equal `$first`. The previous build stays available for rollback. The optional backup and stream flags follow the same order as in a trial.
+
+If a switch is interrupted or verification fails, check the selected version with `bench_install.py verify` against your saved digests before taking further action. A rename may already have completed. The copy-only `bench_install.py install` command still works independently and never runs a playback test.
 
 Rollback selects any retained version by its trusted digest. It does not launch a program or stop a running process.
 

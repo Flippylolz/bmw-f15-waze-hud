@@ -54,6 +54,18 @@ A working cable proves neither display ownership nor live Waze availability. Eve
 
 ## What blocks a vehicle installer
 
+The [Mac trial](BENCH_INSTALL.md#try-a-build-before-selecting-it) can identify a bad package before an upgrade. It cannot observe an iDrive restart. Before any vehicle work, a matching hardware bench needs to demonstrate safe startup, withdrawal on loss of the receiver and recovery even if the BMW menu never becomes available.
+
+### Upstream installer notes reviewed on 22 December 2026
+
+| Published change | Relevance to this build |
+| --- | --- |
+| [CarPlay Advanced beta.19](https://github.com/st1ng/nbtevo-carplay-advanced/releases/tag/v2.0.0-beta.19) and [rc.1](https://github.com/st1ng/nbtevo-carplay-advanced/releases/tag/v2.0.0-rc.1) | The release candidate warns that earlier turn-by-turn-only installations lacked restart-loop protection. This project retains selected beta source files. It distributes neither vehicle installer. The notice cannot identify what a particular car runs. |
+| [iDriveDeck installer 0.8.1](https://github.com/inotbarnacle/iDriveDeck/releases/tag/installer-v0.8.1) | The maintainer withdrew 0.8.0 and omitted HUD-Deck from 0.8.1. Extended Evo guidance and cluster maps still await vehicle validation. Our pinned test menu only exercises desktop callbacks. |
+| [clusterhud-service 0.5.21](https://github.com/st1ng/clusterhud-service/releases/tag/v0.5.21) | Changes for other displays do not verify Waze on an F15 windshield. See the [version and notice check](UPSTREAMS.md#display-service-review). |
+
+### Matching the actual target
+
 The [reviewed iDriveDeck build](https://github.com/inotbarnacle/iDriveDeck/blob/ce31e123ec4a20b44a8579f2da3d5a0af8463de1/source/docs/BUILD.md#L15-L40) uses a QNX development environment and an older target compiler. A C++98 client can call our C interface on a Mac. That does not establish a matching C++ runtime, loader or display provider on BMW hardware. The [reviewed iDriveDeck installer](https://github.com/inotbarnacle/iDriveDeck/blob/ce31e123ec4a20b44a8579f2da3d5a0af8463de1/source/tools/desktop-installer/carplay.go#L16) also pins a different CarPlay release from [this project’s beta](../SOURCES.md). Determine which component already owns CarPlay before considering a change.
 
 On matching bench hardware, independently validate cold startup, normal BMW menu access, a real Waze route, warning priority, cancelled guidance, factory takeover, loss of feed, reconnection, power cycling and full rollback. The [F15 criteria](VEHICLE_FEATURES.md) require evidence on the actual target before declaring support. No vehicle flash time is available. The final supported method may not require a firmware flash.

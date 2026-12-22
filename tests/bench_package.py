@@ -180,6 +180,121 @@ def check_runner(target, expected, checker, home, work, stream):
             session(home / "f15-receiver", legacy, reason, {"cwd": work})
 
 
+def check_candidate(checker, source, expected, work, stream):
+    """A real trial, failed candidates and an intervening operator switch."""
+    root = work / "upgrades"
+    prior = work / "old-kit"
+    for folder in (root, prior):
+        folder.mkdir(mode=0o700)
+    # Keep a version 2 rollback build. Only the format 3 candidate will run.
+    retained = {name: (source / name).read_bytes() for name in RULES["PIPE_FILES"]}
+    meta = json.loads(retained["build.json"])
+    meta["format"] = 2
+    retained["build.json"] = json.dumps(meta).encode()
+    retained["manifest.json"] = RULES["manifest"](retained)
+    for key, body in retained.items():
+        (prior / key).write_bytes(body)
+    old = sha256(retained["manifest.json"]).hexdigest()
+    parent = str(root)
+    manage = RULES["manage"]
+    assert manage("install", parent, old, str(prior)) == "ACTIVE"
+    app = root / RULES["APP"]
+    before = (app / RULES["MARKER"]).stat().st_ino
+    tool = PACK["CHECKER"]
+    trial = ["--trial", str(source), expected]
+    upgrade = ["--upgrade", parent, old, str(source), expected]
+
+    def unchanged():
+        assert manage("verify", parent, old) == "VERIFIED"
+        assert (app / RULES["MARKER"]).stat().st_ino == before
+        assert not (app / expected).exists()
+
+    def execute(args, status=None):
+        log = StringIO()
+        with patch.object(sys, "argv", [str(tool), *args]), redirect_stdout(log):
+            try:
+                runpy.run_path(str(tool), run_name="__main__")
+            except SystemExit as exc:
+                assert status is None and "Bench check failed." in str(exc)
+                assert str(work) not in str(exc) and "passed" not in log.getvalue()
+            else:
+                assert status is not None and log.getvalue().splitlines()[-1] == status
+
+    with patch.object(subprocess, "run") as launch:
+        for bad in (trial[:2], upgrade[:4], [*trial, "--bad"], [*upgrade[:2], expected, *trial[1:]],
+                    [*upgrade[:2], "3" * 64, *trial[1:]], [*upgrade[:-1], "4" * 64],
+                    ["--trial", str(prior), old]):
+            execute(bad)
+            unchanged()
+        with patch.object(platform, "machine", return_value="unknown"):
+            execute(upgrade)
+        read_script = Path.read_bytes
+        for path in (tool, PACK["INSTALLER"]):
+            def mismatched(p):
+                return read_script(p) + (b"\n" if p == path else b"")
+            with patch.object(Path, "read_bytes", mismatched):
+                execute(upgrade)
+        launch.assert_not_called()
+    # No compiler, decoder or backup error may change the selected build.
+    with patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("synthetic", 60)):
+        execute(upgrade)
+    unchanged()
+    execute([*upgrade, "--backup", str(work / "private-example.zip"), "d" * 64])
+    unchanged()
+    execute(trial, "TRIAL_PASSED")
+    unchanged()
+
+    runner = runpy.run_path(str(tool))["check"]
+    probe = source / "receiver_check.c"
+    original = probe.read_bytes()
+
+    def replace_after_trial(*_args):
+        probe.write_bytes(original + b"\n")
+
+    try:
+        with patch.dict(runner.__globals__, exercise=replace_after_trial):
+            try:
+                runner(upgrade)
+            except ValueError:
+                unchanged()
+            else:
+                raise AssertionError("A changed candidate was activated")
+    finally:
+        probe.write_bytes(original)
+
+    def switch_while_testing(*_args):
+        assert manage("install", parent, expected, str(source)) == "ACTIVE"
+        return "VERIFIED"
+
+    # Model another successful operator taking over after the initial check.
+    # The original trial must never claim or undo the other operator's switch.
+    with patch.dict(runner.__globals__, exercise=switch_while_testing):
+        try:
+            runner(upgrade)
+        except ValueError:
+            assert manage("verify", parent, expected) == "VERIFIED"
+        else:
+            raise AssertionError("A stale promotion succeeded")
+    assert manage("rollback", parent, old) == "ACTIVE"
+    assert manage("remove", parent, expected) == "REMOVED"
+    execute(upgrade, "UPGRADE_ACTIVE")
+    assert manage("verify", parent, expected) == "VERIFIED"
+    assert manage("rollback", parent, old) == "ACTIVE"
+    assert manage("verify", parent, old) == "VERIFIED"
+    if stream:
+        # Also run the distributed script with a relative source directory.
+        completed = subprocess.run([sys.executable, "-I", "-B", str(checker), "--upgrade", parent,
+                                    old, "payload", expected], cwd=checker.parent, text=True,
+                                   capture_output=True, timeout=100, check=True)
+        assert completed.stdout.splitlines()[-1] == "UPGRADE_ACTIVE" and not completed.stderr
+        assert manage("verify", parent, expected) == "VERIFIED"
+        assert manage("rollback", parent, old) == "ACTIVE"
+    assert manage("remove", parent, expected) == "REMOVED"
+    assert manage("remove", parent, old) == "REMOVED"
+    assert not list(root.iterdir())
+    print("Candidate checks passed. Verified trial, refused stale switch, upgraded and rolled back.")
+
+
 def check_install(archive, *, stream):
     arch, expected, raw = PACK["assemble"]()
     assert raw == archive.read_bytes()
@@ -241,6 +356,7 @@ def check_install(archive, *, stream):
         version = subprocess.check_output([str(receiver), "--version"], cwd=work, timeout=10)
         assert version.decode() == "f15-receiver 1 " + metadata["build"] + " macOS bench\n"
         check_runner(target, expected, checker, home, work, stream)
+        check_candidate(checker, source, expected, work, stream)
         if stream:
             check_sdk(home, work)
             checks = runpy.run_path(str(ROOT / "tests" / "receiver_checks.py"))

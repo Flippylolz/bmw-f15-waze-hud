@@ -1,5 +1,11 @@
 # Change log
 
+## Try a Mac build before activation · 2026-12-22
+
+- Added [temporary trials and guarded upgrades](docs/BENCH_INSTALL.md#try-a-build-before-selecting-it). Playback, file verification and cleanup must pass before a requested switch. A changed active version stops the switch.
+- Tested loss of a receiver halfway through a new picture. The same read-only menu can resume with a fresh session and rejects late callbacks from the old one.
+- Kept vehicle installation blocked. A Mac trial cannot verify iDrive startup or recovery.
+
 ## CarPlay provider and Mac installer · 2026-12-22
 
 - Joined the existing pipe writer and reader in a [nonblocking C99 session](docs/PROVIDER.md). The session preserves original timestamps and withdraws its display immediately on takeover, expiry or disconnection. Tests use synthetic inputs.
