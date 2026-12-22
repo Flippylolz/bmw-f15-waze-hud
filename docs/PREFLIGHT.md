@@ -6,14 +6,21 @@
 
 Use the original, fully downloaded **development transfer ZIP** on private local storage. Keep it outside the checkout and installation. The tool reads the ZIP into memory, checks its SHA-256 before parsing and never extracts, executes or uploads a member. It writes one summary line to the terminal.
 
-Get the expected **transfer ZIP** digest from an independently trusted record of the reviewed backup. The Mac release ZIP and payload manifest have their own digests. A checksum supplied with an unknown archive cannot establish its origin. Keep the path and digest private, including in shell history and process listings.
+Get the expected **transfer ZIP** digest from an independently trusted record of the reviewed backup. The Mac release ZIP and payload manifest have their own digests. A checksum supplied with an unknown archive cannot establish its origin. Use a private session. The path and digest may appear in shell history and process listings.
 
-With Python 3.9 or later, substitute the transfer path and its 64 lowercase hexadecimal characters below. In an [installed and verified format 3 build](BENCH_INSTALL.md), use the same parent and build digest as the installation.
+With Python 3.9 or later, substitute the transfer path and its 64 lowercase hexadecimal characters below. Use these same two variables for the optional `--backup` check during a [trial or upgrade](BENCH_INSTALL.md).
 
 ```sh
 transfer='/absolute/path/to/private-transfer.zip'
 expected='REVIEWED_TRANSFER_ZIP_SHA256'
-python3 -I -B "$parent/f15-carplay-bench/$first/bench_preflight.py" "$transfer" "$expected"
+```
+
+For a standalone check, use an installed format 3 build. From the trusted `f15-bench` package directory, use the same `$parent` as in the [installation guide](BENCH_INSTALL.md). Set `$active` to the reviewed manifest digest of the selected build. In that guide this is `$first` after the initial install or rollback, and `$second` after a successful upgrade. Earlier formats lack the transfer checker.
+
+```sh
+active='ACTIVE_REVIEWED_MANIFEST_SHA256'
+python3 -I -B bench_install.py verify "$parent" "$active" &&
+  python3 -I -B "$parent/f15-carplay-bench/$active/bench_preflight.py" "$transfer" "$expected"
 ```
 
 To require a match before testing the installed receiver, run the [combined check](BENCH_INSTALL.md) with `--backup`. The two-argument receiver test never reads the transfer.

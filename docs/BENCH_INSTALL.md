@@ -10,15 +10,22 @@ Build from a reviewed checkout with `make bench-package` on macOS 14 or newer us
 
 For a distributed build, authenticate the complete ZIP through a trusted, independent release record **before running any Python from it**. Obtain the expected manifest digest for that exact build from the trusted record. The digest of a manifest inside the same download cannot establish who supplied it. Stop if the distribution or digest cannot be authenticated. The installer cannot authenticate itself or assess whether a receiver binary is safe or compatible with your Mac.
 
-Check the entire archive with `shasum -a 256` and compare every character to the trusted ZIP digest. Extract the verified ZIP into a new local directory. Enter the extracted `f15-bench` folder, which contains `bench_install.py` alongside `payload/`. This is a developer build without Developer ID distribution signing or notarization. If macOS prevents execution, stop and build from reviewed source on that Mac. Leave system protections enabled.
+Substitute the path to the downloaded Mac kit and check the whole archive.
+
+```sh
+kit='/absolute/path/to/mac-kit.zip'
+shasum -a 256 "$kit"
+```
+
+Compare all 64 hexadecimal characters with the trusted ZIP digest. The generated filename contains only the first 16. After a match, extract the ZIP into a new local directory. Enter the extracted `f15-bench` folder, which contains `bench_install.py`, `bench_check.py` and `payload/`. This is a developer build without Developer ID distribution signing or notarization. If macOS prevents execution, stop and build from reviewed source on that Mac. Leave system protections enabled.
 
 ## Try a build before selecting it
 
-The optional checker needs macOS Command Line Tools and Python 3.9 or newer. From the authenticated package directory, replace the placeholder with your independently reviewed manifest digest.
+The optional trial requires a format 3 candidate, macOS Command Line Tools and Python 3.9 or newer. From the authenticated package directory, replace the placeholder with your independently reviewed manifest digest.
 
 ```sh
-first='REVIEWED_MANIFEST_SHA256'
-python3 -I -B bench_check.py --trial payload "$first" --stream
+candidate='REVIEWED_MANIFEST_SHA256'
+python3 -I -B bench_check.py --trial payload "$candidate" --stream
 ```
 
 Look for **TRIAL_PASSED**. The checker verifies a temporary Mac installation, checks that the two scripts belong to this exact build, plays generated pictures through the receiver and removes the test copy. It never selects a version in your regular installation. Omit `--stream` for the short test. To include a [private transfer check](PREFLIGHT.md), insert `--backup "$transfer" "$expected"` immediately before `--stream`.
@@ -45,17 +52,17 @@ Continue only after `ACTIVE` and `VERIFIED`. To check the installed receiver man
 
 The same folder contains the [receiver guide](RECEIVER.md), [C interface](CARPLAY_HOST.md), [Mac decoder guide](MAC_DECODER.md), static library, headers, offline cockpit, build record and notices. Write any outputs to a separate private folder. Each installation must retain its exact contents, including hidden files.
 
-Format 3 also includes the [provider interface](PROVIDER.md) and a separate [offline backup check](PREFLIGHT.md). Run that check only with an existing private development backup. Keep the backup outside the installation. Installing, verifying, switching or removing a build never opens a backup. A successful comparison does not establish a live Waze feed or a way to restore iDrive.
+Format 3 also includes the [provider interface](PROVIDER.md) and a separate [offline backup check](PREFLIGHT.md). Keep the private transfer outside the installation. The copy-only installer `bench_install.py` never opens a backup. The separate checker `bench_check.py` reads a transfer only when you include `--backup`. A successful comparison does not establish a live Waze feed or a way to restore iDrive.
 
 ## Optional test on your Mac
 
-From the reviewed `f15-bench` directory, run the separate checker with the verified installation and its manifest digest. This step requires macOS Command Line Tools.
+From the reviewed `f15-bench` directory, run the separate checker with the verified installation and its manifest digest. The short test requires macOS Command Line Tools and an active format 2 or 3 build. Format 1 lacks the test client.
 
 ```sh
 python3 -I -B bench_check.py "$parent" "$first"
 ```
 
-The checker verifies the active build, compiles its test client in a temporary directory, runs the installed receiver over local pipes and verifies the files again. Expect `Mac bench passed` after six synthetic images, three clear events and three different route endings. No iPhone, ENET or BMW session is needed. See the [pipe integration guide](PIPE_SDK.md) for what the check proves. If it fails, stop and check the package, host architecture, permissions and Command Line Tools. The installer itself never starts these programs.
+The checker verifies the active build, compiles its test client in a temporary directory, runs the installed receiver over local pipes and verifies the files again. In this build it tests [CoreVideo input](MAC_DECODER.md#native-mac-pictures), packed I420 and H.264. Eleven generated input pictures produce six visible turns and three clear events. The two repeated blank inputs have no visible effect. Expect `Mac bench passed` after all three routes end. No iPhone, ENET or BMW session is needed. See the [pipe integration guide](PIPE_SDK.md) for what the check proves. If it fails, stop and check the package, host architecture, permissions and Command Line Tools. The installer itself never starts these programs.
 
 If you already have a compatible [private development transfer](PREFLIGHT.md), format 3 can also verify it before the test. Use the transfer path and independently verified ZIP digest from that guide.
 
@@ -97,15 +104,34 @@ Use the format 3 installer to manage a directory containing multiple package for
 | 2 | 22 | Format 1 plus the two pipe headers, synthetic test client and pipe integration guide |
 | 3 | 26 | Format 2 plus the provider header, offline backup checker and their two guides |
 
-Keep the independent record for each build. In the directory of the new, trusted package, use `--upgrade` to test the candidate before activating it. Here `$parent` is the existing private parent and `$first` identifies the currently selected build. The new manifest digest must be different.
+From the new, trusted package’s `f15-bench` directory, keep `$parent` set to the existing private parent. Use the reviewed manifest digests for both builds. Set `$first` to the currently active version and `$second` to the new candidate. They must differ.
 
 ```sh
-second='SECOND_REVIEWED_MANIFEST_SHA256'
+first='CURRENT_REVIEWED_MANIFEST_SHA256'
+second='NEW_REVIEWED_MANIFEST_SHA256'
+```
+
+**Choose one upgrade command.** To test the candidate using only generated pictures, run the following command.
+
+```sh
 python3 -I -B bench_check.py --upgrade "$parent" "$first" payload "$second" --stream
+```
+
+To also require a matching [private transfer](PREFLIGHT.md), set `$transfer` to its path and `$expected` to its reviewed ZIP digest. Use this version of the upgrade command.
+
+```sh
+python3 -I -B bench_check.py --upgrade "$parent" "$first" payload "$second" --backup "$transfer" "$expected" --stream
+```
+
+Both commands verify the current installation and test a temporary copy of the candidate. A failed trial leaves the current selection alone. Before switching, the installer locks the private directory, rechecks the candidate and all retained files, and requires the active digest to still equal `$first`.
+
+After **UPGRADE_ACTIVE**, verify the new selection.
+
+```sh
 python3 -I -B bench_install.py verify "$parent" "$second"
 ```
 
-Expect **UPGRADE_ACTIVE** and **VERIFIED**. The checker verifies the current build first. It runs the candidate in a temporary directory, just as in a trial. A failed trial leaves the current selection alone. Before switching, the installer locks the private directory, rechecks the candidate and all retained files, and requires the active digest to still equal `$first`. The previous build stays available for rollback. The optional backup and stream flags follow the same order as in a trial.
+After **VERIFIED**, use `$second` for checks on the active build. Keep `$first` for rollback.
 
 If a switch is interrupted or verification fails, check the selected version with `bench_install.py verify` against your saved digests before taking further action. A rename may already have completed. The copy-only `bench_install.py install` command still works independently and never runs a playback test.
 
@@ -116,7 +142,7 @@ python3 -I -B bench_install.py rollback "$parent" "$first"
 python3 -I -B bench_install.py verify "$parent" "$first"
 ```
 
-Removal targets exactly one unchanged version. Remove inactive versions first. The last removal also removes the managed directory. The private parent and its unrelated contents stay in place.
+After the rollback above, `$first` is active again. To remove both versions, remove the inactive `$second` first. If you kept `$second` active, reverse the order. The last removal also removes the managed directory. The private parent and its unrelated contents stay in place.
 
 ```sh
 python3 -I -B bench_install.py remove "$parent" "$second"

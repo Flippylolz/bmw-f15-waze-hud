@@ -13,6 +13,12 @@
 #include <time.h>
 #include <unistd.h>
 
+#ifdef F15_TEST_COREVIDEO
+#include "f15_mac_decoder.h"
+#include <CoreVideo/CVImageBuffer.h>
+#include <CoreVideo/CVPixelBuffer.h>
+#endif
+
 #ifdef F15_PINNED_HMI
 /* Only the separate host compatibility test supplies this observer. */
 #ifdef __cplusplus
@@ -276,11 +282,49 @@ static const uint8_t *paint(int turn, f15_rx_frame *frame) {
     return input;
 }
 
+#ifdef F15_TEST_COREVIDEO
+/* Synthesize the same test card in a native, two-plane CoreVideo buffer.
+   The bottom color patch exercises both chroma channels below the banner.
+   The original capture clock and session must survive the conversion. */
+static const uint8_t *native_picture(void) {
+    static f15_mac_i420 packed;
+    CVPixelBufferRef pb = NULL;
+    size_t r, c, ys, pitch;
+    uint8_t *y, *uv;
+    check(CVPixelBufferCreate(NULL, 288, 150, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+                              NULL, &pb) == 0 && pb, FAIL_PIXELS);
+    CVBufferSetAttachment(pb, kCVImageBufferYCbCrMatrixKey,
+                          kCVImageBufferYCbCrMatrix_ITU_R_601_4, kCVAttachmentMode_ShouldPropagate);
+    check(CVPixelBufferLockBaseAddress(pb, 0) == 0, FAIL_PIXELS);
+    y = (uint8_t *)CVPixelBufferGetBaseAddressOfPlane(pb, 0);
+    uv = (uint8_t *)CVPixelBufferGetBaseAddressOfPlane(pb, 1);
+    ys = CVPixelBufferGetBytesPerRowOfPlane(pb, 0);
+    pitch = CVPixelBufferGetBytesPerRowOfPlane(pb, 1);
+    check(y && uv && ys >= 288 && pitch >= 288, FAIL_PIXELS);
+    for (r = 0; r < 150; ++r) memcpy(y + r * ys, input + r * 288, 288);
+    for (r = 0; r < 75; ++r) {
+        for (c = 0; c < 144; ++c) {
+            size_t i = r * 144 + c;
+            uv[r * pitch + 2 * c] = input[43200 + i] = r > 60 ? 90 : 128;
+            uv[r * pitch + 2 * c + 1] = input[54000 + i] = r > 60 ? 170 : 128;
+        }
+    }
+    check(CVPixelBufferUnlockBaseAddress(pb, 0) == 0, FAIL_PIXELS);
+    check(f15_mac_pack_nv12(pb, &packed) == 1, FAIL_PIXELS);
+    CVPixelBufferRelease(pb);
+    check(sizeof packed.bytes == sizeof input && !memcmp(packed.bytes, input, sizeof input), FAIL_PIXELS);
+    return packed.bytes;
+}
+#endif
+
 static void picture(f15_rx_route *route, int turn, int refresh) {
     f15_rx_frame f;
     const uint8_t *bytes = paint(turn, &f);
     uint64_t observed = route->observed.ms;
     f.captured = sample();
+#ifdef F15_TEST_COREVIDEO
+    if (terminal == F15_READ_END) bytes = native_picture();
+#endif
     /* The second turn was captured just before a silent refresh. It must
        expire on capture time even though the next observation is newer. */
     if (refresh) {

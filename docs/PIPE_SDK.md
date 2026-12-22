@@ -16,7 +16,8 @@ The check requires macOS Command Line Tools. It verifies the installed files, co
 
 | Input | Evidence |
 | --- | --- |
-| Two normal I420 routes | Four returned images match the regression value computed over all BGRA bytes. One blank clears the display and a second blank produces no reply. The routes end with cancellation and a competing display. |
+| CoreVideo NV12 to normal I420 | The client checks every byte of the [converted picture](MAC_DECODER.md#native-mac-pictures), releases the original buffer and sends the packed copy. Two returned images match the reference BGRA checksum. Cancellation clears the last image. |
+| Direct normal I420 | The other client path uses packed bytes directly. Both I420 routes check a blank that clears the display and a second blank that produces no reply. A competing display ends this route. |
 | One full H.264 route | The Mac decoder processes a synthetic turn, a blank picture and a fresh IDR. Both turns have the expected alpha mask and bright pixels. BMW guidance then takes priority. |
 | Both formats | The first deadline follows the earlier observation and the second follows the earlier capture. An observation refresh needs no reply. The final events and clear instructions leave no visible image. |
 

@@ -158,6 +158,31 @@ struct Unit {
   }
 };
 
+bool copy_nv12(CVPixelBufferRef pb,uint8_t* y,uint8_t* u,uint8_t* v) {
+  if(CVPixelBufferGetPixelFormatType(pb)!=NV12 || CVPixelBufferGetPlaneCount(pb)!=2 ||
+     CVPixelBufferGetWidth(pb)!=W || CVPixelBufferGetHeight(pb)!=H ||
+     CVPixelBufferGetWidthOfPlane(pb,0)!=W || CVPixelBufferGetHeightOfPlane(pb,0)!=H ||
+     CVPixelBufferGetWidthOfPlane(pb,1)!=W/2 || CVPixelBufferGetHeightOfPlane(pb,1)!=H/2) return false;
+  auto matrix=CVBufferCopyAttachment(pb,kCVImageBufferYCbCrMatrixKey,nullptr);
+  if(!matrix) return false;
+  bool ok=CFEqual(matrix,kCVImageBufferYCbCrMatrix_ITU_R_601_4);
+  CFRelease(matrix);
+  constexpr auto flag=kCVPixelBufferLock_ReadOnly;
+  if(!ok || CVPixelBufferLockBaseAddress(pb,flag)) return false;
+  auto yy=static_cast<const uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(pb,0));
+  auto uv=static_cast<const uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(pb,1));
+  size_t ys=CVPixelBufferGetBytesPerRowOfPlane(pb,0), pitch=CVPixelBufferGetBytesPerRowOfPlane(pb,1);
+  ok=yy && uv && ys>=W && ys<=65536 && pitch>=W && pitch<=65536;
+  if(ok) {
+    for(unsigned r=0;r<H;r++) std::memcpy(y+r*W,yy+r*ys,W);
+    for(unsigned r=0;r<H/2;r++) for(unsigned c=0;c<W/2;c++) {
+      u[r*(W/2)+c]=uv[r*pitch+2*c];
+      v[r*(W/2)+c]=uv[r*pitch+2*c+1];
+    }
+  }
+  return CVPixelBufferUnlockBaseAddress(pb,flag)==noErr && ok;
+}
+
 class Decoder {
   Format fmt;
   CMVideoFormatDescriptionRef description=nullptr;
@@ -199,34 +224,11 @@ class Decoder {
     CFRelease(number);
     return session;
   }
-  bool copy(CVPixelBufferRef pb) {
-    if(CVPixelBufferGetPixelFormatType(pb)!=NV12 || CVPixelBufferGetPlaneCount(pb)!=2 ||
-       CVPixelBufferGetWidthOfPlane(pb,0)!=W || CVPixelBufferGetHeightOfPlane(pb,0)!=H ||
-       CVPixelBufferGetWidthOfPlane(pb,1)!=W/2 || CVPixelBufferGetHeightOfPlane(pb,1)!=H/2) return false;
-    auto matrix=CVBufferCopyAttachment(pb,kCVImageBufferYCbCrMatrixKey,nullptr);
-    if(!matrix) return false;
-    bool ok=CFEqual(matrix,kCVImageBufferYCbCrMatrix_ITU_R_601_4);
-    CFRelease(matrix);
-    constexpr auto flag=kCVPixelBufferLock_ReadOnly;
-    if(!ok || CVPixelBufferLockBaseAddress(pb,flag)) return false;
-    auto yy=static_cast<const uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(pb,0));
-    auto uv=static_cast<const uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(pb,1));
-    size_t ys=CVPixelBufferGetBytesPerRowOfPlane(pb,0), pitch=CVPixelBufferGetBytesPerRowOfPlane(pb,1);
-    ok=yy && uv && ys>=W && ys<=65536 && pitch>=W && pitch<=65536;
-    if(ok) {
-      for(unsigned r=0;r<H;r++) std::memcpy(y+r*W,yy+r*ys,W);
-      for(unsigned r=0;r<H/2;r++) for(unsigned c=0;c<W/2;c++) {
-        u[r*(W/2)+c]=uv[r*pitch+2*c];
-        v[r*(W/2)+c]=uv[r*pitch+2*c+1];
-      }
-    }
-    return CVPixelBufferUnlockBaseAddress(pb,flag)==noErr && ok;
-  }
   static void receive(void* ctx,void* tag,OSStatus status,VTDecodeInfoFlags flags,
                       CVImageBufferRef pb,CMTime time,CMTime) {
     auto& d=*static_cast<Decoder*>(ctx);
     d.valid=++d.callbacks==1 && tag==ctx && !status && !(flags&~kVTDecodeInfo_ImageBufferModifiable) &&
-            pb && CMTimeCompare(time,d.expected)==0 && d.copy(pb);
+            pb && CMTimeCompare(time,d.expected)==0 && copy_nv12(pb,d.y,d.u,d.v);
   }
   bool submit(size_t n) {
     CMBlockBufferRef block=nullptr;
@@ -266,6 +268,17 @@ class Decoder {
   }
 };
 } // namespace
+
+extern "C" int f15_mac_pack_nv12(CVPixelBufferRef pb,f15_mac_i420* dst) {
+  constexpr size_t Y=W*H, UV=Y/4;
+  static_assert(sizeof(dst->bytes)==Y+2*UV,"I420 frame size");
+  if(!dst) return 0;
+  auto y=dst->bytes;
+  if(pb && copy_nv12(pb,y,y+Y,y+Y+UV)) return 1;
+  // An unlock failure can occur after the last pixel has been copied.
+  std::memset(y,0,sizeof(dst->bytes));
+  return 0;
+}
 
 extern "C" f15_cp_decoder f15_mac_decoder(void) {
   return {Decoder::open,Decoder::close,Decoder::decode};
