@@ -51,6 +51,8 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | `make preview-browser` | Test the exact offline download and the English and Russian My Vehicle lists at nine viewport sizes. These include all four saved center-screen candidates from the [backup check](PREFLIGHT.md). |
 | `make ci` | Run both `ci-macos` and `preview-browser` locally. |
 
+The Mac job checks executable imports and runs the four independent command-line playback suites in groups of up to four workers. Two workers split the synthetic Dashboard positions. A separate writer streams each generated pair through a pipe while the test reads replies. The tests still use separate processes and require every result. Real-time receiver tests, video decoding and supervised trials run separately from those groups.
+
 After testing, `build/frames/` contains five 286 × 150 raw BGRA files and `sequence.json` with the measured image sizes and surface sequence. With a custom build directory, use that directory in place of `build`. The test binary uses private temporary preference files. Run it through Make to create and isolate that state.
 
 ## ARM compatibility

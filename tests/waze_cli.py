@@ -1,4 +1,5 @@
 """Binary contract for the desktop Waze pair tool. All images are generated."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -67,7 +68,8 @@ def check_dashboard(run, full, expected):
               (115, 22, 195, 70),  # Hidden distance
               (114, 25, 30, 65),  # Missing leading digit
               (200, 34, 12, 50))  # Last zero split into two fragments
-    for top in (5, 19, 37, 55):
+
+    def position(top):
         for right in (False, True):
             clean = banner(right, True, top=top)
             assert run("--pair", data=header() + clean * 2) == expected[right], (top, right)
@@ -80,6 +82,11 @@ def check_dashboard(run, full, expected):
             for cover in covers:
                 partial = banner(right, True, top=top, cover=cover)
                 run("--pair", "--supervised", data=header() + partial * 2, status=3)
+
+    # Each invocation uses a fresh process, its own pipes and synthetic times.
+    # Only the later broken-pipe checks create reports in the test directory.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(position, (5, 19, 37, 55)))
 
 
 def check_png(data, right):
@@ -127,6 +134,31 @@ def broken_pipe(command, work, env, build_id, pair, *extra):
                       "reason": "failure", "tick_ms": "0"}
 
 
+def send_pair(fd, data, reject):
+    try:
+        with os.fdopen(fd, "wb") as pipe:
+            pipe.write(data)
+    except BrokenPipeError:
+        # A bad header can be rejected without reading its two pictures.
+        if not reject:
+            raise
+
+
+def exchange(cmd, data, reject, settings):
+    if not data:
+        return subprocess.run(cmd, input=data, **settings)
+    # communicate(input=...) can write just 512 bytes per poll on macOS.
+    # Keep a real pipe and drain replies while streaming each 6 MB pair.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        reader, writer = os.pipe()
+        with os.fdopen(reader, "rb") as source:
+            sent = pool.submit(send_pair, writer, data, reject)
+            result = subprocess.run(cmd, stdin=source, **settings)
+        # Close our read end before joining, even when the child stops early.
+        sent.result()
+        return result
+
+
 def test(work):
     command = Path(sys.argv[1]).resolve() / "f15-card"
     env = dict(os.environ)
@@ -135,8 +167,8 @@ def test(work):
         env["LLVM_PROFILE_FILE"] = str(profile)
 
     def run(*options, data=b"", status=0):
-        proc = subprocess.run([command, *options], input=data, capture_output=True, timeout=20,
-                              cwd=work, env=env)
+        proc = exchange([command, *options], data, status == 2,
+                        dict(capture_output=True, timeout=20, cwd=work, env=env))
         assert proc.returncode == status, (options, proc.returncode, proc.stderr)
         assert MARKER not in proc.stdout + proc.stderr
         if status == 3:
