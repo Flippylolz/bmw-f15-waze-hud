@@ -36,6 +36,17 @@ Use as many rows as the menu needs. Keep the existing order even if it differs f
 - Where Back returns and which row is selected —
 - Split screen and language —
 
+## Offline evidence
+
+Use the [transfer and trial guide](CAPTURE.md#check-a-development-transfer-privately) only with existing material. Keep paths, checksums and private records out of public reports.
+
+- Transfer verification (matched / differs / unverified) — unknown
+- Saved center-display options, separate from any active display — unknown
+- Temporary Mac trial and optional sustained stream (passed / failed / skipped) — unknown
+- Supported source of live Waze guidance, documented input and cancellation behavior — unknown
+
+Leave the physical observations below unknown until independently observed. A Mac trial cannot fill those fields.
+
 ## One session
 
 Use existing records only. Leave unavailable fields unknown. No diagnostic app or new scan is needed.

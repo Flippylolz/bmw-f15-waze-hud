@@ -21,6 +21,12 @@ Keep the original photos and all backups private. Remove names, destinations and
 3. Check any existing build sheet, installer record or supported diagnostic report. Record **610** if the factory head-up display is listed, **6WA** or **6WB** if documented, and any retrofit separately. A factory option list can predate a retrofit. Keep the vehicle identifier out of the worksheet. [BMW Driver’s Guide](https://www.bmw.pl/pl/s/article/Aplikacje-smartfon-Aplikacja-BMW-Drivers-Guide-Opis-jM20W?language=pl) can help locate the vehicle’s menus.
 4. Save the known-working CarPlay setup and previous installer’s recovery instructions privately. Record only the component names, versions and whether original files and a matching restore method are available. An unknown prior modification is a reason to pause before any changes.
 
+### Check a development transfer privately
+
+If you already have the [supported transfer format](PREFLIGHT.md), use its independently recorded digest. Keep the ZIP outside the checkout. The checker verifies the file inventory, framework pairs, saved CarPlay display options and the eight reference My Vehicle rows. An unsupported export does not require a new vehicle connection. Leave that check unknown.
+
+On a Mac you can also run the [temporary receiver trial](BENCH_INSTALL.md#try-a-build-before-selecting-it) with the optional transfer check. A successful transfer check and a successful trial answer different questions. Record them separately in the [worksheet](OBSERVATIONS.md#offline-evidence). The trial sends generated pictures and leaves any existing installation selected. It cannot identify the negotiated phone display or prove that iDrive will recover.
+
 ## 2. Record the display the driver actually sees
 
 Stay parked. Use existing observations where possible. No drive, coding, service menu, shell access, new software or hardware change is required. If a detail would require manipulating a device while driving, leave it unknown.
@@ -52,6 +58,8 @@ Ask the original CarPlay installer or a qualified NBT Evo specialist for a writt
 > Can you identify the current CarPlay modifications and the original files and activation requirements needed to restore them? If iDrive still starts, how would you restore this exact setup? If it no longer starts, who can recover it on a bench, and what have they tested on matching hardware? Would any part of the current setup be lost?
 
 Record coverage, missing items and evidence for each case separately. A factory-only restore could leave existing modifications out. Keep vehicle changes on hold while either recovery path is unknown.
+
+Ask whether the current CarPlay provider documents a supported output for Waze guidance on the windshield, including cancellation and handback to BMW Maps. A product name, version and public documentation link are enough for an initial check. No access credentials, firmware, customer logs or account details are needed.
 
 ## 4. Optional evidence from a supported provider or bench
 
