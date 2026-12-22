@@ -56,7 +56,9 @@ Use a new private destination. Check the exit status before opening the file. A 
 | 16, 24 | uint64 each | First route observation and capture times in ms |
 | 32, 40 | uint64 each | Second route observation and capture times in ms |
 
-The offline tool uses the recorded capture time as the replay clock. It does not measure live latency. The [fixture generator and CLI tests](../tests/waze_cli.py) show the binary layout using generated pictures only. The supervisor allows 30 seconds for a pair. A clean non-match leaves the startup count unchanged. A confirmed output followed by a clean close clears it. Three incomplete starts block further supervised runs. See [installer recovery](BENCH_INSTALL.md) before retrying.
+The offline tool uses the recorded capture time as the replay clock. It does not measure live latency. The [fixture generator and CLI tests](../tests/waze_cli.py) show the binary layout using generated pictures only. The supervisor allows 30 seconds for a pair.
+
+The supervised receiver and card replay share one startup count. A clean non-match leaves it unchanged. A confirmed output followed by a clean close clears earlier failures in either mode. A truncated pair counts as a failure even if no incident file is saved. Three failed or unfinished starts block further supervised runs. See [installer recovery](BENCH_INSTALL.md#supervised-starts-and-recovery) before retrying.
 
 ## Simulated display check
 

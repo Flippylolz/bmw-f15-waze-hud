@@ -98,7 +98,11 @@ For example, `eof output` means the client lost the stream and the receiver reco
 
 The format 4 tools supervise installed checks and launches on the Mac. Before playback, the checker locks the installation, verifies every retained build and records one pending attempt. The lock lasts through shutdown. A second managed run or installer command on the same parent refuses while the first is running. Nothing restarts automatically.
 
-Each managed check counts once across all its synthetic routes. A successful check must validate the expected playback, clean receiver shutdown and installed files. Starting a process or waiting a few seconds cannot clear the count. A clean direct launch that publishes an image clears prior failures. A clean cancellation before the first image or a card replay with no match leaves the previous count unchanged. Failed or interrupted runs leave the attempt recorded across invocations, including a forced quit during playback. After **three failed or unfinished starts without successful playback**, the next supervised launch is blocked.
+**One counter covers all supervised modes in the installation.** After three failed or unfinished starts without successful playback, the next supervised launch is blocked. For example, three truncated `--card` inputs also block the receiver. A forced quit during playback leaves its pending attempt recorded. Transfer verification and compilation happen before a start is reserved, so failures at those steps do not count.
+
+Each managed check counts once across all its synthetic routes. A successful check must validate the expected playback, clean receiver shutdown and installed files. A supervised `--run` clears prior failures only after it publishes an image and closes cleanly. This includes failures from a different mode. A clean cancellation before the first image or a card replay with no match leaves the previous count unchanged.
+
+For `--run`, look for `$parent/.f15-recovery/last-incident.json` and check its build and `unix_seconds`. A malformed input or a forced stop can count without producing a report. A successful run or removal can leave an older report in place. The synthetic checks use a disposable working directory and report only diagnostic labels.
 
 Use the reviewed digest of the **currently active** build. In these examples that is `$first` after initial installation or rollback, or `$second` after an upgrade.
 

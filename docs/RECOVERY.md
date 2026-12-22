@@ -10,9 +10,11 @@ An unexpected exception ends the affected session. **Never repeat a setting chan
 | --- | --- | --- |
 | Browser cockpit | Closes confirmations, discards pending work, clears private working data and attempts to save one error report in this browser. | Select **Save JSON** on the recovery screen. The download is `F15-recovery.json`. |
 | `build/card` and `build/replay` | On unexpected I/O, encoder or C++ failures, try to save one private file and print the outcome on standard error. | Look in `.f15-recovery/last-incident.json` in the working directory where the command ran. |
-| [Mac receiver](RECEIVER.md) | Ends its single session on pipe failure, invalid negotiation, failed decode or unexpected exception. It attempts one local incident. The reader must discard output on loss of the stream. | Use a separate private working directory. Look in `.f15-recovery/last-incident.json` there. |
+| [Mac receiver](RECEIVER.md) and [Waze card reader](WAZE_F15.md) | Stop on unexpected failures and attempt a local report. Discard output on loss of the stream. | For a [supervised launch](BENCH_INSTALL.md#supervised-starts-and-recovery), look in `$parent/.f15-recovery/last-incident.json`. Direct executables use `.f15-recovery/last-incident.json` in their private working directory. |
 | ID6 host and read-only menu bridge | Preserve a minimal incident in memory. An exception invalidates the affected instance. | Supply a storage callback for persistence and check `f15_host_incident` before closing. |
 | CarPlay route | Records failed setup, decoder and client errors. A provider exception stops delivery, drops pending pixels and attempts cleanup once. | Supply a storage callback. Inspect `last_incident()` and `incident_saved()` before destroying the session. |
+
+A supervised run can consume a start attempt even if no report is saved, for example after a truncated card input or a forced quit. Check the build and `unix_seconds` before using a report. A successful run or removing the Mac installation can leave a previous report in the parent directory. Synthetic checks use temporary folders and return diagnostic labels only.
 
 ### In the browser
 
