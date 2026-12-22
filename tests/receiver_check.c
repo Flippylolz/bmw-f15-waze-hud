@@ -38,7 +38,9 @@ enum { STREAM_READ = 64 * 1024, STREAM_WRITE = 16 * 1024, SMOKE_READ = 3079 };
    are written to the diagnostic channel. */
 enum {
     FAIL_EOF = 10, FAIL_HANDSHAKE = 11, FAIL_DEADLINE = 12, FAIL_IO = 13,
-    FAIL_EXPIRY = 14, FAIL_PIXELS = 15, FAIL_EVENT = 16
+    FAIL_EXPIRY = 14, FAIL_PIXELS = 15, FAIL_EVENT = 16,
+    FAIL_DROPPED = 17, FAIL_REVOKED = 18, FAIL_STAMP = 19,
+    FAIL_LATE = 20, FAIL_VISIBILITY = 21, FAIL_WAKE = 22, FAIL_REFRESH = 23
 };
 static uint8_t input[64800];
 static int compressed, sustained;
@@ -138,7 +140,7 @@ static void verify_turn(f15_read_result r) {
     size_t i;
     uint32_t hash = 2166136261u;
     check(r.bgra != NULL, FAIL_PIXELS);
-    check(r.expires_ms == expected_expiry, FAIL_EXPIRY);
+    check(r.expires_ms == expected_expiry, FAIL_STAMP);
     if (compressed) {
         /* Verify the precise mask independently of codec rounding. */
         for (i = 0; i < F15_READ_BYTES; i += 4) {
@@ -148,14 +150,14 @@ static void verify_turn(f15_read_result r) {
             check(r.bgra[i + 3] == (bright ? 255 : 0), FAIL_PIXELS);
             if (bright) check(r.bgra[i] > 190 && r.bgra[i + 1] > 190 && r.bgra[i + 2] > 190, FAIL_PIXELS);
         }
-        check(now_ms() < r.expires_ms, FAIL_EXPIRY);
+        check(now_ms() < r.expires_ms, FAIL_LATE);
         return;
     }
     /* FNV-1a regression value from the independent synthetic card test.
        Package authentication uses the external SHA-256 digests. */
     for (i = 0; i < F15_READ_BYTES; ++i) hash = (hash ^ r.bgra[i]) * 16777619u;
     check(hash == 0x1e1dd245u, FAIL_PIXELS);
-    check(now_ms() < r.expires_ms, FAIL_EXPIRY);
+    check(now_ms() < r.expires_ms, FAIL_LATE);
 }
 
 /* Observe replies as they arrive, including during writes. Never retain a
@@ -169,11 +171,12 @@ static void accept_result(f15_provider_result result) {
     f15_test_hmi(&result, now_ms());
 #endif
     check((io.length != 0) == (io.output != NULL), FAIL_EVENT);
-    check(d.event != F15_READ_EXPIRED && d.event != F15_READ_DROPPED &&
-          d.event != F15_READ_REVOKED, FAIL_EXPIRY);
+    check(d.event != F15_READ_EXPIRED, FAIL_EXPIRY);
+    check(d.event != F15_READ_DROPPED, FAIL_DROPPED);
+    check(d.event != F15_READ_REVOKED, FAIL_REVOKED);
     if (d.event == F15_READ_NONE) {
-        check(d.expires_ms == visible_until, FAIL_EXPIRY);
-        check((d.bgra != NULL) == (visible_until != 0), FAIL_EVENT);
+        check(d.expires_ms == visible_until && (d.bgra != NULL) == (visible_until != 0),
+              FAIL_VISIBILITY);
         return;
     }
     if (phase == START) {
@@ -225,7 +228,7 @@ static void pump(unsigned goal, uint64_t after) {
         accept_result(f15_provider_read(&provider, now, NULL, 0));
         if (io.length) fds[1].fd = STDOUT_FILENO;
         if (now <= after && after - now < (uint64_t)timeout) timeout = (int)(after - now) + 1;
-        check(io.wake_ms > now, FAIL_EXPIRY);
+        check(io.wake_ms > now, FAIL_WAKE);
         if (io.wake_ms - now < (uint64_t)timeout) timeout = (int)(io.wake_ms - now);
         ready = poll(fds, 2, timeout);
         if (!ready || (ready < 0 && errno == EINTR)) continue;
@@ -330,7 +333,7 @@ static void picture(f15_rx_route *route, int turn, int refresh) {
     if (refresh) {
         pump(CLEARED, f.captured.ms);
         observed = observe(route);
-        check(observed > f.captured.ms, FAIL_EXPIRY);
+        check(observed > f.captured.ms, FAIL_REFRESH);
         pump(CLEARED, 0);
     }
     if (turn) expected_expiry = earlier(observed, f.captured.ms) + F15_RX_MAX_AGE_MS;

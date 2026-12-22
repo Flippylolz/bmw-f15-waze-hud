@@ -78,11 +78,30 @@ def check_sdk(home, work):
         subprocess.run([str(executable)], cwd=work, check=True)
 
 
+def check_timing_labels(home, work):
+    """Run the actual installed client's error paths against synthetic results."""
+    obj = work / "timing.o"
+    caller = work / "timing"
+    subprocess.run(["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic-errors",
+                    "-I", str(home), "-c", str(ROOT / "tests" / "receiver_timing.c"),
+                    "-o", str(obj)], cwd=work, check=True)
+    subprocess.run(["c++", str(obj), str(home / "libf15_carplay.a"), "-o", str(caller)],
+                   cwd=work, check=True)
+    labels = runpy.run_path(str(PACK["CHECKER"]))["CALLER_STOPS"]
+    assert labels[22] == "wake" and labels[23] == "refresh"
+    for label in ("expiry", "dropped", "revoked", "wrong-deadline", "late-check", "visibility"):
+        result = subprocess.run([str(caller), label], cwd=work, timeout=5, stdin=subprocess.DEVNULL,
+                                capture_output=True)
+        assert not result.stdout and not result.stderr
+        assert labels.get(result.returncode) == label, (label, result.returncode)
+
+
 def session_summary(result):
     # Never include the command line, package path, output or transfer digest
     # in an assertion. Only the generated labels are useful to a reviewer.
     code = re.fullmatch(r"Bench check failed\. Synthetic session (smoke|stream) (end|factory|yield|banner) "
-                        r"(eof|handshake|timer|pipe|expiry|pixels|protocol|client|timeout|launch|receiver) "
+                        r"(eof|handshake|timer|pipe|expiry|pixels|protocol|client|timeout|launch|receiver|"
+                        r"dropped|revoked|wrong-deadline|late-check|visibility|wake|refresh) "
                         r"(setup|source|clock|input|decode|encode|render|output|display|shutdown|unknown)\n",
                         result.stderr)
     if code:
@@ -697,6 +716,7 @@ def check_install(archive, *, stream):
         check_candidate(checker, source, expected, work, stream)
         if stream:
             check_sdk(home, work)
+            check_timing_labels(home, work)
             checks = runpy.run_path(str(ROOT / "tests" / "receiver_checks.py"))
             (work / "pipes").mkdir()
             checks["run"](ROOT / "build", work / "pipes", receiver)

@@ -99,6 +99,21 @@ A message such as `Bench check failed. Synthetic session stream end eof output` 
 
 For example, `eof output` means the client lost the stream and the receiver recorded an output failure. These labels narrow the investigation. They do not identify the root cause. When a trial fails, leave the prior build selected and investigate before trying another upgrade.
 
+The format 5 test clients distinguish these timing failures without logging times or input bytes. The last label may be `unknown` when the test client stops first.
+
+| Third label | What the client observed |
+| --- | --- |
+| `expiry` | An unexpected expiry or a failed banner expiry check |
+| `dropped` | An image expired before the reader could present it |
+| `revoked` | The secondary provider retired the session, which can include stale observations |
+| `wrong-deadline` | The returned deadline differed from the one computed from the original observations |
+| `late-check` | The deadline passed before pixel verification finished |
+| `visibility` | Visible image state disagreed with the expected state |
+| `wake` | The secondary provider returned no future timer deadline |
+| `refresh` | A synthetic observation intended to follow a capture failed to advance the clock |
+
+Every case fails the check. The 1,200 ms freshness limit, 120 ms output budget and supervised start counter apply unchanged.
+
 ## Supervised starts and recovery
 
 The format 5 tools supervise installed checks and launches on the Mac. The [startup simulator](STARTUP_MODEL.md) separately models the upstream guidance-only policy. Neither tool protects iDrive at boot. Before playback, the checker locks the installation, verifies every retained build and records one pending attempt. The lock lasts through shutdown. A second managed run or installer command on the same parent refuses while the first is running. Nothing restarts automatically.

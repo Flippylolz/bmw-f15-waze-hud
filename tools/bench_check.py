@@ -21,6 +21,8 @@ class PlaybackFailure(Exception):
 CALLER_STOPS = {
     10: "eof", 11: "handshake", 12: "timer", 13: "pipe",
     14: "expiry", 15: "pixels", 16: "protocol",
+    17: "dropped", 18: "revoked", 19: "wrong-deadline", 20: "late-check",
+    21: "visibility", 22: "wake", 23: "refresh",
 }
 RECEIVER_STAGES = ("setup", "source", "clock", "input", "decode", "encode",
                    "render", "output", "display", "shutdown")

@@ -15,7 +15,8 @@
 
 namespace {
 // Match the fixed, non-sensitive failure categories in bench_check.py.
-enum { Closed=10, Handshake, Timer, Pipe, Expiry, Pixels, Protocol };
+enum { Closed=10, Handshake, Timer, Pipe, Expiry, Pixels, Protocol,
+       Dropped=17, WrongDeadline=19, LateCheck=20, Visibility=21 };
 constexpr uint64_t session=(uint64_t(1)<<43)+17;
 f15_read_state reader;
 uint64_t limit,visible_until;
@@ -73,7 +74,8 @@ void send_bytes(const uint8_t *p,size_t size,uint64_t oldest) {
         ready(STDOUT_FILENO,POLLOUT,oldest ? oldest+F15_RX_MAX_AGE_MS : limit);
         const uint64_t now=now_ms();
         const auto idle=f15_read_next(&reader,now,nullptr,0);
-        check(idle.event==F15_READ_NONE && !idle.clear && idle.expires_ms==visible_until,Expiry);
+        check(idle.event!=F15_READ_EXPIRED,Expiry);
+        check(idle.event==F15_READ_NONE && !idle.clear && idle.expires_ms==visible_until,Visibility);
         check(!oldest || f15_rx_fresh(now,oldest),Expiry);
         const ssize_t n=write(STDOUT_FILENO,p,std::min<size_t>(size,65536));
         if(n<0 && retry()) continue;
@@ -99,18 +101,21 @@ void reply(uint32_t expected,uint64_t deadline,bool right=false) {
         const auto r=f15_read_next(&reader,now_ms(),bytes,n);
         if(r.clear) visible_until=0;
         check(r.consumed==n,Protocol);
+        check(r.event!=F15_READ_DROPPED,Dropped);
+        check(r.event!=F15_READ_EXPIRED || expected==F15_READ_EXPIRED,Expiry);
         if(r.event==F15_READ_NONE) {
-            check(!r.clear && r.expires_ms==visible_until && bool(r.bgra)==bool(visible_until),Expiry);
+            check(!r.clear && r.expires_ms==visible_until && bool(r.bgra)==bool(visible_until),Visibility);
             continue;
         }
         check(r.event==expected,Protocol);
         if(expected==F15_READ_BITMAP) {
-            check(!r.clear && r.bgra && r.expires_ms==deadline,Expiry);
+            check(!r.clear && r.bgra,Visibility);
+            check(r.expires_ms==deadline,WrongDeadline);
             verify_pixels(r.bgra,right);
-            check(now_ms()<deadline,Expiry);
+            check(now_ms()<deadline,LateCheck);
             visible_until=deadline;
         } else {
-            check(r.clear && !r.bgra && !r.expires_ms,Expiry);
+            check(r.clear && !r.bgra && !r.expires_ms,Visibility);
         }
         return;
     }
