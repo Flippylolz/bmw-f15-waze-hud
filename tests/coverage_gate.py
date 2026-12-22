@@ -43,11 +43,16 @@ def command(*args, capture=False, **kwargs):
 def owned_changes():
     """Track inserted/replaced lines, never all pre-existing upstream code."""
     areas = {}
+    for group, diff in runpy.run_path("tools/audit.py")["PATCHES"].items():
+        collect_edits(areas, group, diff.read_text())
+    return areas
+
+
+def collect_edits(areas, group, diff):
     path = None
-    diff = Path("patches/clusterhud-v0.5.17-host.patch").read_text()
     for line in diff.splitlines():
         if line.startswith("+++ b/"):
-            path = "vendor/clusterhud/" + line[6:]
+            path = "vendor/" + group + "/" + line[6:]
             areas[path] = set()
         elif line.startswith("@@"):
             line_no = int(re.search(r"\+(\d+)", line).group(1))
@@ -56,7 +61,6 @@ def owned_changes():
             line_no += 1
         elif line.startswith(" "):
             line_no += 1
-    return areas
 
 
 def instrumented_sources():
@@ -109,10 +113,11 @@ def measured_native():
     # executable lines. The profile is a const data initializer, tested by lookup.
     encoder = "vendor/clusterhud/src/render/f15_6wa.c"
     sources.add(encoder)
-    # Each changed backend and the patched state-file helper must contribute
+    # Each changed backend, state-file helper and reader patch must contribute
     # counters even if a future Makefile edit accidentally omits one.
     required = sources | {path for path in changes if path.startswith("vendor/clusterhud/src/backend/")}
     required.add("vendor/clusterhud/tests/most/test_most.c")
+    required.add("vendor/ftojke/src/waze_banner.hpp")
     def owned(name, row):
         return name in sources or row in changes.get(name, set())
     rows = {k: v for k, v in hits.items() if owned(*k)}

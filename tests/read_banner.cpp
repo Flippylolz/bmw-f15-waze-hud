@@ -4,6 +4,7 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -101,6 +102,26 @@ f15card::detail::Column span(int top,int bottom) {
     f15card::detail::Column c;
     for(int y=top;y<=bottom;++y) c.add(y);
     return c;
+}
+
+// The reader distinguishes a narrow roundabout entry from a compact
+// downwards exit by measuring eight rows. Neither is an ordinary turn.
+void roundabout(bool split, bool arrow) {
+    Banner b(true,split,7);
+    const int cx=split ? 880 : 122, cy=split ? 19 : 12;
+    for(int y=18;y<96;++y) for(int x=14;x<104;++x) {
+        const int dx=x-58,dy=y-50;
+        const int d=dx*dx+dy*dy;
+        const bool ring=d>=100 && d<=225;
+        const int radius=arrow && dy>=26 ? std::min(5,32-dy) : 3;
+        const bool stem=dy>=10 && dy<=32 && std::abs(dx)<=radius;
+        unsigned char *p=b.data()+(cy+y)*b.stride+4*(cx+x);
+        p[0]=p[1]=p[2]=(ring || stem)!=split ? 255 : 0;
+    }
+    const ParsedBanner p=parse(b);
+    assert(p.valid && p.direction==(arrow ? cp::kombi::DIR_ROUNDABOUT_CCW_UTURN :
+                                          cp::kombi::DIR_ROUNDABOUT_CCW));
+    reject(b);
 }
 
 void outlines() {
@@ -218,6 +239,10 @@ int main() {
     dark_dashboard(true);
     impostors(false);
     impostors(true);
+    roundabout(false,false);
+    roundabout(false,true);
+    roundabout(true,false);
+    roundabout(true,true);
     outlines();
     bad_frames();
     policy();

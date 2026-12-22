@@ -103,10 +103,11 @@ BUILD_TAGGED = $(D)/tools/receiver.o $(D)/tests/receiver_faults.o $(D)/tools/waz
 $(BUILD_TAGGED): $(D)/f15_build.h
 $(BUILD_TAGGED): COMMON += -include $(D)/f15_build.h
 CARD_OBJECTS = $(D)/src/f15_card.o $(addprefix $(D)/tests/,read_banner.o v6f1.o card_distance.o waze_flow_faults.o banner_geometry.o)
-# -MMD omits -isystem headers. Rebuild the reader and its tests when a pin changes.
+# Track the drawing headers even though -MMD omits -isystem dependencies.
 $(CARD_OBJECTS): vendor/ftojke/src/waze_banner.hpp vendor/ftojke/src/waze_font_data.hpp \
     vendor/ftojke/src/kombi_defs.hpp vendor/f15/src/hudshapes.h vendor/f15/src/hudglyphs.h
-$(CARD_OBJECTS): COMMON += -ffp-contract=off -isystem vendor/ftojke/src -isystem vendor/f15/src
+# The reader has a local edit. Use -I so Clang emits its coverage counters.
+$(CARD_OBJECTS): COMMON += -ffp-contract=off -Ivendor/ftojke/src -isystem vendor/f15/src
 $(D)/read_banner $(D)/v6f1 $(D)/card_distance $(D)/waze_flow_faults $(D)/banner_geometry: $(D)/%: $(D)/tests/%.o
 	@$(CXX) $(COMMON) $^ -o $@
 $(D)/waze_flow: $(D)/tests/waze_flow.o $(D)/libf15_carplay.a

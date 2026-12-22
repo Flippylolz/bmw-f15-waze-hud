@@ -8,6 +8,8 @@ from pathlib import Path
 import platform
 import re
 import runpy
+import select
+import signal
 import subprocess
 import sys
 import tempfile
@@ -158,13 +160,26 @@ def check_supervision(checker, source, target, expected, home, work):
             assert result.returncode and not result.stdout and b"Bench check failed." in result.stderr
         return result.stdout
 
-    def pipe(mode, deliver):
+    def pipe(mode, deliver, interrupt=False):
         ipc = runpy.run_path(str(ROOT / "tests" / "receiver_checks.py"))
+        # Generate the expected pixels before the live exchange. The receiver
+        # has only 120 ms to write the entire frame, even on a cold first run.
+        if deliver:
+            raw = (ROOT / "fixtures" / "turn.bgra").read_bytes()
+            frame = raw[1::4] + bytes([131]) * 10800 + bytes([122]) * 10800
+            if mode:
+                picture = subprocess.check_output([str(ROOT / "build" / "card"), "i420", "pixels"],
+                                                  cwd=work, input=frame, timeout=10)
         with subprocess.Popen([*cmd, *mode], cwd=work, bufsize=0, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE) as proc:
             try:
                 sender = ipc["Sender"](proc)
                 sender.expect(b"listening 1\n")
+                if interrupt:
+                    # The child has inherited the lock. Lose only this test's
+                    # supervisor and verify that the orphan still excludes recovery.
+                    proc.kill()
+                    assert proc.wait(timeout=5) == -signal.SIGKILL
                 try:
                     manage("recover", parent, expected)
                 except BlockingIOError:
@@ -173,20 +188,18 @@ def check_supervision(checker, source, target, expected, home, work):
                     raise AssertionError("Management succeeded during a supervised session")
                 if deliver:
                     stamp = sender.ready()
-                    raw = (ROOT / "fixtures" / "turn.bgra").read_bytes()
-                    frame = raw[1::4] + bytes([131]) * 10800 + bytes([122]) * 10800
                     sender.frame(frame)
                     sender.expect(b"bitmap\n")
                     if mode:
                         sender.expect((stamp + 1200).to_bytes(8, "big"))
-                        picture = subprocess.check_output([str(ROOT / "build" / "card"), "i420", "pixels"],
-                                                          cwd=work, input=frame, timeout=10)
                         sender.expect(picture)
                 else:
                     sender.open()
                 sender.write(ipc["record"](4))
                 sender.expect(b"end\n")
-                assert proc.wait(timeout=10) == 0 and not proc.stdout.read(1) and not proc.stderr.read(1)
+                assert proc.wait(timeout=10) == (-signal.SIGKILL if interrupt else 0)
+                for channel in (proc.stdout, proc.stderr):
+                    assert select.select([channel], [], [], 5)[0] and not channel.read(1)
             finally:
                 if proc.poll() is None:
                     proc.kill()
@@ -254,6 +267,14 @@ def check_supervision(checker, source, target, expected, home, work):
         status(n)
     sample(good, False)
     status(3)
+    assert manage("recover", parent, expected) == "RECOVERED"
+    status(0)
+    # A clean child exit cannot clear a reservation after its supervisor died.
+    for n in (1, 2, 3):
+        pipe(["--pixels"] if n == 2 else [], False, interrupt=True)
+        status(n)
+    for option in ([], ["--pixels"], ["--card"]):
+        denied([*args, *option])
     assert manage("recover", parent, expected) == "RECOVERED"
     status(0)
     print("Guard passed. Private receiver, banner replay, three failed starts, lock and recovery.")
