@@ -105,7 +105,8 @@ def run(build, work, receiver=None):
     info = re.fullmatch(rb"f15-receiver 1 ([0-9a-f]{16}) macOS bench\n", version)
     assert info, version
     build_id = info[1].decode()
-    for args in ([], ["--unknown"], ["--stream", "--pixels"], ["--version", "--announce"]):
+    for args in ([], ["--unknown"], ["--stream", "--pixels"], ["--version", "--announce"],
+                 ["--stream", "--announce", "other"], ["--stream", "other", "--supervised"]):
         result = subprocess.run([executable, *args], input=b"", capture_output=True, timeout=10, **settings)
         assert result.returncode > 0 and not result.stdout
     for read, write in ((PIPE, subprocess.DEVNULL), (subprocess.DEVNULL, PIPE)):
@@ -136,10 +137,12 @@ def run(build, work, receiver=None):
                 os.close(reader)
 
     @contextmanager
-    def live(*, pixels=False, reject=None, blocked=False, announce=True):
+    def live(*, pixels=False, reject=None, blocked=False, announce=True, supervised=False, expected=0):
         args = [executable, "--pixels"] if pixels else command
         if announce:
             args = [*args, "--announce"]
+        if supervised:
+            args = [*args, "--supervised"]
         with subprocess.Popen(args, stdin=PIPE, stdout=PIPE, stderr=PIPE, bufsize=0, **settings) as proc:
             try:
                 sender = Sender(proc)
@@ -148,7 +151,7 @@ def run(build, work, receiver=None):
                 yield sender
                 # Keep the writer open unless a test explicitly signals EOF.
                 status = proc.wait(timeout=6)
-                assert (status > 0 if reject else status == 0), status
+                assert (status > 0 if reject else status == expected), status
                 assert not proc.stdout.read(), "unexpected extra output"
                 notes = proc.stderr.read()
                 assert notes == ((UNSAVED if blocked else SAVED) if reject else b""), notes
@@ -173,6 +176,10 @@ def run(build, work, receiver=None):
         s.open()
         s.write(record(4))
         s.expect(b"end\n")
+    with live(supervised=True, expected=3) as s:
+        s.open()
+        s.write(record(4))
+        s.expect(b"end\n")
     with live(reject="input") as s:
         s.write(record(1, 1, stamp=now()-1200))
     # Preserve different chroma samples so a plane swap cannot pass.
@@ -182,7 +189,7 @@ def run(build, work, receiver=None):
     pixels = subprocess.check_output([str(build / "card"), "i420", "pixels"], cwd=work, input=turn,
                                      env=environment("card"), stderr=PIPE, timeout=10)
     assert len(pixels) == 171600 and any(pixels)
-    with live(pixels=True) as s:
+    with live(pixels=True, supervised=True) as s:
         observed = s.ready()
         captured = now()
         data = record(3, 1, turn, stamp=captured)

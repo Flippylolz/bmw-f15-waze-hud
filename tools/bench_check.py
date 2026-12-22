@@ -1,4 +1,4 @@
-"""Opt-in Mac checks. Test a new build privately before an optional switch."""
+"""One supervised Mac launch, or test a build before an optional switch."""
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -71,7 +71,7 @@ def playback(receiver, caller, terminal, settings, *, stream=False):
 
 def exercise(install, parent, expected, backup, stream):
     verify = install["manage"]
-    require(verify("verify", parent, expected) == "VERIFIED")
+    require(verify("status", parent, expected).startswith("READY "))
     where = Path.cwd() / parent / install["APP"] / expected
     test = where / "receiver_check.c"
     require(test.is_file())
@@ -92,16 +92,54 @@ def exercise(install, parent, expected, backup, stream):
                         "-framework", "CoreVideo", "-framework", "CoreMedia", "-framework", "VideoToolbox",
                         "-o", str(caller)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, check=True, timeout=60, **settings)
-        for terminal in ("end", "factory", "yield"):
-            playback(where / "f15-receiver", caller, terminal, settings)
-        if stream:
-            for terminal in ("end", "factory"):
-                playback(where / "f15-receiver", caller, terminal, settings, stream=True)
+        with install["supervised_start"](parent, expected) as healthy:
+            settings["pass_fds"] = (healthy.lock_fd,)
+            for terminal in ("end", "factory", "yield"):
+                playback(where / "f15-receiver", caller, terminal, settings)
+            if stream:
+                for terminal in ("end", "factory"):
+                    playback(where / "f15-receiver", caller, terminal, settings, stream=True)
+            if (where / "f15-card").is_file():
+                proof = subprocess.run([str(where / "f15-card"), "--self-test"], stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True,
+                                       timeout=15, **settings)
+                require(proof.stdout == b"F15 card passed.\n")
+            healthy()
     require(verify("verify", parent, expected) == "VERIFIED")
+
+
+def launch(install, args):
+    # Keep stdout exclusively for the receiver protocol or one PNG. The
+    # native rescue logger writes only fixed fields under the private parent.
+    require(len(args) in (2, 3))
+    parent, expected = args[:2]
+    choice = args[2:]
+    require(choice in ([], ["--pixels"], ["--card"]))
+    require(install["manage"]("status", parent, expected).startswith("READY "))
+    where = Path.cwd() / parent / install["APP"] / expected
+    # Only format 4 implements the supervised no-picture return code.
+    require((where / "f15-card").is_file())
+    if choice == ["--card"]:
+        command = [str(where / "f15-card"), "--pair"]
+        limit = 30
+    else:
+        command = [str(where / "f15-receiver"), *(choice or ["--stream"]), "--announce"]
+        limit = None  # The receiver enforces its own input and output deadlines.
+    with install["supervised_start"](parent, expected) as healthy:
+        run = subprocess.run([*command, "--supervised"], cwd=parent, env={"PATH": "/usr/bin:/bin"},
+                             pass_fds=(healthy.lock_fd,), timeout=limit)
+        require(run.returncode in (0, 3))
+        healthy(published=run.returncode == 0)
 
 
 def check(args):
     require(sys.platform == "darwin")
+    here = Path(__file__).absolute()
+    script = here.with_name("bench_install.py")
+    install = runpy.run_path(str(script))
+    if args[:1] == ["--run"]:
+        launch(install, args[1:])
+        return None
     stream = args[-1:] == ["--stream"]
     if stream:
         args = args[:-1]
@@ -111,9 +149,6 @@ def check(args):
     require(len(args) in (width, width + 3))
     rest = args[width:]
     require(not rest or rest[0] == "--backup")
-    here = Path(__file__).absolute()
-    script = here.with_name("bench_install.py")
-    install = runpy.run_path(str(script))
     if not upgrade and not trial:
         exercise(install, args[0], args[1], rest[1:], stream)
         return stream, None
@@ -130,7 +165,7 @@ def check(args):
         require(manage("install", stage, expected, source) == "ACTIVE")
         folder = Path(stage) / install["APP"] / expected
         meta = json.loads((folder / "build.json").read_bytes())
-        require(meta["format"] == 3 and meta["arch"] == platform.machine())
+        require(meta["format"] == 4 and meta["arch"] == platform.machine())
         require(meta["target"] == "local-bench" and meta["vehicle"] is False)
         require(meta["installer_sha256"] == sha256(script.read_bytes()).hexdigest())
         require(meta["checker_sha256"] == sha256(here.read_bytes()).hexdigest())
@@ -147,13 +182,15 @@ def check(args):
 
 if __name__ == "__main__":
     try:
-        streamed, status = check(sys.argv[1:])
+        outcome = check(sys.argv[1:])
     except PlaybackFailure as failure:
         raise SystemExit(f"Bench check failed. Synthetic session {failure}") from None
     except (Exception, KeyboardInterrupt):
-        raise SystemExit("Bench check failed. Verify the active Mac build before retrying. Check both scripts, Command Line Tools and any requested transfer.") from None
-    print("Mac bench passed. I420 and H.264, six displayed test images, three clears, route end, BMW priority and competing guidance.")
-    if streamed:
-        print("Provider stream passed. 300 I420 and 300 H.264 synthetic pictures at a target of 10 fps.")
-    if status:
-        print(status)
+        raise SystemExit("Bench check failed. Check installer status, active Mac build, scripts, Command Line Tools and any requested transfer before retrying.") from None
+    if outcome is not None:
+        streamed, status = outcome
+        print("Mac bench passed. I420 and H.264, six displayed test images, three clears, route end, BMW priority and competing guidance.")
+        if streamed:
+            print("Provider stream passed. 300 I420 and 300 H.264 synthetic pictures at a target of 10 fps.")
+        if status:
+            print(status)

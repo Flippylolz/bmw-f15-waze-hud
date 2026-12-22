@@ -33,7 +33,10 @@ typedef struct {
 
 /* Absolute time for the next mandatory expiry check, or zero when closed.
    The owner still handles input, writable pipes and revocations immediately. */
-static inline uint64_t f15_provider_deadline(const f15_provider *s) {
+#ifndef __cplusplus
+static
+#endif
+inline uint64_t f15_provider_deadline(const f15_provider *s) {
     uint64_t due;
     if (!s || !s->session) return 0;
     due = s->observed_ms;

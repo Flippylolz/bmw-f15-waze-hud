@@ -23,21 +23,23 @@ def inputs():
     """Only these checkout paths may be distributed. Never walk a build folder."""
     where = {}
     for folder, names in (
-        ("build-release", ("f15-receiver", "libf15_carplay.a")),
+        ("build-release", ("f15-receiver", "f15-card", "libf15_carplay.a")),
         ("src", ("f15_carplay_host.h", "f15_rescue.h", "f15_mac_decoder.h",
-                 "f15_receiver_reader.h", "f15_receiver_writer.h", "f15_provider.h")),
+                 "f15_receiver_reader.h", "f15_receiver_writer.h", "f15_provider.h", "f15_card.h")),
         ("tools", ("bench_preflight.py",)),
         ("tests", ("receiver_check.c",)),
         ("vendor/clusterhud/include", ("clusterhud.h",)),
         ("docs", ("BENCH_INSTALL.md", "CARPLAY_HOST.md", "MAC_DECODER.md", "RECEIVER.md",
-                  "PIPE_SDK.md", "PROVIDER.md", "PREFLIGHT.md", "cockpit.html")),
+                  "PIPE_SDK.md", "PROVIDER.md", "PREFLIGHT.md", "WAZE_F15.md", "cockpit.html")),
         (".", ("SOURCES.md",)),
     ):
         for name in names:
             where[name] = ROOT / folder / name
-    for dependency in ("carplay", "clusterhud", "hudplus"):
+    for dependency in ("carplay", "clusterhud", "hudplus", "f15"):
         for name in (("LICENSE",) if dependency == "clusterhud" else ("LICENSE", "NOTICE")):
             where[dependency.upper() + "-" + name] = ROOT / "vendor" / dependency / name
+    for name in ("LICENSE", "FONT-LICENSE", "NOTICE"):
+        where["WAZE-" + name] = ROOT / "vendor" / "ftojke" / name
     return where
 
 
@@ -58,25 +60,27 @@ def assemble():
     # headers reachable offline, link other source references to the repo.
     by_path = {path.relative_to(ROOT).as_posix(): name for name, path in files.items()}
     origin = "https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/"
-    for doc in ("SOURCES.md", "MAC_DECODER.md"):
+    for doc in ("SOURCES.md", "MAC_DECODER.md", "WAZE_F15.md"):
         def link(match):
             target = match.group(1)
             return "](" + by_path.get(target, origin + target) + ")"
-        data[doc] = re.sub(r"\]\((?:\.\./)?((?:vendor|patches|src|tests|tools|docs)/[^)]+)\)",
+        data[doc] = re.sub(r"\]\((?:\.\./)?((?:vendor|patches|src|tests|tools|docs)/[^)]+|SOURCES\.md)\)",
                            link, data[doc].decode()).encode()
-    exe = data["f15-receiver"]
+    programs = (data["f15-receiver"], data["f15-card"])
     library = data["libf15_carplay.a"]
-    require(exe[:8] == struct.pack("<II", 0xfeedfacf, cpu[arch]))
-    require(library.startswith(b"!<arch>\n"))
     build = runpy.run_path(str(TOOLS / "build_id.py"))["build_id"]()
-    require(build.encode() in exe and ("const build = '" + build + "';").encode() in data["cockpit.html"])
-    for body in (exe, library):
+    for exe in programs:
+        require(exe[:8] == struct.pack("<II", 0xfeedfacf, cpu[arch]))
+        require(build.encode() in exe)
+    require(library.startswith(b"!<arch>\n"))
+    require(("const build = '" + build + "';").encode() in data["cockpit.html"])
+    for body in (*programs, library):
         for marker in (os.fsencode(ROOT), b"/Users/", b"/private/var/", b"__llvm_prf", b"__asan_"):
             require(marker not in body)
     script = read(INSTALLER)
     checker = read(CHECKER)
     origins = read(ROOT / "vendor" / "origins.json")
-    metadata = {"arch": arch, "build": build, "format": 3, "host": "macOS", "minimum": "14.0",
+    metadata = {"arch": arch, "build": build, "format": 4, "host": "macOS", "minimum": "14.0",
                 "vendor_inventory_sha256": sha256(origins).hexdigest(),
                 "checker_sha256": sha256(checker).hexdigest(),
                 "installer_sha256": sha256(script).hexdigest(), "target": "local-bench", "vehicle": False}

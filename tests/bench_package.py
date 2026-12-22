@@ -8,6 +8,8 @@ from pathlib import Path
 import platform
 import re
 import runpy
+import select
+import signal
 import subprocess
 import sys
 import tempfile
@@ -38,6 +40,7 @@ def check_script():
     original = PACK["read"]
     # No modified native data or stale cockpit can pass through the packager.
     for target, suffix in (("cockpit.html", b""), ("f15-receiver", b"__asan_"),
+                           ("f15-card", b""), ("f15-card", b"__llvm_prf"),
                            ("libf15_carplay.a", b"/private/var/"), (archive.name, b"other")):
         def altered(file):
             body = original(file)
@@ -62,6 +65,13 @@ def check_sdk(home, work):
         subprocess.run([*language, "-Wall", "-Wextra", "-Werror", "-pedantic-errors", "-I", str(home),
                         "-c", str(ROOT / "tests" / "carplay_host.c"), "-o", str(caller)], cwd=work, check=True)
         executable = work / "client"
+        subprocess.run(["c++", str(caller), str(home / "libf15_carplay.a"), "-o", str(executable)],
+                       cwd=work, check=True)
+        subprocess.run([str(executable)], cwd=work, check=True)
+        # A separate C99 or C++98 caller can consume the banner SDK without
+        # including a recognizer, a renderer or any private C++ types.
+        subprocess.run([*language, "-Wall", "-Wextra", "-Werror", "-pedantic-errors", "-I", str(home),
+                        "-c", str(ROOT / "tests" / "card_caller.c"), "-o", str(caller)], cwd=work, check=True)
         subprocess.run(["c++", str(caller), str(home / "libf15_carplay.a"), "-o", str(executable)],
                        cwd=work, check=True)
         subprocess.run([str(executable)], cwd=work, check=True)
@@ -122,6 +132,154 @@ def check_diagnostics(tool, args, work):
             raise AssertionError("Unexpected CLI success")
 
 
+def check_supervision(checker, source, target, expected, home, work):
+    """Run the actual installed receiver and banner tool under the same lock."""
+    tool = PACK["CHECKER"]
+    parent = str(target)
+    args = ["--run", parent, expected]
+    cmd = [sys.executable, "-I", "-B", str(checker), *args]
+    manage = RULES["manage"]
+    check = runpy.run_path(str(tool))["check"]
+
+    def status(count):
+        assert manage("status", parent, expected) == f"{'BLOCKED' if count == 3 else 'READY'} {count}/3"
+
+    def denied(arguments):
+        try:
+            check(arguments)
+        except (ValueError, subprocess.SubprocessError, KeyboardInterrupt):
+            return
+        raise AssertionError("Unexpected launch")
+
+    def sample(body, success):
+        result = subprocess.run([*cmd, "--card"], input=body, capture_output=True, timeout=40, cwd=work)
+        assert not any(value in result.stderr for value in (os.fsencode(work), expected.encode(), b"Traceback"))
+        if success:
+            assert not result.returncode and not result.stderr
+        else:
+            assert result.returncode and not result.stdout and b"Bench check failed." in result.stderr
+        return result.stdout
+
+    def pipe(mode, deliver, interrupt=False):
+        ipc = runpy.run_path(str(ROOT / "tests" / "receiver_checks.py"))
+        # Generate the expected pixels before the live exchange. The receiver
+        # has only 120 ms to write the entire frame, even on a cold first run.
+        if deliver:
+            raw = (ROOT / "fixtures" / "turn.bgra").read_bytes()
+            frame = raw[1::4] + bytes([131]) * 10800 + bytes([122]) * 10800
+            if mode:
+                picture = subprocess.check_output([str(ROOT / "build" / "card"), "i420", "pixels"],
+                                                  cwd=work, input=frame, timeout=10)
+        with subprocess.Popen([*cmd, *mode], cwd=work, bufsize=0, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as proc:
+            try:
+                sender = ipc["Sender"](proc)
+                sender.expect(b"listening 1\n")
+                if interrupt:
+                    # The child has inherited the lock. Lose only this test's
+                    # supervisor and verify that the orphan still excludes recovery.
+                    proc.kill()
+                    assert proc.wait(timeout=5) == -signal.SIGKILL
+                try:
+                    manage("recover", parent, expected)
+                except BlockingIOError:
+                    pass
+                else:
+                    raise AssertionError("Management succeeded during a supervised session")
+                if deliver:
+                    stamp = sender.ready()
+                    sender.frame(frame)
+                    sender.expect(b"bitmap\n")
+                    if mode:
+                        sender.expect((stamp + 1200).to_bytes(8, "big"))
+                        sender.expect(picture)
+                else:
+                    sender.open()
+                sender.write(ipc["record"](4))
+                sender.expect(b"end\n")
+                assert proc.wait(timeout=10) == (-signal.SIGKILL if interrupt else 0)
+                for channel in (proc.stdout, proc.stderr):
+                    assert select.select([channel], [], [], 5)[0] and not channel.read(1)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+
+    status(0)
+    with patch.object(subprocess, "run") as call:
+        for bad in (args[:2], [*args, "--stream"], [*args, "--pixels", "--card"], [*args[:2], "f" * 64]):
+            denied(bad)
+        call.assert_not_called()
+        for option, tail, limit in (([], ["--stream", "--announce"], None),
+                                    (["--pixels"], ["--pixels", "--announce"], None),
+                                    (["--card"], ["--pair"], 30)):
+            call.return_value.returncode = 0
+            log = StringIO()
+            with patch.object(sys, "argv", [str(tool), *args, *option]), redirect_stdout(log):
+                runpy.run_path(str(tool), run_name="__main__")
+            assert not log.getvalue()
+            exe = "f15-card" if limit else "f15-receiver"
+            assert call.call_args.args[0] == [str(home / exe), *tail, "--supervised"]
+            assert call.call_args.kwargs["timeout"] == limit
+            assert call.call_args.kwargs["env"] == {"PATH": "/usr/bin:/bin"}
+            assert len(call.call_args.kwargs["pass_fds"]) == 1
+        call.return_value.returncode = -9
+        denied(args)
+        status(1)
+        call.return_value.returncode = 3
+        assert check(args) is None
+        status(1)
+        call.side_effect = subprocess.TimeoutExpired("synthetic", 60)
+        denied(args[1:])  # Compilation is not a launch.
+        status(1)
+        call.side_effect = KeyboardInterrupt
+        denied([*args, "--card"])
+        status(2)
+        call.side_effect = subprocess.TimeoutExpired("synthetic", 30)
+        denied([*args, "--card"])
+        status(3)
+    assert manage("install", parent, expected, str(source)) == "ACTIVE"
+    with patch.object(subprocess, "run") as call:
+        denied(args)
+        denied(args[1:])
+        call.assert_not_called()
+    status(3)
+    assert manage("recover", parent, expected) == "RECOVERED"
+    # A missing self-test proof is a failed attempt even after all pipe
+    # exchanges. No raw child output must make it through the check.
+    with patch.dict(check.__globals__, playback=lambda *a, **k: None), patch.object(subprocess, "run") as call:
+        call.return_value.stdout = b"invalid"
+        denied(args[1:])
+        status(1)
+    waze = runpy.run_path(str(ROOT / "tests" / "waze_cli.py"))
+    header = waze["header"]()
+    good = header + waze["banner"](split=True) * 2
+    assert not sample(header + bytes(2 * waze["FRAME_SIZE"]), True)
+    pipe([], False)
+    status(1)
+    pipe(["--pixels"], True)
+    status(0)
+    sample(b"short", False)
+    status(1)
+    waze["check_png"](sample(good, True), True)
+    status(0)
+    for n in (1, 2, 3):
+        sample(b"stop", False)
+        status(n)
+    sample(good, False)
+    status(3)
+    assert manage("recover", parent, expected) == "RECOVERED"
+    status(0)
+    # A clean child exit cannot clear a reservation after its supervisor died.
+    for n in (1, 2, 3):
+        pipe(["--pixels"] if n == 2 else [], False, interrupt=True)
+        status(n)
+    for option in ([], ["--pixels"], ["--card"]):
+        denied([*args, *option])
+    assert manage("recover", parent, expected) == "RECOVERED"
+    status(0)
+    print("Guard passed. Private receiver, banner replay, three failed starts, lock and recovery.")
+
+
 def check_runner(target, expected, checker, home, work, stream):
     # Measure the source and exercise the exact distributed copy separately.
     tool = PACK["CHECKER"]
@@ -178,16 +336,18 @@ def check_runner(target, expected, checker, home, work, stream):
         proc = start.return_value.__enter__.return_value
         proc.wait.return_value = 0
         proc.stdout.read.return_value = b""
+        launch.return_value.stdout = b"F15 card passed.\n"
         original(str(tool), run_name="__main__")
         assert log.getvalue().startswith(fixture["EXPECTED"][0] + "\nMac bench passed.")
         assert "Provider stream passed." in log.getvalue()
-        assert start.call_count == 5 and launch.call_count == 6
+        assert start.call_count == 5 and launch.call_count == 7
         assert "-DF15_TEST_COREVIDEO" in launch.call_args_list[0].args[0]
         assert all(str(sample) not in str(c) and digest not in str(c)
                    for c in start.call_args_list + launch.call_args_list)
-        assert [c.args[0][1:] for c in launch.call_args_list[1:]] == [
+        assert [c.args[0][1:] for c in launch.call_args_list[1:-1]] == [
             ["end"], ["factory"], ["yield"], ["end", "stream"], ["factory", "stream"]]
-        assert [c.kwargs["timeout"] for c in launch.call_args_list[1:]] == [7, 7, 7, 45, 45]
+        assert [c.kwargs["timeout"] for c in launch.call_args_list[1:]] == [7, 7, 7, 45, 45, 15]
+        assert launch.call_args.args[0] == [str(home / "f15-card"), "--self-test"]
     session = runpy.run_path(str(tool))["test_session"]
     with patch.object(subprocess, "Popen") as start:
         child = start.return_value.__enter__.return_value
@@ -244,7 +404,7 @@ def check_candidate(checker, source, expected, work, stream):
     prior = work / "old-kit"
     for folder in (root, prior):
         folder.mkdir(mode=0o700)
-    # Keep a version 2 rollback build. Only the format 3 candidate will run.
+    # Keep a version 2 rollback build. Only the format 4 candidate will run.
     retained = {name: (source / name).read_bytes() for name in RULES["PIPE_FILES"]}
     meta = json.loads(retained["build.json"])
     meta["format"] = 2
@@ -261,6 +421,19 @@ def check_candidate(checker, source, expected, work, stream):
     tool = PACK["CHECKER"]
     trial = ["--trial", str(source), expected]
     upgrade = ["--upgrade", parent, old, str(source), expected]
+    legacy = runpy.run_path(str(tool))["check"]
+    # Older installs retain their original synthetic pipe tests. Only
+    # format 4 can prove the publication outcome for a direct launch.
+    with patch.object(subprocess, "run") as call, patch.dict(legacy.__globals__, playback=lambda *a: None):
+        assert legacy([parent, old]) == (False, None)
+        assert call.call_count == 1
+        try:
+            legacy(["--run", parent, old, "--card"])
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("A legacy build was launched directly")
+    before = (app / RULES["MARKER"]).stat().st_ino
 
     def unchanged():
         assert manage("verify", parent, old) == "VERIFIED"
@@ -391,7 +564,12 @@ def check_install(archive, *, stream):
         command("install", "ACTIVE")
         metadata = json.loads((home / "build.json").read_text())
         assert metadata["arch"] == arch and metadata["vehicle"] is False
-        assert metadata["format"] == json.loads((home / "manifest.json").read_text())["format"] == 3
+        assert metadata["format"] == json.loads((home / "manifest.json").read_text())["format"] == 4
+        assert (home / "f15_card.h").read_bytes() == (ROOT / "src" / "f15_card.h").read_bytes()
+        for prefix, directory, names in (("F15", "f15", ("LICENSE", "NOTICE")),
+                                         ("WAZE", "ftojke", ("LICENSE", "NOTICE", "FONT-LICENSE"))):
+            for name in names:
+                assert (home / (prefix + "-" + name)).read_bytes() == (ROOT / "vendor" / directory / name).read_bytes()
         assert (home / "bench_preflight.py").read_bytes() == (ROOT / "tools" / "bench_preflight.py").read_bytes()
         assert (home / "f15_provider.h").read_bytes() == (ROOT / "src" / "f15_provider.h").read_bytes()
         assert metadata["installer_sha256"] == sha256(installer.read_bytes()).hexdigest()
@@ -413,6 +591,11 @@ def check_install(archive, *, stream):
         runpy.run_path(str(ROOT / "tests" / "run.py"))["check_imports"](receiver)
         version = subprocess.check_output([str(receiver), "--version"], cwd=work, timeout=10)
         assert version.decode() == "f15-receiver 1 " + metadata["build"] + " macOS bench\n"
+        card = home / "f15-card"
+        runpy.run_path(str(ROOT / "tests" / "run.py"))["check_imports"](card)
+        assert subprocess.check_output([str(card), "--version"], cwd=work, timeout=10).decode() == (
+            "f15-card 1 " + metadata["build"] + " macOS bench\n")
+        check_supervision(checker, source, target, expected, home, work)
         check_runner(target, expected, checker, home, work, stream)
         check_candidate(checker, source, expected, work, stream)
         if stream:

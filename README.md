@@ -53,7 +53,9 @@ These desktop tools work on files you already have. Keep private files outside t
 | [Windshield display priority](docs/RECEIVER.md#who-owns-the-display) | **100% passing · bench** / **Beta · vehicle** | The upstream display policy chooses between fresh simulated requests. BMW guidance and competing near turns end the preview. A physical display still needs a verified owner. |
 | [CarPlay provider and display interfaces](docs/PIPE_SDK.md) | **100% passing · bench** | A sender preserves observed route, screen and capture times. The reader handles partial pictures, original deadlines and immediate revocation. Test inputs are synthetic. |
 | [Nonblocking provider](docs/PROVIDER.md) and [My Vehicle status](docs/MY_VEHICLE.md) | **100% passing · bench** / **Beta · vehicle** | Reads and writes progress independently. The Waze row clears on expiry, takeover or disconnect. A real session owner still needs to supply actual route, screen and picture data. |
-| [Mac installer and rollback](docs/BENCH_INSTALL.md) | **100% passing · bench** | Format 3 supports earlier builds, interruption recovery and an [optional combined check](docs/BENCH_INSTALL.md#optional-test-on-your-mac) before the synthetic receiver runs. No vehicle files are installed. |
+| [Visible Waze banner → F15 symbol](docs/WAZE_F15.md) | **Beta · Mac only** | Two agreeing 1440 × 540 observations in full-screen or dashboard view produce an ordinary left or right turn with distance. Ambiguous turns clear the card. Only generated pictures have been tested. |
+| [Mac installer and rollback](docs/BENCH_INSTALL.md) | **100% passing · bench** | Format 4 trials verify the receiver and Waze card before a guarded upgrade. It can still verify and roll back to earlier builds. The [combined check](docs/BENCH_INSTALL.md#optional-test-on-your-mac) can read a private transfer. |
+| [Startup protection](docs/BENCH_INSTALL.md#supervised-starts-and-recovery) | **100% passing · supervised Mac runs** | Three incomplete starts block the next launch. A clean run with a published picture resets the count. No vehicle startup script or boot protection is installed. |
 | [Private backup preflight](docs/PREFLIGHT.md) | **100% passing · offline** | Compare transfer integrity, both framework pairs, saved CarPlay display options and the eight factory menu labels locally. Live screen selection and boot recovery stay unverified. |
 | [Try a candidate or upgrade the Mac kit](docs/BENCH_INSTALL.md#try-a-build-before-selecting-it) | **100% passing · Mac** | Test a temporary build before switching. Keep the prior version for rollback. No vehicle files are written. |
 | [Backup comparison](docs/BACKUP_CHECK.md), [labelled clips](docs/ROUTE_CHECK.md) and [engine menu replay](docs/MENU_REPLAY.md) | **100% passing · offline** | Synthetic copies, true and false turn labels, malformed clips and imported reports across one to eight menu pages. |
@@ -81,15 +83,23 @@ The [CI gate](docs/VERIFICATION.md#coverage-gate) requires **100% line and branc
 
 Choose **Save JSON** on the recovery screen before reloading. The browser tries to keep the latest redacted report. It never uploads it or replays an interrupted action. [Find, export and delete a log](docs/RECOVERY.md).
 
+### Recognize a visible Waze turn
+
+Open [Waze HUD](https://flippylolz.github.io/bmw-f15-waze-hud/#waze) and expand **Waze banner recognition**. The example below comes from the Mac tool processing two synthetic pictures. [Try the replay](docs/WAZE_F15.md) to check the same output on your computer.
+
+![F15 preview of a right turn in 100 m from two synthetic Waze observations](docs/assets/f15-waze-turn.png)
+
+The [ftojke banner reader](https://github.com/ftojke/BMW-iDrive6-CarPlay-HUD/tree/c803d18c03e77c09e36f431811e6d553e2958c1e) and [sukhk527’s F15 drawing code](https://github.com/sukhk527/F15-X5-CarPlay-Plus/tree/62ffe77f1c44b0669f6fb11582586ff6560a8575) are pinned for manual review. This path accepts visible center-screen pictures from an authorized owner. It shares the existing My Vehicle status and handback logic with the secondary provider.
+
 ## Why a separate profile
 
 [LeongKY’s F15 report](https://github.com/LeongKY/HUD-Plus/blob/v1.0.8/docs/F15-Wide-HUD-Field-Guide.md) describes two 286 × 150 image surfaces. [st1ng’s Wraith test](https://github.com/st1ng/clusterhud-service/issues/4#issuecomment-7803169005) showed how to ask the phone for 288 × 150 and preserve the middle 286 columns. We combined those observations in a separate `bmw-f15-6wa` profile and an offline adapter. The upstream `bmw-6wa` profile is unchanged.
 
-**What the tests establish** — the crop, turn-card mask, compression, surface changes and clearing work with the included synthetic images and a simulated display. The encoder matches the HUD Plus reference byte for byte on 55 images.
+**What the tests establish** — the crop, turn-card mask, compression, surface changes and clearing work with the included synthetic images and a simulated display. The encoder matches the HUD Plus reference byte for byte on 59 images, including all four full-screen and dashboard banner examples.
 
 **What remains open** — a real Waze secondary stream, the particular car’s display configuration and physical transport still need independent validation. The F15 report used transmission type 3. The simulated service uses type 2. A pass here cannot establish that the real windshield will show a readable card.
 
-The [upstream refresh job](docs/UPSTREAMS.md) checks all three source projects daily. It preserves the F15 patch and license files. A clean bot PR can merge only after the [two mandatory checks](docs/VERIFICATION.md#change-scan) pass on the proposed commit. The scan covers C/C++, Python, JavaScript and GitHub Actions. A label, branch name or release tag alone never authorises a merge.
+The [upstream refresh job](docs/UPSTREAMS.md) checks three release channels daily. The two banner and drawing pins require manual review. It preserves the F15 patch and license files. A clean bot PR can merge only after the [two mandatory checks](docs/VERIFICATION.md#change-scan) pass on the proposed commit. The scan covers C/C++, Python, JavaScript and GitHub Actions. A label, branch name or release tag alone never authorises a merge.
 
 ## Build and explore
 
@@ -114,4 +124,4 @@ On a developer Mac, run `make -j 4 receiver-test` to see the receiver handle syn
 | Verification and safety | [Backup checklist](docs/BACKUPS.md), [vehicle criteria](docs/VEHICLE_FEATURES.md), [build and tests](docs/VERIFICATION.md) |
 | Maintenance | [Upstream refreshes](docs/UPSTREAMS.md), [notices](SOURCES.md), [change log](CHANGELOG.md) |
 
-This is an independent noncommercial research project. BMW, Apple and Waze have no affiliation with it. The [CarPlay source excerpts](vendor/carplay/NOTICE) carry the [PolyForm Noncommercial 1.0.0 terms](vendor/carplay/LICENSE). See [SOURCES.md](SOURCES.md) for all component notices.
+This is an independent noncommercial research project. BMW, Apple and Waze have no affiliation with it. The [CarPlay excerpts](vendor/carplay/NOTICE), [banner recognizer](vendor/ftojke/LICENSE) and [F15 drawing code](vendor/f15/NOTICE) carry [PolyForm Noncommercial 1.0.0 terms](vendor/carplay/LICENSE) with separate credits for the artwork and typeface. See [SOURCES.md](SOURCES.md) for all component notices.

@@ -109,6 +109,43 @@
     "ref": "v0.5.17",
     "repository": "st1ng/clusterhud-service"
   },
+  "f15": {
+    "blobs": {
+      "LICENSE": "5ecc88cfc4b1cff608ed640efe913c9dd97935c3",
+      "NOTICE": "2c31349c03a678276abbc37817c6230039cc910c",
+      "src/hudglyphs.h": "f209ae19bc61fe5cc259360bf01a9e557fb49a0d",
+      "src/hudshapes.h": "8dd19ab4d5f623887fb1e80b9333273842fa47a6"
+    },
+    "commit": "62ffe77f1c44b0669f6fb11582586ff6560a8575",
+    "custom": {},
+    "ref": "v1.1.0-beta.7",
+    "repository": "sukhk527/F15-X5-CarPlay-Plus"
+  },
+  "ftojke": {
+    "blobs": {
+      "FONT-LICENSE": "9b2ca37b3ffc77391d8b2ebef4a974ef32bf46ea",
+      "LICENSE": "363cee5b8fd3e00817f74635d5810ccbe4bd2ce6",
+      "NOTICE": "998cf4194aba99075f31be3120b2f070964c9cd7",
+      "src/kombi_defs.hpp": "a62811128d167676e56d8d2ba3bb5e44c268f9b2",
+      "src/waze_banner.hpp": "58614e009cc3b112ca2fe0f39d375f01b36e97f3",
+      "src/waze_font_data.hpp": "891ca15a8938a86122738e76f00a1800effc2ec6"
+    },
+    "commit": "c803d18c03e77c09e36f431811e6d553e2958c1e",
+    "custom": {},
+    "ref": "v0.9.2-rc7",
+    "repository": "ftojke/BMW-iDrive6-CarPlay-HUD",
+    "sources": {
+      "FONT-LICENSE": {
+        "commit": "e3a3d4c57d5ecc01453a575621882a384c1995a3",
+        "path": "LICENSE.txt",
+        "ref": "v4.1",
+        "repository": "rsms/inter"
+      },
+      "NOTICE": {
+        "path": "src/most/NOTICE"
+      }
+    }
+  },
   "hudplus": {
     "blobs": {
       "LICENSE": "feb14cc4dab36812be36402b68ddb4485c7d1e74",

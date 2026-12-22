@@ -21,7 +21,10 @@ enum {
     F15_READ_IO_ERROR, F15_READ_REVOKED, F15_READ_INVALID, F15_READ_CLOSED
 };
 
-static inline int f15_read_terminal(uint32_t event) {
+#ifndef __cplusplus
+static
+#endif
+inline int f15_read_terminal(uint32_t event) {
     return event >= F15_READ_END;
 }
 

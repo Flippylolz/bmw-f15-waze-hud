@@ -7,8 +7,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def build_id():
     digest = sha256()
-    files = {ROOT / p for p in ("Makefile", "docs/assets/x5-silver.webp", "vendor/carplay/bar_crop.hpp",
-                                 "vendor/carplay/secondary.hpp", "vendor/clusterhud/src/render/f15_6wa.c")}
+    files = {ROOT / p for p in ("Makefile", "docs/assets/x5-silver.webp", "docs/assets/f15-waze-turn.png",
+                                 "vendor/carplay/bar_crop.hpp",
+                                 "vendor/carplay/secondary.hpp", "vendor/clusterhud/src/render/f15_6wa.c",
+                                 "tests/banner_fixture.hpp", "vendor/f15/src/hudshapes.h",
+                                 "vendor/f15/src/hudglyphs.h", "vendor/ftojke/src/kombi_defs.hpp",
+                                 "vendor/ftojke/src/waze_banner.hpp", "vendor/ftojke/src/waze_font_data.hpp")}
     files.update((ROOT / "hmi" / "my-vehicle").glob("*/*.xml"))
     for subtree in ("src", "tools"):
         files.update(p for p in (ROOT / subtree).rglob("*")

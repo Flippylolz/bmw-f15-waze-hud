@@ -21,7 +21,9 @@ BINS = ("lab", "most", "profiles", "card", "fixturegen", "card_faults", "fixture
         "carplay", "controls", "faults", "idrive", "suite", "host", "host98", "host_rescue",
         "deck_view", "vehicle_dispatch", "recovery", "recovery_io", "replay", "replay_faults", "menu_replay",
         "carplay_host", "carplay_host98", "arbiter_compat", "receiver_reader", "receiver_writer",
-        "provider", "vehicle_guidance", "mac_decoder", "f15-receiver", "receiver_faults")
+        "provider", "vehicle_guidance", "mac_decoder", "f15-receiver", "receiver_faults",
+        "read_banner", "banner_geometry", "v6f1", "card_distance", "waze_flow", "waze_flow_faults",
+        "waze_card_faults", "f15-card")
 
 
 def require(ok, message):
@@ -41,11 +43,16 @@ def command(*args, capture=False, **kwargs):
 def owned_changes():
     """Track inserted/replaced lines, never all pre-existing upstream code."""
     areas = {}
+    for group, diff in runpy.run_path("tools/audit.py")["PATCHES"].items():
+        collect_edits(areas, group, diff.read_text())
+    return areas
+
+
+def collect_edits(areas, group, diff):
     path = None
-    diff = Path("patches/clusterhud-v0.5.17-host.patch").read_text()
     for line in diff.splitlines():
         if line.startswith("+++ b/"):
-            path = "vendor/clusterhud/" + line[6:]
+            path = "vendor/" + group + "/" + line[6:]
             areas[path] = set()
         elif line.startswith("@@"):
             line_no = int(re.search(r"\+(\d+)", line).group(1))
@@ -54,7 +61,6 @@ def owned_changes():
             line_no += 1
         elif line.startswith(" "):
             line_no += 1
-    return areas
 
 
 def instrumented_sources():
@@ -107,10 +113,11 @@ def measured_native():
     # executable lines. The profile is a const data initializer, tested by lookup.
     encoder = "vendor/clusterhud/src/render/f15_6wa.c"
     sources.add(encoder)
-    # Each changed backend and the patched state-file helper must contribute
+    # Each changed backend, state-file helper and reader patch must contribute
     # counters even if a future Makefile edit accidentally omits one.
     required = sources | {path for path in changes if path.startswith("vendor/clusterhud/src/backend/")}
     required.add("vendor/clusterhud/tests/most/test_most.c")
+    required.add("vendor/ftojke/src/waze_banner.hpp")
     def owned(name, row):
         return name in sources or row in changes.get(name, set())
     rows = {k: v for k, v in hits.items() if owned(*k)}
@@ -299,7 +306,7 @@ def run():
             members = command("ar", "-t", str(archive), capture=True).splitlines()
             require([m for m in members if not m.startswith("__.SYMDEF")] ==
                     ["f15_carplay_host.o", "f15_6wa.o", "f15_receiver_reader.o",
-                     "f15_receiver_writer.o", "f15_provider.o", "f15_mac_decoder.o"], "unexpected SDK member")
+                     "f15_receiver_writer.o", "f15_provider.o", "f15_card.o", "f15_mac_decoder.o"], "unexpected SDK member")
             redraw = stage / "build" / "redraw"
             (redraw / "fixtures").mkdir(parents=True)
             command(str(stage / "build" / "fixturegen"), cwd=redraw,

@@ -93,7 +93,7 @@ struct Bench {
   f15_cp_receipt report{};
   Record in;
   uint64_t session=0, started=0, next_tick=0, now=0;
-  bool h264=false, ready=false, pixels=false, ask_key=false;
+  bool h264=false, ready=false, pixels=false, ask_key=false, published=false;
   f15_incident fault{F15_INCIDENT_ABI,F15_AREA_CARPLAY,F15_STAGE_SETUP,F15_REASON_FAILURE,0};
   uint32_t requested=0;
 
@@ -135,6 +135,7 @@ struct Bench {
         output(expiry,sizeof expiry,limit);
         output(display.pixels,FrameBytes,limit);
       }
+      published=true;
     }
     if (ask_key) {
       ask_key=false;
@@ -253,7 +254,8 @@ int main(int argc,char** argv) {
     std::puts("f15-receiver 1 " F15_BUILD_ID " macOS bench");
     return 0;
   }
-  if ((argc!=2 && (argc!=3 || std::strcmp(argv[2],"--announce"))) ||
+  const bool supervised=argc==4 && !std::strcmp(argv[3],"--supervised");
+  if ((argc!=2 && ((argc!=3 && !supervised) || std::strcmp(argv[2],"--announce"))) ||
       (std::strcmp(argv[1],"--stream") && std::strcmp(argv[1],"--pixels"))) {
     std::fputs("Usage: f15-receiver --version | (--stream | --pixels) [--announce]\n",stderr);
     return 2;
@@ -264,8 +266,10 @@ int main(int argc,char** argv) {
     private_pipe(STDIN_FILENO);
     private_pipe(STDOUT_FILENO);
     std::unique_ptr<Bench> bench(new Bench);
-    bench->run(!std::strcmp(argv[1],"--pixels"),argc==3);
-    return 0;
+    bench->run(!std::strcmp(argv[1],"--pixels"),argc>=3);
+    // A valid no-picture handback is neutral for the managed launch
+    // counter. Keep both the original pipe protocol and old CLI exit codes.
+    return supervised && !bench->published ? 3 : 0;
   } catch (const f15_incident& failure) {
     incident=failure;
   } catch (decltype(F15_STAGE_INPUT) stage) {

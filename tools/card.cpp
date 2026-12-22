@@ -1,57 +1,15 @@
 // Single offline frame -> card preview. No device or service connection.
+#include "f15_card_png.hpp"
 #include "f15_player.hpp"
 #include "f15_recovery_file.h"
 #include "render.h"
 #include <csignal>
 #include <cstdio>
 #include <cstring>
-#include <vector>
 #include <unistd.h>
-#include <zlib.h>
 
 namespace {
-using Bytes=std::vector<uint8_t>;
-
-void number(Bytes& out, uint32_t n) {
-  out.push_back(uint8_t(n>>24));
-  out.push_back(uint8_t(n>>16));
-  out.push_back(uint8_t(n>>8));
-  out.push_back(uint8_t(n));
-}
-
-void chunk(Bytes& out,const char* name,const Bytes& data) {
-  number(out,uint32_t(data.size()));
-  size_t offset=out.size();
-  out.insert(out.end(),name,name+4);
-  out.insert(out.end(),data.begin(),data.end());
-  number(out,uint32_t(crc32(0,out.data()+offset,uInt(data.size()+4))));
-}
-
-// An unlit pixel is shown as black. RGB only, no colour management or scaling.
-bool preview(const Bytes& bgra, unsigned width, Bytes& png) {
-  if (bgra.size()!=width*f15::H*4u) return false;
-  png={137,80,78,71,13,10,26,10};
-  Bytes hdr;
-  number(hdr,width);
-  number(hdr,f15::H);
-  hdr.insert(hdr.end(),{8,2,0,0,0});
-  chunk(png,"IHDR",hdr);
-  Bytes raw;
-  for(unsigned y=0;y<f15::H;y++) {
-    raw.push_back(0);
-    for(unsigned x=0;x<width;x++) {
-      auto p=&bgra[(y*width+x)*4];
-      for(int k=2;k>=0;k--) raw.push_back(p[3]<128?0:p[k]);
-    }
-  }
-  uLongf len=compressBound(raw.size());
-  Bytes compressed(len);
-  if (compress2(compressed.data(),&len,raw.data(),raw.size(),9)!=Z_OK) return false;
-  compressed.resize(len);
-  chunk(png,"IDAT",compressed);
-  chunk(png,"IEND",{});
-  return true;
-}
+using f15png::Bytes;
 
 int usage() {
   std::fprintf(stderr,
@@ -121,7 +79,7 @@ int convert(int argc, char** argv, f15_incident& incident) {
   incident.stage=F15_STAGE_ENCODE;
   Bytes out;
   if (raw) out.swap(pixels);
-  else if (!preview(pixels,source?SourceW:W,out)) return failed(incident,1);
+  else if (!f15png::preview(pixels,source?SourceW:W,H,out)) return failed(incident,1);
   incident.stage=F15_STAGE_OUTPUT;
   if (std::fwrite(out.data(),1,out.size(),stdout)!=out.size() || std::fflush(stdout))
     return failed(incident,1);

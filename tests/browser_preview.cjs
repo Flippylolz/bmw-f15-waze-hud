@@ -12,6 +12,8 @@ const { setTimeout: delay } = require('node:timers/promises');
 
 const prefix = '/bmw-f15-waze-hud/';
 const page = fs.readFileSync('docs/cockpit.html');
+const turn = fs.readFileSync('docs/assets/f15-waze-turn.png').toString('base64');
+assert(page.includes('data:image/png;base64,' + turn), 'The native Mac turn is missing');
 const filename = 'BMW-F15-Cockpit.html';
 const mac = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
@@ -208,6 +210,19 @@ async function verify(c, server, folder) {
         get('bmw-language').value=lang;
         get('bmw-language').dispatchEvent(new Event('change'));
         if (get('cap-vehicle').textContent!==(lang==='en'?'My Vehicle':'Мой автомобиль')) return false;
+        get('nav-waze').click();
+        const demo = get('turn-example'), result = get('turn-result');
+        const original = get('projection').src;
+        if (demo.hidden || demo.open || demo.lang!==lang ||
+            get('turn-result-text').textContent!==(lang==='en'?'Turn right in 100 m':'Направо через 100 м')) return false;
+        demo.querySelector('summary').click();
+        await result.decode();
+        if (!demo.open || !fits() || !result.clientWidth || result.naturalWidth!==286 || result.naturalHeight!==150 ||
+            !result.src.startsWith('data:image/png;base64,') || result.getBoundingClientRect().top <
+            get('demo-route').getBoundingClientRect().bottom) return false;
+        demo.querySelector('summary').click();
+        if (demo.open || get('projection').src!==original) return false;
+        get('nav-home').click();
         if (!carousel('media,vehicle,connected')) return false;
         get('bmw-next').click();
         if (!carousel('phone,maps,notices')) return false;
@@ -286,7 +301,7 @@ async function verify(c, server, folder) {
       get('view-toggle').click();
       if (!fits() || get('route-grid').dataset.view !== 'compare') return false;
       get('takeover').click();
-      if (!get('open-png').disabled || !get('frame3').disabled || !get('projection').hidden) return false;
+      if (!get('open-png').disabled || !get('frame3').disabled || !get('projection').hidden || !get('turn-example').hidden) return false;
       get('takeover').click();
       if (!get('projection').hidden || get('frame3').disabled) return false;
       get('frame3').click();
@@ -311,7 +326,7 @@ async function verify(c, server, folder) {
       if (!fits() || !get('photo').open) return false;
       get('blind').click();
       await get('demo-clip').onclick();
-      if (!fits() || get('clip-bar').hidden || get('local-source').hidden || !get('local-hud').hidden) return false;
+      if (!fits() || get('clip-bar').hidden || get('local-source').hidden || !get('local-hud').hidden || !get('turn-example').hidden) return false;
       if (get('reveal-clip').disabled!==true || get('expect-turn').disabled) return false;
       get('open-png').click();
       get('reset').click();
@@ -368,6 +383,15 @@ async function verify(c, server, folder) {
     get(innerWidth>=981 ? 'split-turn' : 'turn-shortcut').click();
     return !get('navigation').hidden && get('recovery').hidden;
   }), 'Offline controls failed');
+  assert(await c.inspect(async () => {
+    const demo = document.getElementById('turn-example');
+    const result = document.getElementById('turn-result');
+    demo.querySelector('summary').click();
+    await result.decode();
+    const visible = demo.open && result.clientWidth > 0 && result.naturalWidth === 286;
+    demo.querySelector('summary').click();
+    return visible;
+  }), 'Offline Waze banner example failed');
   assert(await c.inspect(async () => {
     const get = id => document.getElementById(id);
     get('open-png').click();

@@ -1,5 +1,12 @@
 # Change log
 
+## Waze banner and supervised Mac starts · 2026-12-22
+
+- Combined ftojke’s [banner recognition](docs/WAZE_F15.md) with sukhk527’s F15 symbol geometry. Added two-picture confirmation, turn shape checks, distance validation, original lettering and a C99 interface. Only ordinary left and right turns are enabled. The [offline cockpit](docs/cockpit.html) includes a native result in the English and Russian views.
+- Added [format 4 startup protection](docs/BENCH_INSTALL.md#supervised-starts-and-recovery), an installed card self-test and a private two-sample replay. Three interrupted or failed supervised starts block further launches. A successful handback without a picture leaves earlier failures intact.
+- Kept the three existing release channels unchanged. The two extra source groups are pinned separately. See [source notices](SOURCES.md) for the noncommercial terms and artwork credits.
+- Tested with generated inputs. Live iPhone input, physical HUD output, vehicle installation and head-unit boot recovery remain open.
+
 ## Native Mac picture input · 2026-12-22
 
 - Added [CoreVideo NV12 conversion](docs/MAC_DECODER.md#native-mac-pictures) for an application with a secondary picture source. The sender and the VideoToolbox decoder share checks for size, range, matrix and row stride.

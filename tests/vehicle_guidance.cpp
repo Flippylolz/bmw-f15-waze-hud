@@ -1,6 +1,8 @@
 // C++98 owner with independent visibility and text callbacks. The entry and
 // status adapter here are the same ones a provider owner would call.
 #include "f15_vehicle_guidance.hpp"
+#include "f15_card.h"
+#include "banner_fixture.hpp"
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
@@ -257,7 +259,28 @@ void provider() {
 }
 }
 
+// Real banner recognition and rasterization into the existing My Vehicle
+// model. The same status callback must also relinquish BMW priority.
+static void visible_banner() {
+  Page p;
+  assert(p.app.show(true) && p.app.labels.back()==off);
+  static f15_card card;
+  assert(f15_card_open(&card,29));
+  f15card_test::Banner pixels;
+  for (int i=0;i<5;++i) {
+    p.now+=90;
+    const f15_card_frame f={29,p.now-5,p.now,1,1,1,1440,540,5760};
+    if (i==2) pixels.paint(false,false);
+    const f15_provider_result r=f15_card_push(&card,p.now,&f,pixels.data(),pixels.size());
+    assert(!r.output && !r.length && p.status.accept(r));
+    assert(p.app.labels.back()==(i==0 || i==2 ? off : active));
+  }
+  assert(p.status.accept(f15_card_stop(&card,F15_READ_FACTORY)) && p.app.labels.back()==off);
+  assert(!p.status.accept(event(F15_READ_BITMAP,p.now+1)));
+}
+
 int main() {
+  visible_banner();
   provider();
   timing();
   lifecycle();

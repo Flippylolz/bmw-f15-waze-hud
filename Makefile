@@ -22,15 +22,16 @@ ifeq ($(RELEASE),1)
 endif
 MAC_FRAMEWORKS = -framework VideoToolbox -framework CoreVideo -framework CoreMedia -framework CoreFoundation
 CP_OBJECTS = $(D)/src/f15_carplay_host.o $(D)/$(CH)/src/render/f15_6wa.o \
-    $(D)/src/f15_receiver_reader.o $(D)/src/f15_receiver_writer.o $(D)/src/f15_provider.o
+    $(D)/src/f15_receiver_reader.o $(D)/src/f15_receiver_writer.o $(D)/src/f15_provider.o $(D)/src/f15_card.o
 BENCH_HUD = $(D)/$(CH)/src/svc/arbiter.o $(D)/$(CH)/src/profile/bmw_f15_6wa.o
 ifeq ($(shell uname -s),Darwin)
   CP_OBJECTS += $(D)/src/f15_mac_decoder.o
 endif
 .PHONY: all test check card
 SUITES = controls faults idrive suite host host98 host_rescue deck_view vehicle_dispatch carplay carplay_host carplay_host98 arbiter_compat \
-    receiver_reader receiver_writer provider vehicle_guidance recovery recovery_io
-all: $(D)/lab $(D)/profiles $(D)/most $(D)/card $(D)/replay $(D)/menu_replay $(addprefix $(D)/,$(SUITES))
+    receiver_reader receiver_writer provider vehicle_guidance recovery recovery_io \
+    read_banner banner_geometry v6f1 card_distance waze_flow waze_flow_faults waze_card_faults
+all: $(D)/lab $(D)/profiles $(D)/most $(D)/card $(D)/replay $(D)/menu_replay $(D)/f15-card $(addprefix $(D)/,$(SUITES))
 .PHONY: host-lib check-arm
 host-lib: $(D)/libf15_host.a
 $(D)/libf15_host.a: $(D)/src/f15_host.o $(D)/src/f15_recovery_file.o
@@ -98,8 +99,23 @@ $(D)/tests/carplay_host98.o: tests/carplay_host.c
 	@$(CXX) $(COMMON) -std=c++98 -pedantic-errors -x c++ -MMD -MP -c $< -o $@
 $(D)/carplay_host $(D)/carplay_host98: $(D)/%: $(D)/tests/%.o $(D)/libf15_carplay.a
 	@$(CXX) $(COMMON) $^ -o $@
-$(D)/tools/receiver.o $(D)/tests/receiver_faults.o: $(D)/f15_build.h
-$(D)/tools/receiver.o $(D)/tests/receiver_faults.o: COMMON += -include $(D)/f15_build.h
+BUILD_TAGGED = $(D)/tools/receiver.o $(D)/tests/receiver_faults.o $(D)/tools/waze_card.o $(D)/tests/waze_card_faults.o
+$(BUILD_TAGGED): $(D)/f15_build.h
+$(BUILD_TAGGED): COMMON += -include $(D)/f15_build.h
+CARD_OBJECTS = $(D)/src/f15_card.o $(addprefix $(D)/tests/,read_banner.o v6f1.o card_distance.o waze_flow_faults.o banner_geometry.o)
+# Track the drawing headers even though -MMD omits -isystem dependencies.
+$(CARD_OBJECTS): vendor/ftojke/src/waze_banner.hpp vendor/ftojke/src/waze_font_data.hpp \
+    vendor/ftojke/src/kombi_defs.hpp vendor/f15/src/hudshapes.h vendor/f15/src/hudglyphs.h
+# The reader has a local edit. Use -I so Clang emits its coverage counters.
+$(CARD_OBJECTS): COMMON += -ffp-contract=off -Ivendor/ftojke/src -isystem vendor/f15/src
+$(D)/read_banner $(D)/v6f1 $(D)/card_distance $(D)/waze_flow_faults $(D)/banner_geometry: $(D)/%: $(D)/tests/%.o
+	@$(CXX) $(COMMON) $^ -o $@
+$(D)/waze_flow: $(D)/tests/waze_flow.o $(D)/libf15_carplay.a
+	@$(CXX) $(COMMON) $^ -o $@
+$(D)/f15-card: $(D)/tools/waze_card.o $(D)/libf15_carplay.a $(D)/src/f15_recovery_file.o
+	@$(CXX) $(COMMON) $^ -lz -o $@
+$(D)/waze_card_faults: $(D)/tests/waze_card_faults.o $(D)/libf15_carplay.a
+	@$(CXX) $(COMMON) $^ -lz -o $@
 $(D)/arbiter_compat: $(D)/tests/arbiter_compat.o $(D)/libf15_carplay.a $(BENCH_HUD)
 	@$(CXX) $(COMMON) $^ -o $@
 $(D)/receiver_reader $(D)/receiver_writer $(D)/provider: $(D)/%: $(D)/tests/%.o $(D)/libf15_carplay.a
@@ -115,7 +131,7 @@ receiver-test: receiver $(D)/receiver_faults $(D)/mac_decoder $(D)/card $(D)/rep
 	@python3 -I -B tests/run.py $(D) --receiver
 .PHONY: bench-release bench-package
 bench-release:
-	@$(MAKE) -B D=build-release RELEASE=1 COV=0 SAN=0 receiver
+	@$(MAKE) -B D=build-release RELEASE=1 COV=0 SAN=0 receiver build-release/f15-card
 bench-package: audit bench-release
 	@python3 -I -B tools/bench_package.py
 $(D)/replay: $(D)/tools/replay.o $(D)/$(CH)/src/render/f15_6wa.o $(D)/src/f15_recovery_file.o
@@ -134,7 +150,7 @@ $(D)/%.o: %.c
 $(D)/%.o: %.cpp
 	@mkdir -p $(@D)
 	@$(CXX) $(COMMON) -std=c++14 -MMD -MP -c $< -o $@
-$(D)/lab: $(OBJ) $(D)/vendor/hudplus/src/reference.o $(D)/tests/bench.o $(D)/tests/lab.o $(D)/tests/stream.o
+$(D)/lab: $(OBJ) $(D)/vendor/hudplus/src/reference.o $(D)/tests/bench.o $(D)/tests/lab.o $(D)/tests/stream.o $(D)/src/f15_card.o
 	@$(CXX) $(COMMON) $^ -o $@
 .PHONY: video
 $(D)/video-mac: $(OBJ) $(D)/vendor/hudplus/src/reference.o $(D)/tests/bench.o $(D)/tests/video_mac.o

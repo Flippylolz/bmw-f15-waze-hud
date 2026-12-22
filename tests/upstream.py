@@ -22,7 +22,7 @@ def successor(ref):
     return family + "." + str(int(number) + 1)
 
 
-NEXT = {name: successor(pin["ref"]) for name, pin in PINS.items()}
+NEXT = {name: successor(PINS[name]["ref"]) for name in R["CHANNELS"]}
 MODIFY = {"clusterhud": "src/backend/most_hudterm/draw.c",
           "hudplus": "src/bitmap.h", "carplay": "src/h264sw.h"}
 
@@ -80,6 +80,49 @@ def responder(name, records):
     return patch.object(subprocess, "check_output", side_effect=answer)
 
 
+def test_manual_pins(vendor):
+    """Check all imported bytes, including line endings and the reader's one local edit."""
+    assert set(A["MANUAL"]) == set(PINS) - set(NEXT) == {"f15", "ftojke"}
+    assert set(NEXT) == set(MODIFY) == set(R["REPOSITORY_IDS"])
+    expected = {
+        "f15": {"LICENSE", "NOTICE", "src/hudglyphs.h", "src/hudshapes.h"},
+        "ftojke": {"LICENSE", "NOTICE", "FONT-LICENSE", "src/waze_banner.hpp",
+                   "src/waze_font_data.hpp", "src/kombi_defs.hpp"},
+    }
+    assert PINS["ftojke"]["sources"]["NOTICE"] == {"path": "src/most/NOTICE"}
+    font = PINS["ftojke"]["sources"]["FONT-LICENSE"]
+    assert (font["repository"], font["path"]) == ("rsms/inter", "LICENSE.txt")
+    assert set(A["PATCHES"]) == {"clusterhud", "ftojke"}
+    header = vendor / "ftojke" / "src" / "waze_banner.hpp"
+    local = header.read_bytes()
+    patched = b"in_main[static_cast<size_t>(y - k) * rw]"
+    assert local.count(patched) == 1
+    upstream = local.replace(patched, b"in_main[(y-k)*rw]")
+    assert A["blob"](upstream) == PINS["ftojke"]["blobs"]["src/waze_banner.hpp"]
+    sources = (vendor.parent / "SOURCES.md").read_text()
+    for pin in (PINS["f15"], PINS["ftojke"], font):
+        label = f"https://github.com/{pin['repository']}/tree/{pin['commit']}) | `{pin['ref']}` |"
+        assert sources.count(label) == 1
+    for name in A["MANUAL"]:
+        assert not PINS[name]["custom"] and set(PINS[name]["blobs"]) == expected[name]
+        for notice in ("LICENSE", "NOTICE"):
+            lines = (vendor / name / notice).read_text().splitlines()
+            assert all(line.strip() in sources for line in lines if line.strip().startswith("Required Notice:"))
+        for path in PINS[name]["blobs"]:
+            file = vendor / name / path
+            original = file.read_bytes()
+            # Keep the hunk applicable so we exercise the original blob comparison too.
+            file.write_bytes(original.replace(b"\r\n", b"\n", 1) if b"\r\n" in original else original + b"\n")
+            try:
+                A["check"](vendor)
+            except AssertionError as error:
+                assert error.args[0][:2] == (name, "Upstream file mismatch")
+            else:
+                raise AssertionError(f"Undetected change in {name}/{path}")
+            file.write_bytes(original)
+    A["check"](vendor)
+
+
 def test_refresh():
     count = 0
 
@@ -116,6 +159,7 @@ def test_refresh():
             shutil.copyfile(ROOT / "SOURCES.md", root / "SOURCES.md")
             return root
 
+        test_manual_pins(checkout("manual") / "vendor")
         for name in NEXT:
             root = checkout(name)
             old = A["inventory"](root)

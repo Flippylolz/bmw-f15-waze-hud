@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import runpy
 import stat
+import subprocess
 import sys
 import tempfile
 from unittest.mock import patch
@@ -32,7 +33,8 @@ def check(*args, expect=REFUSED, cli=False):
                     result = error.code
         else:
             result = CODE["main"](args)
-    assert result == (2 if expect == REFUSED else 0)
+    refused = expect == REFUSED or expect.startswith(("BLOCKED ", "INTERRUPTED "))
+    assert result == (2 if refused else 0)
     assert stdout.getvalue() == expect + "\n" and not stderr.getvalue()
 
 
@@ -40,10 +42,11 @@ def sha(body):
     return hashlib.sha256(body).hexdigest()
 
 
-def package(folder, rev, version=3):
+def package(folder, rev, version=4):
     source = folder / rev
     source.mkdir(mode=0o700)
-    inventory = {1: CODE["LEGACY_FILES"], 2: CODE["PIPE_FILES"], 3: CODE["FILES"]}[version]
+    inventory = {1: CODE["LEGACY_FILES"], 2: CODE["PIPE_FILES"],
+                 3: CODE["PROVIDER_FILES"], 4: CODE["FILES"]}[version]
     data = {name: (rev + "\0" + name).encode("ascii") for name in inventory}
     files = {k: {"bytes": len(v), "sha256": sha(v)} for k, v in data.items()}
     manifest = json.dumps({"format": version, "files": files}, sort_keys=True, separators=(",", ":"))
@@ -76,7 +79,7 @@ def cycle(parent, app, first, second, third):
     for path in one.iterdir():
         installed = app / a / path.name
         assert path.read_bytes() == installed.read_bytes() and not path.samefile(installed)
-        mode = 0o700 if path.name == "f15-receiver" else 0o600
+        mode = 0o700 if path.name in ("f15-receiver", "f15-card") else 0o600
         assert stat.S_IMODE(installed.stat().st_mode) == mode
     initial = snapshot(parent)
     stamps = [CODE["stamp"](p.stat()) for p in (app, app / "current", app / a)]
@@ -190,6 +193,313 @@ def guarded_install(base, parent, app, first, second):
     assert not app.exists()
 
 
+def no_launch(parent, digest):
+    start = runpy.run_path(str(TOOL))["supervised_start"]
+    try:
+        with start(str(parent), digest):
+            raise AssertionError("Unexpected launch")
+    except (ValueError, OSError):
+        pass
+
+
+def abrupt_start(parent, digest, phase):
+    # Exit without unwinding the supervisor, either just before the atomic
+    # rename or once the attempt is reserved. No fixture payload is run.
+    abrupt = ("import os,runpy,sys\n"
+              "supervise=runpy.run_path(sys.argv[1])['supervised_start']\n"
+              "if sys.argv[4]=='stage': os.replace=lambda *args,**kwargs: os._exit(72)\n"
+              "with supervise(sys.argv[2], sys.argv[3]): os._exit(73)\n")
+    result = subprocess.run([sys.executable, "-I", "-B", "-c", abrupt, str(TOOL), str(parent), digest, phase],
+                            timeout=15, capture_output=True)
+    assert result.returncode == (72 if phase == "stage" else 73)
+    assert not result.stdout and not result.stderr
+
+
+def managed_starts(parent, app, first, second):
+    start = CODE["supervised_start"]
+    _, a = first
+    _, b = second
+    current = app / "current"
+    chain = str(parent)
+    no_launch(parent, a)
+    check("install", parent, *first, expect="ACTIVE")
+    check("status", parent, a, expect="READY 0/3", cli=True)
+    check("recover", parent, a, expect="RECOVERED")
+    check("status", parent, b)
+    no_launch(parent, b)
+    initial = snapshot(parent)
+
+    # A supervised check holds the install lock, including during clean close.
+    # Even a successful spawn or a context that exits normally is insufficient.
+    try:
+        with start(chain, a):
+            assert current.read_bytes() == (a + " pending 1\n").encode()
+            assert stat.S_IMODE(current.stat().st_mode) == 0o600
+            no_launch(parent, a)
+            for command in ("verify", "recover", "status", "rollback", "remove"):
+                check(command, parent, a)
+            check("install", parent, *second)
+            other = subprocess.run([sys.executable, "-I", "-B", str(TOOL), "recover", chain, a],
+                                   text=True, capture_output=True, timeout=15)
+            assert other.returncode == 2 and other.stdout.strip() == REFUSED and not other.stderr
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Missing playback evidence was accepted")
+    check("status", parent, a, expect="READY 1/3")
+
+    abrupt_start(parent, a, "reserved")
+    check("status", parent, a, expect="READY 2/3", cli=True)
+
+    try:
+        with start(chain, a) as healthy:
+            healthy()
+            raise KeyboardInterrupt
+    except KeyboardInterrupt:
+        pass
+    check("status", parent, a, expect="BLOCKED 3/3", cli=True)
+    blocked = snapshot(parent)
+    no_launch(parent, a)
+    check("verify", parent, a, expect="VERIFIED")
+    check("recover", parent, b)
+    check("install", parent, *first, expect="ACTIVE")
+    check("rollback", parent, a, expect="ACTIVE")
+    assert snapshot(parent) == blocked
+
+    # An ordinary install must not silently forgive a blocked receiver.
+    check("install", parent, *second, expect="ACTIVE")
+    check("status", parent, b, expect="BLOCKED 3/3")
+    no_launch(parent, b)
+    check("rollback", parent, a, expect="ACTIVE")
+    check("status", parent, a, expect="READY 0/3")
+    check("remove", parent, b, expect="REMOVED")
+    assert snapshot(parent) == initial
+
+    for _ in range(3):
+        try:
+            with start(chain, a):
+                raise RuntimeError("failed playback")
+        except RuntimeError:
+            pass
+    check("status", parent, a, expect="BLOCKED 3/3")
+    playback = app / a / "f15-receiver"
+    original = playback.read_bytes()
+    playback.write_bytes(b"modified")
+    check("recover", parent, a)
+    playback.write_bytes(original)
+    assert snapshot(parent) == blocked
+    check("recover", parent, a, expect="RECOVERED", cli=True)
+    assert snapshot(parent) == initial
+
+    # A reported success cannot erase an attempt after a retained file changed.
+    try:
+        with start(chain, a) as healthy:
+            playback.write_bytes(b"altered during check")
+            healthy()
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("A changed installation passed clean close")
+    playback.write_bytes(original)
+    check("status", parent, a, expect="READY 1/3")
+    with start(chain, a) as healthy:
+        healthy()
+        assert current.read_bytes() == (a + " pending 2\n").encode()
+    assert snapshot(parent) == initial
+
+    # Neither a renamed parent nor the same marker written to a replacement
+    # directory can claim the supervised start's clean close.
+    moved = parent.with_name("moved")
+    try:
+        with start(chain, a) as healthy:
+            parent.rename(moved)
+            parent.mkdir(mode=0o700)
+            healthy()
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("A moved parent cleared its pending attempt")
+    assert not list(parent.iterdir())
+    parent.rmdir()
+    moved.rename(parent)
+    check("status", parent, a, expect="READY 1/3")
+    check("recover", parent, a, expect="RECOVERED")
+    assert snapshot(parent) == initial
+
+    # A malformed or incomplete record stays untouched even on recovery.
+    for ending in (" pending 0\n", " pending 4\n", " pending 01\n", " pending 1", " pending",
+                   " ", " pending 1\n\n", "\n1\n", " pending -1\n", " pending 1\0"):
+        malformed = (a + ending).encode()
+        current.write_bytes(malformed)
+        no_launch(parent, a)
+        check("recover", parent, a)
+        check("status", parent, a)
+        assert current.read_bytes() == malformed
+    current.write_bytes((a + "\n").encode())
+    assert snapshot(parent) == initial
+    check("remove", parent, a, expect="REMOVED")
+
+
+def staged_starts(parent, app, first, second):
+    _, a = first
+    _, b = second
+    staged = app / ".next"
+    clean = (a + "\n").encode()
+    check("install", parent, *second, expect="ACTIVE")
+    check("install", parent, *first, expect="ACTIVE")
+    baseline = snapshot(parent)
+
+    abrupt_start(parent, a, "stage")
+    before = snapshot(parent)
+    check("status", parent, a, expect="INTERRUPTED 0/3", cli=True)
+    no_launch(parent, a)
+    check("recover", parent, b)
+    check("rollback", parent, b)
+    check("remove", parent, b)
+    assert snapshot(parent) == before
+    check("recover", parent, a, expect="RECOVERED", cli=True)
+    assert snapshot(parent) == baseline
+
+    # Partial writes, a pending version switch and impossible transitions
+    # are not recoverable guard records, even with a trusted active digest.
+    for body in (b"", b"partial", clean, (a + " pending 2\n").encode(), (b + "\n").encode()):
+        staged.write_bytes(body)
+        staged.chmod(0o600)
+        before = snapshot(parent)
+        for command in ("status", "recover"):
+            check(command, parent, a)
+        no_launch(parent, a)
+        assert snapshot(parent) == before
+        staged.unlink()
+
+    for attempts in (1, 2, 3):
+        (app / "current").write_bytes((a + f" pending {attempts}\n").encode())
+        staged.write_bytes(clean)
+        staged.chmod(0o644)
+        check("recover", parent, a)
+        staged.chmod(0o600)
+        check("status", parent, a, expect=f"INTERRUPTED {attempts}/3")
+        no_launch(parent, a)
+        receiver = app / b / "f15-receiver"
+        original = receiver.read_bytes()
+        receiver.write_bytes(b"changed")
+        check("recover", parent, a)
+        assert staged.read_bytes() == clean
+        receiver.write_bytes(original)
+        check("recover", parent, a, expect="RECOVERED")
+        assert snapshot(parent) == baseline
+
+    check("remove", parent, b, expect="REMOVED")
+    check("remove", parent, a, expect="REMOVED")
+
+
+def no_image_starts(parent, app, first):
+    start = CODE["supervised_start"]
+    _, digest = first
+    check("install", parent, *first, expect="ACTIVE")
+    initial = snapshot(parent)
+    record = app / "current"
+    for attempts in (0, 1, 2):
+        baseline = snapshot(parent)
+        with start(str(parent), digest) as healthy:
+            assert os.path.samestat(os.fstat(healthy.lock_fd), parent.stat())
+            healthy(published=False)
+            assert record.read_bytes() == (digest + f" pending {attempts + 1}\n").encode()
+            check("recover", parent, digest)
+        assert snapshot(parent) == baseline
+        check("status", parent, digest, expect=f"READY {attempts}/3")
+        # A second callback, a non-boolean flag, or an interruption after a
+        # no-image report must keep the entire pending attempt on disk.
+        try:
+            with start(str(parent), digest) as healthy:
+                if attempts == 0:
+                    healthy(False)
+                    healthy(True)
+                elif attempts == 1:
+                    healthy(0)
+                else:
+                    healthy(False)
+                    raise KeyboardInterrupt
+        except (ValueError, KeyboardInterrupt):
+            pass
+        else:
+            raise AssertionError("Invalid close accepted")
+
+    check("status", parent, digest, expect="BLOCKED 3/3")
+    no_launch(parent, digest)
+    staged = app / ".next"
+    # A same-build staged return from 3 to 2 can be explicitly recovered.
+    # A jump from 3 to 1 could never be produced by a no-image completion.
+    staged.write_bytes((digest + " pending 1\n").encode())
+    staged.chmod(0o600)
+    check("status", parent, digest)
+    check("recover", parent, digest)
+    assert staged.read_bytes() == (digest + " pending 1\n").encode()
+    staged.write_bytes((digest + " pending 2\n").encode())
+    check("status", parent, digest, expect="INTERRUPTED 3/3")
+    check("recover", parent, digest, expect="RECOVERED")
+    assert snapshot(parent) == initial
+    check("remove", parent, digest, expect="REMOVED")
+
+
+def interrupted_starts(parent, app, first):
+    start = CODE["supervised_start"]
+    _, digest = first
+    check("install", parent, *first, expect="ACTIVE")
+
+    def interrupted(*args, **kwargs):
+        if committed:
+            os.replace(*args, **kwargs)
+        raise KeyboardInterrupt
+
+    def power_error(fd):
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            raise OSError
+        os.fsync(fd)
+
+    for committed in (False, True):
+        with patch.dict(SCOPE, os=Shim(replace=interrupted)):
+            try:
+                with start(str(parent), digest):
+                    raise AssertionError("Launched after interrupted reservation")
+            except KeyboardInterrupt:
+                pass
+        assert not (app / ".next").exists()
+        check("status", parent, digest, expect=f"READY {int(committed)}/3")
+    with patch.dict(SCOPE, os=Shim(fsync=power_error)):
+        try:
+            with start(str(parent), digest):
+                raise AssertionError("Launched without syncing directory")
+        except OSError:
+            pass
+    check("status", parent, digest, expect="READY 2/3")
+
+    # A failed clear keeps the third attempt. A later interrupted removal
+    # must restore the blocked selector byte for byte.
+    committed = False
+    replace = os.replace
+
+    def stop_after_start(*args, **kwargs):
+        if (app / "current").read_bytes().endswith(b" pending 3\n"):
+            interrupted(*args, **kwargs)
+        replace(*args, **kwargs)
+
+    with patch.dict(SCOPE, os=Shim(replace=stop_after_start)):
+        try:
+            with start(str(parent), digest) as healthy:
+                healthy()
+        except KeyboardInterrupt:
+            pass
+    check("status", parent, digest, expect="BLOCKED 3/3")
+    blocked = snapshot(parent)
+    with patch.dict(SCOPE, os=Shim(rmdir=interrupted)):
+        check("remove", parent, digest)
+    assert snapshot(parent) == blocked
+    no_launch(parent, digest)
+    check("remove", parent, digest, expect="REMOVED")
+    assert not app.exists()
+
+
 def unsafe(base, parent, app, source, digest):
     check(cli=True)
     check("install", parent, digest)
@@ -231,7 +541,7 @@ def bad_source(parent, app, source, digest):
     manifest = source / "manifest.json"
     original = manifest.read_bytes()
     for bad in (b"", b"x" * 4097, original + b"\n", original.replace(b'"bytes":', b'"bytes":0,"bytes":'),
-                original.replace(b'"format":3', b'"format":2'), original.replace(b"LICENSE", b"../name")):
+                original.replace(b'"format":4', b'"format":3'), original.replace(b"LICENSE", b"../name")):
         assert bad != original
         manifest.write_bytes(bad)
         check("install", parent, source, sha(bad))
@@ -463,7 +773,8 @@ def replaced_during_removal(base, first):
 def previous_builds(base, parent, app, newer):
     legacy = package(base, "old", version=1)
     pipes = package(base, "pipes", version=2)
-    builds = (legacy, pipes, newer)
+    provider = package(base, "provider", version=3)
+    builds = (legacy, pipes, provider, newer)
     for build in builds:
         check("install", parent, *build, expect="ACTIVE")
     for _, digest in builds:
@@ -475,6 +786,8 @@ def previous_builds(base, parent, app, newer):
     for rev, extras in enumerate((
         ("f15_receiver_reader.h", "f15_receiver_writer.h", "receiver_check.c", "PIPE_SDK.md"),
         ("f15_provider.h", "PROVIDER.md", "bench_preflight.py", "PREFLIGHT.md"),
+        ("f15_card.h", "WAZE_F15.md", "WAZE-LICENSE", "WAZE-FONT-LICENSE", "WAZE-NOTICE",
+         "F15-LICENSE", "F15-NOTICE", "f15-card"),
     ), 1):
         older, _ = builds[rev - 1]
         updated, _ = builds[rev]
@@ -509,6 +822,10 @@ if __name__ == "__main__":
         first, second, third = (package(base, name) for name in ("alpha", "beta", "gamma"))
         originals = [snapshot(root) for root, _ in (first, second, third)]
         guarded_install(base, parent, app, first, second)
+        managed_starts(parent, app, package(base, "guard-provider", version=3), second)
+        staged_starts(parent, app, first, second)
+        no_image_starts(parent, app, first)
+        interrupted_starts(parent, app, first)
         previous_builds(base, parent, app, first)
         interrupted_removals(parent, app, first, second)
         replaced_during_removal(base, first)
