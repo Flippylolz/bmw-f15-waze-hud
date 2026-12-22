@@ -116,6 +116,80 @@ class Shim:
         return getattr(os, name)
 
 
+def guarded_install(base, parent, app, first, second):
+    prior = package(base, "predecessor", version=2)
+    _, old = prior
+    _, a = first
+    _, b = second
+
+    def switch(build, active, command="install"):
+        source, digest = build
+        return CODE["manage"](command, str(parent), digest, str(source), expected_active=active)
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("Mutation before predecessor verification")
+
+    def refuse(build, active, command="install"):
+        before = snapshot(parent)
+        guarded = Shim(mkdir=unexpected, replace=unexpected, unlink=unexpected, rmdir=unexpected)
+        with patch.dict(SCOPE, os=guarded, write=unexpected):
+            try:
+                switch(build, active, command)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Accepted invalid predecessor or command")
+        assert snapshot(parent) == before
+
+    # Neither a missing tree nor an empty one can serve as a predecessor.
+    refuse(first, old)
+    app.mkdir(mode=0o700)
+    refuse(first, old)
+    app.rmdir()
+    check("install", parent, *prior, expect="ACTIVE")
+    for wrong in ("", old.upper(), old + "\n", old.encode(), False, UNKNOWN):
+        refuse(first, wrong)
+    refuse(prior, old)
+    for command in ("verify", "rollback", "remove"):
+        refuse(first, old, command)
+    # A matching selector alone cannot authorize an upgrade.
+    receiver = app / old / "f15-receiver"
+    original = receiver.read_bytes()
+    receiver.write_bytes(b"changed")
+    refuse(first, old)
+    receiver.write_bytes(original)
+
+    assert switch(first, old) == "ACTIVE"
+    check("verify", parent, a, expect="VERIFIED")
+    refuse(second, old)  # retained, but no longer active
+    refuse(first, old)   # already selected by an earlier call
+    assert switch(prior, a) == "ACTIVE"
+    check("verify", parent, old, expect="VERIFIED")
+
+    def interrupted(*args, **kwargs):
+        if committed:
+            os.replace(*args, **kwargs)
+        raise KeyboardInterrupt
+
+    before = snapshot(parent)
+    for committed in (False, True):
+        with patch.dict(SCOPE, os=Shim(replace=interrupted)):
+            try:
+                switch(second, old)
+            except KeyboardInterrupt:
+                pass
+            else:
+                raise AssertionError("Expected an interrupted switch")
+        if not committed:
+            assert snapshot(parent) == before
+        check("verify", parent, b if committed else old, expect="VERIFIED")
+    refuse(second, old)
+    check("rollback", parent, old, expect="ACTIVE")
+    for digest in (b, a, old):
+        check("remove", parent, digest, expect="REMOVED")
+    assert not app.exists()
+
+
 def unsafe(base, parent, app, source, digest):
     check(cli=True)
     check("install", parent, digest)
@@ -434,6 +508,7 @@ if __name__ == "__main__":
         app = parent / "f15-carplay-bench"
         first, second, third = (package(base, name) for name in ("alpha", "beta", "gamma"))
         originals = [snapshot(root) for root, _ in (first, second, third)]
+        guarded_install(base, parent, app, first, second)
         previous_builds(base, parent, app, first)
         interrupted_removals(parent, app, first, second)
         replaced_during_removal(base, first)

@@ -238,10 +238,14 @@ def remove(parent, app, version, sole):
         os.rmdir(APP, dir_fd=parent)
 
 
-def manage(command, parent_path, expected, source=None):
+def manage(command, parent_path, expected, source=None, *, expected_active=None):
+    """Optionally require the reviewed predecessor before switching an installation."""
     require(command in ("install", "verify", "rollback", "remove"))
     require(os.geteuid() != 0 and os.geteuid() == os.getuid())
     require(re.fullmatch("[0-9a-f]{64}", expected))
+    if expected_active is not None:
+        require(command == "install" and isinstance(expected_active, str))
+        require(re.fullmatch("[0-9a-f]{64}", expected_active) and expected_active != expected)
     with ExitStack() as opened, ExitStack() as cleanup:
         parent, chain = opened.enter_context(root(parent_path))
         private(os.fstat(parent), 0o700)
@@ -255,11 +259,14 @@ def manage(command, parent_path, expected, source=None):
         if not exists:
             if command == "remove":
                 return "ABSENT"
-            require(command == "install")
+            require(command == "install" and expected_active is None)
             os.mkdir(APP, 0o700, dir_fd=parent)
             cleanup.callback(os.rmdir, APP, dir_fd=parent)
         app = opened.enter_context(directory(parent, APP))
         active, known = versions(app) if exists else (None, set())
+        # Compare under the lock after verifying every retained build and
+        # before either staging files or treating the selection as a no-op.
+        require(expected_active is None or active == expected_active)
         if command == "remove":
             if expected not in known:
                 return "ABSENT"

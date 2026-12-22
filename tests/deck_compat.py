@@ -68,7 +68,7 @@ def run(option):
         run_step([folder / "provider"])
         print("Provider HMI passed expiry, hide and return, and loss of guidance.")
         if sys.platform == "darwin":
-            session = runpy.run_path(str(ROOT / "tools/bench_check.py"))["test_session"]
+            session = runpy.run_path(str(ROOT / "tools/bench_check.py"))["playback"]
             settings = {"cwd": folder, "env": {"PATH": "/usr/bin:/bin", "TMPDIR": str(folder)}}
             for terminal in ("end", "factory", "yield"):
                 session(receiver, folder / "provider", terminal, settings)

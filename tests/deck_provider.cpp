@@ -32,20 +32,16 @@ void label(bool active) {
   fake_updates.clear();
 }
 
-struct Menu {
-  uint64_t now;
-  Entry entry;
+// The same registered menu entry and clock outlive each private pipe.
+struct Session {
+  uint64_t& now;
+  Entry& entry;
   Status status;
   unsigned turns,withdrawals,terminal;
   bool active;
 
-  explicit Menu(bmw::PluginApp& app)
-    : now(0),entry(app,now),status(entry,now),turns(0),withdrawals(0),terminal(0),active(false) {
-    fake_reset();
-    f15_config config=f15_config_init();
-    config.submit=writeSetting;
-    config.clear_eligible=clearFault;
-    CHECK(entry.onInit(1,config));
+  Session(Entry& target,uint64_t& clock)
+    : now(clock),entry(target),status(entry,now),turns(0),withdrawals(0),terminal(0),active(false) {
     show(true);
   }
   void show(bool visible) {
@@ -88,14 +84,14 @@ struct Menu {
 // Drive exact timer boundaries on every platform. Only receiver replies and
 // source observations are scripted. The Mac run below uses the real pipes.
 struct Script {
-  Menu& menu;
+  Session& menu;
   uint64_t& now;
   f15_provider& wire;
   f15_rx_route route;
 
-  Script(Menu& entry,f15_provider& s) : menu(entry),now(entry.now),wire(s),route() {
-    now=100;
-    route.observed.session=17;
+  Script(Session& entry,f15_provider& s,uint64_t session) : menu(entry),now(entry.now),wire(s),route() {
+    ++now;
+    route.observed.session=session;
     route.observed.stream=F15_RX_STREAM;
     route.observed.ms=now;
     route.app=F15_RX_WAZE;
@@ -111,18 +107,21 @@ struct Script {
     menu.receive(r);
     menu.receive(f15_provider_sent(&wire,now,r.length));
   }
-  void reply(const void *p,size_t n,unsigned event) {
+  f15_provider_result reply(const void *p,size_t n,unsigned event) {
     const f15_provider_result r=f15_provider_read(&wire,now,static_cast<const uint8_t*>(p),n);
     CHECK(r.display.consumed==n && r.display.event==event);
+    if (event==F15_READ_BITMAP)
+      CHECK(n==F15_READ_BYTES && r.display.bgra && !std::memcmp(r.display.bgra,p,n));
     menu.receive(r);
+    return r;
   }
   void observe() {
     route.observed.ms=now;
     const f15_rx_screen screen={route.observed,1,F15_RX_NORMAL,1,1,1,1,288,150,286,150,0,0};
     send(f15_provider_observe(&wire,now,&route,&screen));
   }
-  void turn() {
-    static const uint8_t input[64800]={16},output[F15_READ_BYTES]={208,208,208,255};
+  void beginTurn() {
+    static const uint8_t input[64800]={16};
     route.observed.ms=++now;
     const f15_rx_frame frame={route.observed,F15_RX_SECONDARY,sizeof input};
     send(f15_provider_frame(&wire,now,&route,&frame,input,sizeof input));
@@ -130,7 +129,33 @@ struct Script {
     uint8_t head[15]={'b','i','t','m','a','p','\n'};
     for (unsigned i=0;i<8;++i) head[7+i]=uint8_t(deadline>>(56-8*i));
     reply(head,sizeof head,F15_READ_NONE);
+  }
+  void turn() {
+    static const uint8_t output[F15_READ_BYTES]={208,208,208,255};
+    beginTurn();
     reply(output,sizeof output,F15_READ_BITMAP);
+  }
+  f15_provider_result interrupt() {
+    static const uint8_t first[F15_READ_BYTES]={32,64,96,255};
+    static uint8_t fragment[F15_READ_BYTES/2];
+    std::memset(fragment,128,sizeof fragment);
+    beginTurn();
+    f15_provider_result late=reply(first,sizeof first,F15_READ_BITMAP);
+    // Use the verified fixture for a delayed callback. Provider spans
+    // are borrowed only until the next API call.
+    CHECK(!late.output && !late.length);
+    late.display.bgra=first;
+    beginTurn();
+    const f15_provider_result partial=reply(fragment,sizeof fragment,F15_READ_NONE);
+    CHECK(partial.display.bgra && !std::memcmp(partial.display.bgra,first,sizeof first));
+    CHECK(menu.active && menu.turns==1 && !menu.withdrawals && now<late.display.expires_ms);
+    const f15_provider_result lost=f15_provider_abort(&wire,F15_READ_EOF);
+    CHECK(lost.display.clear && !lost.display.bgra && !lost.display.expires_ms);
+    CHECK(!lost.wake_ms && !lost.output && !lost.length && !f15_provider_deadline(&wire));
+    menu.receive(lost);
+    CHECK(menu.terminal==F15_READ_EOF && !menu.active && menu.withdrawals==1);
+    CHECK(menu.entry.disconnect() && !menu.entry.selected());
+    return late;
   }
   void run() {
     const uint64_t expiry=now+F15_RX_MAX_AGE_MS;
@@ -156,7 +181,23 @@ struct Script {
   }
 };
 
-Menu *running;
+void reconnect(Entry& entry,uint64_t& now) {
+  static f15_provider original,fresh;
+  Session previous(entry,now);
+  const f15_provider_result late=Script(previous,original,17).interrupt();
+  Session current(entry,now);
+  Script next(current,fresh,18);
+  // The retired callback would still be fresh by time alone. It must not
+  // light the new session's label or resurrect either old picture.
+  CHECK(now<late.display.expires_ms && !previous.status.accept(late));
+  CHECK(fake_updates.empty() && fake_posts.empty());
+  const f15_provider_result idle=next.reply(0,0,F15_READ_NONE);
+  CHECK(!idle.display.bgra && !idle.display.expires_ms && !current.active);
+  next.run();
+  current.close();
+}
+
+Session *running;
 } // namespace
 
 // The synthetic C99 pipe driver keeps ownership of both endpoints. Its
@@ -174,21 +215,28 @@ extern "C" void f15_test_hmi(const f15_provider_result *result,uint64_t now) {
 
 int main(int argc,char **argv) {
   bmw::IDispatcher dispatcher;
-  bmw::Bundle config,resources;
+  bmw::Bundle metadata,resources;
   bmw::RHMIInterfaceVersion version={1u};
-  bmw::PluginApp app(dispatcher,bmw::BasicString<char>("Waze HUD"),1u,0u,version,config,resources);
-  Menu menu(app);
+  bmw::PluginApp app(dispatcher,bmw::BasicString<char>("Waze HUD"),1u,0u,version,metadata,resources);
+  uint64_t now=100;
+  Entry entry(app,now);
+  fake_reset();
+  f15_config config=f15_config_init();
+  config.submit=writeSetting;
+  config.clear_eligible=clearFault;
+  CHECK(entry.onInit(1,config));
   if (argc==1) {
-    static f15_provider wire;
-    Script(menu,wire).run();
+    reconnect(entry,now);
+    std::puts("Waze status cleared on mid-picture EOF and resumed on a fresh route.");
   } else {
+    Session menu(entry,now);
     running=&menu;
     CHECK(f15_receiver_test(argc,argv)==0);
     running=0;
     const unsigned expected=!std::strcmp(argv[1],"factory") ? F15_READ_FACTORY :
                             !std::strcmp(argv[1],"yield") ? F15_READ_YIELD : F15_READ_END;
     CHECK(menu.terminal==expected && menu.turns==2 && menu.withdrawals==2);
+    menu.close();
   }
-  menu.close();
   return 0;
 }
