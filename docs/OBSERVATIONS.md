@@ -7,7 +7,7 @@
 ## Before any changes
 
 - [ ] Record the My Vehicle menu below while parked. No ENET connection is needed.
-- [ ] Verify available BimmerCode exports and independent copies privately. List any missing modules.
+- [ ] Compare the available development files and verify the copy on separate encrypted storage.
 - [ ] Verify the iDrive backup covers the current installation and document how to recover if it fails to boot.
 
 ### Factory My Vehicle (Мой автомобиль)
@@ -44,7 +44,7 @@ Use as many rows as the menu needs. Keep the existing order even if it differs f
 - Original options for HUD and cluster, current cluster, retrofits — unknown
 - Main menu, language, controller, return focus and split screen — unknown
 - iOS, Waze, connection type and full screen — unknown
-- BimmerCode app version, available module names and export coverage — unknown
+- Scope of files available for offline testing and known omissions — unknown
 - BimmerLink app version, modules read successfully, failed reads — unknown
 - bootmod3 saved configuration vs connected readback, supported choices — unknown
 - Existing CarPlay provider or modifications, version and recovery source — unknown
@@ -71,7 +71,7 @@ Use a separate row for every transition. Copy rows as needed. If cancelled or ab
 - Known display gaps, competing overlays or stale output — unknown
 - Test revision, duplicate run results, separate held-out sample — unknown
 - Missed or unexpected cards, withdrawal time, untested transitions — unknown
-- Dated coding copies verified separately — unknown
+- Independent copy verified on separate offline storage — unknown
 - Head-unit originals and pre-existing changes recoverable — unknown
 - Approved rollback and recovery contact available privately — unknown
 - Missing evidence and next read-only action — unknown

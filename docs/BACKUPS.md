@@ -1,6 +1,6 @@
 # Before changing a vehicle
 
-Start with the [parked observation guide](CAPTURE.md) and its [blank worksheet](OBSERVATIONS.md). Save any existing BimmerCode exports before starting another session. Coding data and diagnostic reports cover only part of the evidence needed for recovery.
+Start with the [parked observation guide](CAPTURE.md) and its [blank worksheet](OBSERVATIONS.md). Offline testing requires no coding export. Check recovery for the existing installation separately.
 
 **Keep the first session read-only.** Make a separate private backup on your computer, verify it, and stop to review recovery options before authorising a change. The offline demo, CI and source refreshes never access a car. They cannot back up iDrive or the engine computer.
 

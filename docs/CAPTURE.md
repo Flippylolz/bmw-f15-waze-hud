@@ -9,15 +9,15 @@
 Track each item in your own copy of the [private checklist and menu table](OBSERVATIONS.md#before-any-changes).
 
 - [ ] **My Vehicle (Мой автомобиль).** While parked, record every factory row in order, from the first to the last. Include Vehicle status, the first highlighted row, what appears on the right and where Back returns. A typed list is enough. If you prefer photos, crop them to the menu and repeat one row between screens. No ENET connection is needed.
-- [ ] **Coding copies.** Save and verify the available BimmerCode exports. Keep two independent copies and note any modules missing from the export.
-- [ ] **iDrive recovery.** Confirm which parts of the existing iDrive and CarPlay setup are backed up. Record what the backup omits and how to recover if iDrive cannot start. A coding export covers only part of this.
+- [ ] **Separate backup.** Verify the coverage of the available iDrive files and preserve a second copy offline. No coding export is required for the simulator.
+- [ ] **iDrive recovery.** Confirm which parts of the existing iDrive and CarPlay setup are backed up. Record what the backup omits and how to recover if iDrive cannot start.
 
 Keep the original photos and all backups private. Remove names, destinations and identifiers from any summary. Recording the menu helps check the proposed layout. Vehicle changes remain blocked until recovery is verified.
 
 ## 1. Start without connecting
 
 1. Save a copy of the blank worksheet **outside** this repository, in a private local folder. Give each observation a short alias such as A or B. Use relative times. Record whether it comes from memory, a saved screen or the current session. Mark missing facts **unknown**.
-2. On iPhone, check **Files → On My iPhone → BimmerCode → Backups**. Preserve existing exports before reading anything else. Copy the complete folder to an encrypted private location on the Mac and keep another offline copy. Preserve the originals, including older versions. Record the module and date privately. [BimmerCode’s iOS guide](https://bimmercode.app/manual/) explains what the app stores.
+2. Keep the dated originals and their file inventory together. Copy the verified transfer to a separate encrypted drive. Check its hashes on that drive, then keep it offline. Leave any missing data marked as unknown.
 3. Check any existing build sheet, installer record or supported diagnostic report. Record **610** if the factory head-up display is listed, **6WA** or **6WB** if documented, and any retrofit separately. A factory option list can predate a retrofit. Keep the vehicle identifier out of the worksheet. [BMW Driver’s Guide](https://www.bmw.pl/pl/s/article/Aplikacje-smartfon-Aplikacja-BMW-Drivers-Guide-Opis-jM20W?language=pl) can help locate the vehicle’s menus.
 4. Save the known-working CarPlay setup and previous installer’s recovery instructions privately. Record only the component names, versions and whether original files and a matching restore method are available. An unknown prior modification is a reason to pause before any changes.
 
@@ -39,11 +39,10 @@ Only use non-identifying images. Prefer transcribing these observations. Keep or
 
 **Use one app and one supported adapter at a time.** Follow the app’s instructions for that adapter. For a stationary read, park safely in P, apply the parking brake, leave the engine off and use ignition as directed by the app. Stop on a battery warning, loss of communication or a prompt to make a change. End one session before switching apps. Skip anything inaccessible.
 
-- **BimmerCode on iOS.** Open a supported control unit only to let the app read its coding data. Prioritise the instrument cluster and, only if available, the head unit. Check for the dated backup in Files. Record the names the app actually displays. **Do not choose Code, Recovery, Restore or Expert Mode.** [The F15 support list](https://bimmercode.app/vehicles/f15/) covers multiple equipment variants. [BimmerCode warns that third-party CarPlay or navigation changes may prevent head-unit coding](https://bimmercode.app/faq/). If the unit is missing, blocked or altered, leave it alone. Do not remove prior modifications to complete this worksheet.
 - **BimmerLink.** Use the [error-memory read](https://bimmerlink.app/) only. Save an existing report privately or transcribe the result. Separate engine (DME), head unit and cluster. Record module, success or incomplete response, row count, code, available status, description and any existing freeze frame. Never clear, reset, actuate the flap, start a service function or induce a fault. A failed read and an empty successful read are different outcomes.
 - **bootmod3, if already available.** Compare a connected, read-only view with the saved map history. Note engine family, software, CustomROM family, enabled slot count, current slot if reported, and which options actually appear. An existing Map Slot reading can corroborate the selected slot. Do not touch choices, sliders or the flash button. A saved sport setting does not establish a physical valve position. Keep the exact map, account and logs private. [User manual](https://bootmod3.atlassian.net/wiki/spaces/BCS/pages/2929819651/bootmod3+v3.0+User+Manual) · [CustomROM features](https://bootmod3.atlassian.net/wiki/spaces/BCS/pages/1962475521/bootmod3+CustomROM+Release+-+BMW+S55+N55-EWG+N55-M2+Gen1+B48+and+B58+Gen2+B48+and+B58+Engine+Support)
 
-A BimmerCode export covers the selected module’s **coding data**. BimmerLink supplies **diagnostic evidence**. Neither establishes that the iDrive files, existing CarPlay changes, licenses or tune are recoverable. A BimmerLink or bootmod3 report is not an iDriveDeck export. Never invent missing fields to make it parse.
+A diagnostic report is evidence of what an app could read. It does not establish that the iDrive files, existing CarPlay changes, licenses or tune are recoverable. BimmerLink and bootmod3 reports use different formats from the supported EngineCodes report. Keep each in its original format.
 
 ## 4. Optional evidence from a supported provider or bench
 
@@ -61,5 +60,5 @@ The current candidate requests 288 × 150 from the phone and uses the middle 286
 ## 5. Decide what can proceed
 
 1. Run the existing synthetic examples first. Compare the same independently labelled private sample on the same project revision twice. Keep one different session aside for a blind check. Record false displays, missed turns, time to withdrawal and all untested cases. Never adjust the expected label after seeing the output.
-2. Record just a non-identifying summary for discussion, such as **three tiles · windshield arrow present · cluster unknown · secondary feed unavailable · coding copy present · full recovery unknown**. Keep the filled worksheet and exports off GitHub, CI, issues and public chats.
+2. Record just a non-identifying summary for discussion, such as **three tiles · windshield arrow present · cluster unknown · secondary feed unavailable · development copy checked · full recovery unknown**. Keep the filled worksheet and exports off GitHub, CI, issues and public chats.
 3. Follow the [separate backup checklist](BACKUPS.md). Before any installation is considered, a qualified installer needs to confirm the installed modifications, the exact approved rollback and recovery if the unit will not boot. The project still requires a compatible runtime, honest provider readback, bench evidence, physical display arbitration and an approved test plan. The simulator and this worksheet never authorise a flash.
