@@ -117,7 +117,7 @@
       "src/hud.h": "2d2eb913dec0b3f4d1aba6580f448ced3392b9a2",
       "src/sltypes.h": "5b01b091206c12517afcbf2921d5a88927e8b09b"
     },
-    "commit": "cc92d8056082a1caf7ed0d6ff03faed25cff5be3",
+    "commit": "e843c5efa85fd071725fdcccb6ddf1b1e66257a9",
     "custom": {
       "src/reference.c": {
         "blob": "589430db14f1a6155b1eabe36971ec2cb4b54110",
@@ -132,7 +132,7 @@
         "sha256": "a1aa99b6522661d17068b6f3d667c10f79e50c8be8d3aef606c3db0017c84500"
       }
     },
-    "ref": "v1.0.8",
+    "ref": "v1.0.9",
     "repository": "LeongKY/HUD-Plus"
   }
 }

@@ -4,8 +4,9 @@
 
 **[Open the six-tile preview](https://flippylolz.github.io/bmw-f15-waze-hud/)** · [Go straight to My Vehicle](https://flippylolz.github.io/bmw-f15-waze-hud/#vehicle) · [Standalone HTML](https://flippylolz.github.io/bmw-f15-waze-hud/cockpit.html) · [Simulator guide](docs/COCKPIT.md)
 
-Select **My Vehicle** on the [first page](https://flippylolz.github.io/bmw-f15-waze-hud/#bmw). The preview puts six proposed entries below a sample **Vehicle status** row. The [placement study](docs/MY_VEHICLE.md) explains why native ID6 entries look feasible and which details still need a head-unit test.
+Open **My Vehicle** on the [first page](https://flippylolz.github.io/bmw-f15-waze-hud/#bmw). In Demo or Read-only, go down one row from **Vehicle status** to **Waze HUD**. Select **F15 features** to see all six additions together. The [placement study](docs/MY_VEHICLE.md) explains what still needs a head-unit test.
 
+- **[Factory](https://flippylolz.github.io/bmw-f15-waze-hud/#factory)** shows eight observed BMW menu labels in order, six at a time. Vehicle status opens a sample screen. The other seven labels show descriptions.
 - **[Read-only prototype](https://flippylolz.github.io/bmw-f15-waze-hud/#prototype)** opens each entry on its own page. Try **Waze HUD → Play a sample turn**, **Exhaust flap → Refresh** or **Engine codes → Read engine codes → Next page**. Only synthetic data is available. The read-only pages have no tuning or fault-clearing handlers.
 - **[Demo](https://flippylolz.github.io/bmw-f15-waze-hud/#vehicle)** opens the simulated windshield, bootmod3 maps, exhaust flap, Active Sound, burble and diagnostics controls. The switch changes how these six rows open in the browser.
 
@@ -39,7 +40,7 @@ These desktop tools work on files you already have. Keep private files outside t
 | --- | --- | --- |
 | [Driver view and comparison](docs/COCKPIT.md) | **100% passing · simulator** | Both views share the same turn pixels and factory navigation priority. The Pages preview offers a standalone HTML download with the same controls. |
 | [Customizable shortcuts and guidance](docs/COCKPIT.md#shortcuts) | **100% passing · simulator** | Keyboard navigation, changing tile order, status updates, direct return to the active demo turn, display handoff and private import handling. |
-| [BMW menus and My Vehicle](docs/COCKPIT.md#my-vehicle) | **100% passing · simulator** | Six tiles across two pages, English and Russian menus, return to each feature row and [BMW navigation handoff](docs/COCKPIT.md#bmw-menu-and-factory-navigation). Media, phone and online services use examples only. |
+| [BMW menus and My Vehicle](docs/COCKPIT.md#my-vehicle) | **100% passing · simulator** | Six tiles, eight original rows in English and Russian, six proposed entries after Vehicle status, Back and [BMW navigation handoff](docs/COCKPIT.md#bmw-menu-and-factory-navigation). The browser uses sample data. |
 | [Six independent My Vehicle entries](docs/MY_VEHICLE.md) | **100% passing · offline** / **Beta · vehicle** | Two sets of six XML descriptors, C++98 callback routing, typed visibility events, timed Waze status, manual sample reads and engine paging. Native registration, final order, right pane and in-car controls remain unverified. |
 | [Split screen and eight favorites](docs/COCKPIT.md#split-screen-and-favorites) | **100% passing · simulator** | Map, turn arrow, next demo junction, compact layout and editable view shortcuts. No physical preset keys are connected. Starting factory navigation discards the previous turn. |
 | [Waze turn extraction and encoding](docs/FEATURES.md) | **100% passing · offline** | Five scenes, incomplete arrows, torn banners and isolated marks. All 55 encoder comparisons match the reference byte for byte. |

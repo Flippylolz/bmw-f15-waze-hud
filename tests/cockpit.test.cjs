@@ -435,6 +435,91 @@ test('Browsing the BMW menu and map preserves the active Waze turn and returns t
   assert.equal(writes,0);
 });
 
+test('Factory view preserves eight rows, both labels and the two overlapping six-row views', () => {
+  const rows = ['settings','idrive','contents','profiles','status','technology','driving','manual'];
+  const en = ["Vehicle settings","iDrive settings","Main menu contents","Driver profiles","Vehicle status","Technology in action","Driving information","Owner's Manual"];
+  const ru = ["Автомобильные настройки","Настройки iDrive","Содержание главного меню","Водительские профили","Состояние автомобиля","Техника в работе","Информация по движению","Руководство по эксплуатации"];
+  const added = ['waze','map','flap','sound','burble','codes'];
+  window.location.hash='#factory';
+  events.hashchange();
+  const active = name => assert.equal(document.activeElement,el('vehicle-'+name));
+  assert.equal(el('mode-factory').attrs['aria-pressed'],'true');
+  assert.equal(el('value-status').hidden,true);
+  assert.equal(el('vehicle-jump').hidden,true);
+  el('vehicle-jump').onclick();
+  assert.match(el('bmw-hint').textContent,/Eight BMW rows/);
+  active('settings');
+  for (const name of added) {
+    assert(el('vehicle-'+name).hidden);
+    el('vehicle-'+name).onclick();
+    active('settings');
+    assert.equal(el('bmw-features').hidden,false);
+  }
+  for (const [lang,labels] of [['ru',ru],['en',en]]) {
+    select('bmw-language',lang);
+    assert.deepEqual(rows.slice(0,6).map(k=>el('feature-'+k).textContent),labels.slice(0,6));
+    assert.deepEqual(rows.slice(-6).map(k=>el('feature-'+k).textContent),labels.slice(-6));
+    key('Home');
+    rows.forEach((name,i)=>{
+      active(name);
+      assert.equal(el('vehicle-position').textContent,(i+1)+' / 8');
+      key('Enter');
+      if(name==='status') {
+        assert(!el('bmw-status').hidden);
+        key('Escape');
+      }
+      assert(!el('bmw-features').hidden);
+      assert.equal(el('vehicle-title').textContent,labels[i]);
+      active(name);
+      key('ArrowDown');
+    });
+    active('settings');
+    el('vehicle-up').click();
+    active('manual');
+    el('vehicle-down').click();
+    active('settings');
+    key('End');
+    active('manual');
+  }
+  el('vehicle-home').click();
+  assert.equal(document.activeElement,el('bmw-vehicle'));
+  key('Enter');
+  active('settings');
+  el('mode-prototype').click();
+  active('settings');
+  assert.equal(el('vehicle-position').textContent,'1 / 14');
+  assert.equal(el('vehicle-jump').hidden,false);
+  el('vehicle-waze').offsetTop=5*48;
+  el('vehicle-jump').click();
+  active('waze');
+  assert.equal(el('vehicle-list').scrollTop,5*48);
+  el('vehicle-contents').click();
+  active('contents');
+  assert.equal(el('bmw-entry').hidden,true);
+  key('ArrowDown');key('ArrowDown');
+  active('status');
+  for(const name of added) {
+    key('ArrowDown');
+    active(name);
+  }
+  key('ArrowDown');
+  active('technology');
+  key('ArrowUp');
+  active('codes');
+  el('mode-factory').click();
+  active('status');
+  assert.equal(el('vehicle-position').textContent,'5 / 8');
+  key('ArrowDown');
+  active('technology');
+  el('mode-demo').click();
+  active('technology');
+  assert.equal(el('vehicle-position').textContent,'12 / 14');
+  el('vehicle-jump').click();
+  active('waze');
+  assert.equal(el('vehicle-position').textContent,'6 / 14');
+  assert.equal(writes,0);
+});
+
 test('My Vehicle opens every feature without sending a command and Back restores the exact row', () => {
   window.location.hash='#vehicle';
   events.hashchange();
@@ -446,7 +531,7 @@ test('My Vehicle opens every feature without sending a command and Back restores
   const values = () => ['map','flap','sound','burble','tile-count'].map(id=>el(id).textContent);
   const initial = values();
   key('ArrowUp');
-  assert.equal(document.activeElement,el('vehicle-codes'));
+  assert.equal(document.activeElement,el('vehicle-profiles'));
   key('ArrowDown');
   for(const [i,name] of items.entries()) {
     key('ArrowDown');
@@ -507,7 +592,7 @@ test('Read-only mode uses the six descriptor targets with explicit reads, expiry
   window.location.hash='#prototype';
   events.hashchange();
   assert.equal(el('mode-prototype').attrs['aria-pressed'],'true');
-  assert.match(el('bmw-hint').textContent,/Proposed layout/);
+  assert.match(el('bmw-hint').textContent,/Six proposed features follow Vehicle status/);
   el('vehicle-status').click();
   assert.equal(el('bmw-status').hidden,false);
   key('Escape');
