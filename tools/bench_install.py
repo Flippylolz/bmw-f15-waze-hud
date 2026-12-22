@@ -16,9 +16,15 @@ LEGACY_FILES = (
     "BENCH_INSTALL.md", "cockpit.html", "build.json", "f15_mac_decoder.h", "MAC_DECODER.md",
 )
 PIPE_FILES = LEGACY_FILES + ("f15_receiver_reader.h", "f15_receiver_writer.h", "receiver_check.c", "PIPE_SDK.md")
-FILES = PIPE_FILES + ("f15_provider.h", "PROVIDER.md", "bench_preflight.py", "PREFLIGHT.md")
+PROVIDER_FILES = PIPE_FILES + ("f15_provider.h", "PROVIDER.md", "bench_preflight.py", "PREFLIGHT.md")
+FILES = PROVIDER_FILES + (
+    "f15_card.h", "WAZE_F15.md", "WAZE-LICENSE", "WAZE-FONT-LICENSE", "WAZE-NOTICE",
+    "F15-LICENSE", "F15-NOTICE", "f15-card",
+)
 APP = "f15-carplay-bench"
 MARKER = "current"
+MAX_STARTS = 3
+MARKER_LIMIT = 75  # 64 hex digits, optional " pending N", newline
 MANIFEST = "manifest.json"
 MAX_FILE = 8 * 1024 * 1024
 MAX_BUNDLE = 2 * MAX_FILE
@@ -38,8 +44,10 @@ def schema(names):
         return 1, LEGACY_FILES
     if names == set(PIPE_FILES):
         return 2, PIPE_FILES
+    if names == set(PROVIDER_FILES):
+        return 3, PROVIDER_FILES
     require(names == set(FILES))
-    return 3, FILES
+    return 4, FILES
 
 
 def manifest(data):
@@ -104,7 +112,7 @@ def directory(parent, name):
 
 
 def mode(name):
-    return 0o700 if name == "f15-receiver" else 0o600
+    return 0o700 if name in ("f15-receiver", "f15-card") else 0o600
 
 
 def read(parent, name, limit, installed=True):
@@ -147,6 +155,13 @@ def payload(fd, expected, installed=True):
     return data
 
 
+def selector(version, attempts):
+    # One atomic record for both fields. A truncated pending record never
+    # has the newline required for a clean, backwards-compatible selector.
+    suffix = f" pending {attempts}" if attempts else ""
+    return (version + suffix + "\n").encode("ascii")
+
+
 def versions(app, staging=False):
     before = stamp(os.fstat(app))
     known = inventory(app, MAX_BUILDS + 2)
@@ -154,15 +169,18 @@ def versions(app, staging=False):
         # A previous removal can finish deleting the payload and selector
         # before the OS refuses the last rmdir. Never remove an unclaimed
         # empty directory. A verified install can reuse this private folder.
-        return None, set()
+        return None, set(), 0
     if staging:
         require(".next" in known)
         known.remove(".next")
+    attempts = 0
     if MARKER in known:
         known.remove(MARKER)
-        current = read(app, MARKER, 65)
-        require(len(current) == 65 and current.endswith(b"\n"))
-        active = current[:-1].decode("ascii")
+        current = read(app, MARKER, MARKER_LIMIT)
+        match = re.fullmatch(rb"([0-9a-f]{64})(?: pending ([1-3]))?\n", current)
+        require(match)
+        active = match[1].decode("ascii")
+        attempts = int(match[2] or 0)
         require(active in known)
     else:
         require(staging)
@@ -173,7 +191,7 @@ def versions(app, staging=False):
         with directory(app, version) as fd:
             payload(fd, version)
     require(stamp(os.fstat(app)) == before)
-    return active, known
+    return active, known, attempts
 
 
 def discard(parent, name, before):
@@ -216,7 +234,7 @@ def repair_removal(app, version, fd, pending):
         restore_missing(app, MARKER, marker)
 
 
-def remove(parent, app, version, sole):
+def remove(parent, app, version, sole, attempts):
     # Journal each verified file before unlink. An interrupt may arrive just
     # after the OS deletes it, before Python reaches the next statement.
     with directory(app, version) as fd, ExitStack() as repair:
@@ -228,8 +246,8 @@ def remove(parent, app, version, sole):
             pending[name] = body
             os.unlink(name, dir_fd=fd)
         if sole:
-            current = read(app, MARKER, 65)
-            require(current == (version + "\n").encode("ascii"))
+            current = read(app, MARKER, MARKER_LIMIT)
+            require(current == selector(version, attempts))
             pending[MARKER] = current
             os.unlink(MARKER, dir_fd=app)
         os.rmdir(version, dir_fd=app)
@@ -238,18 +256,90 @@ def remove(parent, app, version, sole):
         os.rmdir(APP, dir_fd=parent)
 
 
-def manage(command, parent_path, expected, source=None, *, expected_active=None):
-    """Optionally require the reviewed predecessor before switching an installation."""
-    require(command in ("install", "verify", "rollback", "remove"))
+@contextmanager
+def locked(parent_path, expected):
     require(os.geteuid() != 0 and os.geteuid() == os.getuid())
     require(re.fullmatch("[0-9a-f]{64}", expected))
+    with root(parent_path) as (parent, chain):
+        private(os.fstat(parent), 0o700)
+        fcntl.flock(parent, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield parent, chain
+
+
+def select_build(parent, app, previous, version, attempts, cleanup):
+    """Commit a selector and its start count together, under the parent lock."""
+    body = selector(version, attempts)
+    write(app, ".next", body, cleanup)
+    require(versions(app, staging=True) == previous)
+    require(read(app, ".next", MARKER_LIMIT) == body)
+    require(stamp(lookup(parent, APP)) == stamp(os.fstat(app)))
+    try:
+        os.replace(".next", MARKER, src_dir_fd=app, dst_dir_fd=app)
+        cleanup.pop_all()
+    except (OSError, KeyboardInterrupt):
+        # An interrupt can land after the rename has already committed.
+        if ".next" not in os.listdir(app):
+            cleanup.pop_all()
+        raise
+    os.fsync(app)
+
+
+def interrupted_guard(app, active, attempts):
+    """Recognize only a complete same-build start reservation or clean close."""
+    before = stamp(lookup(app, ".next"))
+    body = read(app, ".next", MARKER_LIMIT)
+    require((attempts < MAX_STARTS and body == selector(active, attempts + 1))
+            or (attempts > 0 and body == selector(active, 0))
+            or (attempts > 1 and body == selector(active, attempts - 1)))
+    return before
+
+
+@contextmanager
+def supervised_start(parent_path, expected):
+    """Reserve one managed check. A clean close requires explicit playback evidence."""
+    with locked(parent_path, expected) as (parent, chain), directory(parent, APP) as app:
+        def verify_location():
+            # The receiver is launched by pathname, while our lock and reads
+            # refer to open directories. Refuse a moved or replaced parent.
+            with root(parent_path) as (live_parent, current_chain):
+                require(current_chain == chain)
+                private(os.fstat(live_parent), 0o700)
+                require(os.path.samestat(lookup(live_parent, APP), os.fstat(app)))
+
+        active, known, attempts = previous = versions(app)
+        require(active == expected and attempts < MAX_STARTS)
+        with ExitStack() as cleanup:
+            select_build(parent, app, previous, expected, attempts + 1, cleanup)
+        pending = (active, known, attempts + 1)
+        require(versions(app) == pending)
+        verify_location()
+        image_published = None
+
+        def healthy_close(published=True):
+            """Record a verified clean close. Only a published image clears prior failures."""
+            nonlocal image_published
+            require(image_published is None and isinstance(published, bool))
+            image_published = published
+
+        # A supervised process may outlive this interpreter. Keep the flock
+        # on the very same open directory until the child has also exited.
+        healthy_close.lock_fd = parent
+        # Exiting via any exception, including after healthy_close(), keeps
+        # this attempt on disk. A killed process leaves exactly the same state.
+        yield healthy_close
+        require(image_published is not None)
+        verify_location()
+        with ExitStack() as cleanup:
+            select_build(parent, app, pending, expected, 0 if image_published else attempts, cleanup)
+
+
+def manage(command, parent_path, expected, source=None, *, expected_active=None):
+    """Optionally require the reviewed predecessor before switching an installation."""
+    require(command in ("install", "verify", "rollback", "remove", "status", "recover"))
     if expected_active is not None:
         require(command == "install" and isinstance(expected_active, str))
         require(re.fullmatch("[0-9a-f]{64}", expected_active) and expected_active != expected)
-    with ExitStack() as opened, ExitStack() as cleanup:
-        parent, chain = opened.enter_context(root(parent_path))
-        private(os.fstat(parent), 0o700)
-        fcntl.flock(parent, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with locked(parent_path, expected) as (parent, chain), ExitStack() as opened, ExitStack() as cleanup:
         if command == "install":
             with root(source) as (package, origin):
                 require(origin[-1] not in chain and chain[-1] not in origin)
@@ -263,7 +353,10 @@ def manage(command, parent_path, expected, source=None, *, expected_active=None)
             os.mkdir(APP, 0o700, dir_fd=parent)
             cleanup.callback(os.rmdir, APP, dir_fd=parent)
         app = opened.enter_context(directory(parent, APP))
-        active, known = versions(app) if exists else (None, set())
+        # A killed writer may leave a staged record. Only explicit inspection
+        # or recovery can consider it, never a launch or a version switch.
+        staged = command in ("status", "recover") and ".next" in inventory(app, MAX_BUILDS + 2)
+        active, known, attempts = versions(app, staging=staged) if exists else (None, set(), 0)
         # Compare under the lock after verifying every retained build and
         # before either staging files or treating the selection as a no-op.
         require(expected_active is None or active == expected_active)
@@ -271,10 +364,25 @@ def manage(command, parent_path, expected, source=None, *, expected_active=None)
             if expected not in known:
                 return "ABSENT"
             require(active != expected or len(known) == 1)
-            remove(parent, app, expected, len(known) == 1)
+            remove(parent, app, expected, len(known) == 1, attempts)
             return "REMOVED"
-        if command == "verify":
+        if command in ("verify", "status", "recover"):
             require(active == expected)
+            if staged:
+                before = interrupted_guard(app, active, attempts)
+                if command == "status":
+                    return f"INTERRUPTED {attempts}/{MAX_STARTS}"
+                require(versions(app, staging=True) == (active, known, attempts))
+                require(stamp(lookup(parent, APP)) == stamp(os.fstat(app)))
+                discard(app, ".next", before)
+                os.fsync(app)
+            if command == "status":
+                state = "BLOCKED" if attempts == MAX_STARTS else "READY"
+                return f"{state} {attempts}/{MAX_STARTS}"
+            if command == "recover":
+                if attempts:
+                    select_build(parent, app, (active, known, attempts), expected, 0, cleanup)
+                return "RECOVERED"
             return "VERIFIED"
         if active == expected:
             return "ACTIVE"
@@ -287,19 +395,8 @@ def manage(command, parent_path, expected, source=None, *, expected_active=None)
             stage = opened.enter_context(directory(app, expected))
             for name, body in data.items():
                 write(stage, name, body, cleanup)
-        selector = (expected + "\n").encode("ascii")
-        write(app, ".next", selector, cleanup)
-        require(versions(app, staging=True) == (active, known | {expected}))
-        require(read(app, ".next", 65) == selector)
-        require(stamp(lookup(parent, APP)) == stamp(os.fstat(app)))
-        try:
-            os.replace(".next", MARKER, src_dir_fd=app, dst_dir_fd=app)
-            cleanup.pop_all()
-        except (OSError, KeyboardInterrupt):
-            # An interrupt can land after the rename has already committed.
-            if ".next" not in os.listdir(app):
-                cleanup.pop_all()
-            raise
+        previous = (active, known | {expected}, attempts)
+        select_build(parent, app, previous, expected, 0 if command == "rollback" else attempts, cleanup)
         return "ACTIVE"
 
 
@@ -308,13 +405,13 @@ def main(args):
         if len(args) == 4 and args[0] == "install":
             status = manage(args[0], args[1], args[3], args[2])
         else:
-            require(len(args) == 3 and args[0] in ("verify", "rollback", "remove"))
+            require(len(args) == 3 and args[0] in ("verify", "rollback", "remove", "status", "recover"))
             status = manage(*args)
     except (OSError, ValueError, OverflowError, MemoryError, KeyboardInterrupt):
         print("REFUSED check the command, reviewed digest and private local folders")
         return 2
     print(status)
-    return 0
+    return 2 if status.startswith(("BLOCKED ", "INTERRUPTED ")) else 0
 
 
 if __name__ == "__main__":

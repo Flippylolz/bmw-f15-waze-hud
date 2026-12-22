@@ -1,4 +1,4 @@
-"""Bundle the controller, X5 illustration and ten verified route images offline."""
+"""Bundle the controller, X5 illustration, route images and Mac turn sample."""
 from pathlib import Path
 from html import escape
 import base64
@@ -23,9 +23,12 @@ def render(build, check):
         raise SystemExit("Expected a WebAssembly 1 module")
     values = {"WASM": base64.b64encode(wasm).decode("ascii"),
               "VEHICLE": base64.b64encode((DOCS / "assets/x5-silver.webp").read_bytes()).decode("ascii"),
+              "TURN": base64.b64encode((DOCS / "assets/f15-waze-turn.png").read_bytes()).decode("ascii"),
               "BUILD": runpy.run_path(str(ROOT / "tools/build_id.py"))["build_id"]()}
     credits = [(ROOT / "vendor" / rel).read_text(encoding="utf-8")
-               for rel in ("carplay/NOTICE", "carplay/LICENSE", "clusterhud/LICENSE")]
+               for rel in ("carplay/NOTICE", "carplay/LICENSE", "clusterhud/LICENSE",
+                           "f15/NOTICE", "f15/LICENSE", "ftojke/NOTICE", "ftojke/LICENSE",
+                           "ftojke/FONT-LICENSE")]
     values["NOTICES"] = escape("\n".join(credits), quote=False)
     for i, frame in enumerate(frames):
         values[f"HUD{i}"] = frame["output"]
@@ -38,7 +41,7 @@ def render(build, check):
     if check:
         if page.read_text(encoding="utf-8") != template:
             raise SystemExit("Cockpit differs from the native build or frames. Run make cockpit.")
-        print("Verified the exact WebAssembly bytes, page template, X5 illustration and ten route images.")
+        print("Verified WebAssembly, page template, X5 illustration, ten route images and Mac turn sample.")
     else:
         page.write_text(template, encoding="utf-8")
         print("Wrote the offline cockpit to docs/cockpit.html.")

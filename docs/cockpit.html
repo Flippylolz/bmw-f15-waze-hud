@@ -618,6 +618,37 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
 #label-actions{flex-wrap:wrap}
 #label-actions button[aria-pressed=true]{background:var(--selected);color:white;border-color:var(--accent)}
 #review-tools a{color:var(--gold)}
+#turn-example{order:5;margin-top:16px;padding:0}
+#turn-example summary{display:flex;align-items:center;gap:12px;min-height:44px;
+  font-size:15px;line-height:1.3;font-weight:550;color:var(--ink);list-style:none}
+#turn-example summary::-webkit-details-marker{display:none}
+#turn-example summary:hover,#turn-example summary .icon{color:var(--gold)}
+#turn-example summary .icon{width:17px;height:17px;transform:rotate(180deg)}
+#turn-example[open] summary .icon{transform:rotate(-90deg)}
+#turn-beta{color:var(--soft);font-size:13px;font-weight:450;white-space:nowrap}
+.turn-comparison{display:grid;align-items:center;gap:18px;padding:20px 0 6px;
+  grid-template-columns:1fr 30px 1fr minmax(18em,1.7fr)}
+.turn-comparison figure{min-width:0;text-align:center}
+.turn-comparison figcaption{margin-bottom:10px}
+.turn-comparison figure>:last-child{width:100%;height:auto;display:block}
+.turn-comparison img{border-radius:8px}
+.turn-comparison>.icon{width:28px;height:28px;color:var(--accent);transform:rotate(180deg)}
+.turn-copy{padding-left:12px}
+.turn-copy h2{color:var(--ink);font-size:21px}
+.turn-copy p{margin-top:7px;line-height:1.5}
+@media(max-width:895px){
+  .turn-comparison{max-width:620px;grid-template-columns:1fr 24px 1fr;gap:14px;margin:auto}
+  .turn-copy{grid-column:1/-1;padding:2px 0 0}
+}
+@media(max-width:590px){
+  #turn-example summary{font-size:14px;gap:8px}
+  #turn-beta{font-size:12px}
+  .turn-comparison{gap:7px;grid-template-columns:1fr 16px 1fr;padding-top:12px}
+  .turn-comparison>.icon{width:18px;height:18px}
+  .turn-comparison figcaption{font-size:10px;letter-spacing:.07em;margin-bottom:7px}
+  .turn-copy{padding-top:10px}
+  .turn-copy h2{font-size:18px}
+}
 @media(max-width:690px){
   #clip-bar{order:4;padding:10px 0;margin-top:14px}
   .clip-track,.clip-info,#review-tools,#label-actions{gap:7px}
@@ -1722,6 +1753,31 @@ button.id6-tile{width:100%;min-width:0;align-self:start;padding:0;gap:1.55%;bord
     <button id="frame3" aria-label="Step 4, left in 180 metres"><span>04</span><svg class="icon" aria-hidden="true"><use href="#left"/></svg>180 m</button>
     <button id="frame4" aria-label="Step 5, turn clears"><span>05</span><svg class="icon" aria-hidden="true"><use href="#finish"/></svg>Clear</button>
   </div>
+  <details id="turn-example">
+    <summary><svg class="icon" aria-hidden="true"><use href="#back"/></svg><span id="turn-example-title"></span><span id="turn-beta"></span></summary>
+    <div class="turn-comparison">
+      <figure>
+        <figcaption class="eyebrow" id="turn-input"></figcaption>
+        <!-- Illustration of the two synthetic inputs. Only the result is the native PNG. -->
+        <svg viewBox="0 0 286 150" aria-hidden="true">
+          <rect x="34" y="13" width="247" height="106" rx="10" fill="#121519" stroke="#525961" stroke-width="2"/>
+          <rect x="5" y="31" width="248" height="106" rx="10" fill="#000" stroke="#8b9097" stroke-width="2"/>
+          <path fill="white" d="M29 109V74H63V63L80 78L63 94V83H38V109Z"/>
+          <text x="94" y="99" fill="white" font-size="46" font-weight="650">100 m</text>
+        </svg>
+      </figure>
+      <svg class="icon" aria-hidden="true"><use href="#back"/></svg>
+      <figure>
+        <figcaption class="eyebrow" id="turn-output"></figcaption>
+        <img id="turn-result" alt="" width="286" height="150" src="data:image/png;base64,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">
+      </figure>
+      <div class="turn-copy">
+        <h2 id="turn-result-text"></h2>
+        <p id="turn-method"></p>
+        <p id="turn-scope"></p>
+      </div>
+    </div>
+  </details>
 </section>
 <div id="split-area">
 <section id="controls" aria-labelledby="controls-title" hidden>
@@ -1981,6 +2037,294 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+nbtevo-carplay-advanced (CarPlay Advanced Settings)
+Required Notice: Copyright 2026 nbtevo-carplay-advanced contributors
+
+Licensed under the PolyForm Noncommercial License 1.0.0 (see LICENSE), except where a file says otherwise.
+
+Separately licensed parts
+-------------------------
+* carplay-advanced.sh (the installer) is ours, under the same PolyForm Noncommercial 1.0.0. Its list of pre-installation checks
+  follows NBT-AAD USB Tools (github.com/Yalozo/nbt-aad-usb-tools, MIT); no code of theirs is included.
+* src/hudglyphs.h (the HUD maneuver and lane pictures) is generated by tools/hud_glyphs.py from ManeuversStyleKit.swift and
+  LanesStyleKit.swift of mapbox-navigation-ios v0.40.0, Copyright (c) 2014-2020 Mapbox, ISC licence (drawn from Mapbox's Maneuvers.pcvd, CC0). The file keeps
+  Mapbox's copyright and permission notice; the roundabout in src/hudshapes.h follows the same drawing. The generator and its Swift
+  interpreter (tools/) are ours and contain no Mapbox code; Mapbox's files are downloaded at their tag when generating, not included here. Rendered previews of the pictures
+  are derived from the same drawings and fall under the same notice.
+
+* src/kombitemplate.h is NBT-AAD's milestone-7/src/cluster/j29_graph_template.hpp, unchanged, and src/kombi.h is a port of NBT-AAD's
+  KOMBI route-guidance stack (j29_graph.hpp, j29_client.cpp, j29_display.cpp), both PolyForm Noncommercial 1.0.0; src/rgkombi.cpp and
+  src/probe.cpp use it.
+  Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+
+Not included, not affiliated
+----------------------------
+* This project is not affiliated with, endorsed by or sponsored by BMW AG, Apple, Harman or any other company named here. BMW, MINI,
+  iDrive and CarPlay are trademarks of their owners and are used only to say which systems the plugin is meant for.
+* This repository contains no BMW software, firmware or decompiled code. src/tilt_*.json hold the addresses and instruction words of
+  the knob tilt patch for each supported HMI build; build.sh links against empty stand-ins that only carry library names.
+* "Noncommercial" means what the license says: personal study, research, hobby and education are fine; selling the plugin or using it
+  in a commercial product or service is not allowed without a separate license from the licensor.
+
+# PolyForm Noncommercial License 1.0.0
+
+&lt;https://polyformproject.org/licenses/noncommercial/1.0.0&gt;
+
+## Acceptance
+
+In order to get any license under these terms, you must agree to them as both strict obligations and conditions to all your licenses.
+
+## Copyright License
+
+The licensor grants you a copyright license for the software to do everything you might do with the software that would otherwise infringe the licensor's copyright in it for any permitted purpose.  However, you may only distribute the software according to [Distribution License](#distribution-license) and make changes or new works based on the software according to [Changes and New Works License](#changes-and-new-works-license).
+
+## Distribution License
+
+The licensor grants you an additional copyright license to distribute copies of the software.  Your license to distribute covers distributing the software with changes and new works permitted by [Changes and New Works License](#changes-and-new-works-license).
+
+## Notices
+
+You must ensure that anyone who gets a copy of any part of the software from you also gets a copy of these terms or the URL for them above, as well as copies of any plain-text lines beginning with `Required Notice:` that the licensor provided with the software.  For example:
+
+&gt; Required Notice: Copyright Yoyodyne, Inc. (http://example.com)
+
+## Changes and New Works License
+
+The licensor grants you an additional copyright license to make changes and new works based on the software for any permitted purpose.
+
+## Patent License
+
+The licensor grants you a patent license for the software that covers patent claims the licensor can license, or becomes able to license, that you would infringe by using the software.
+
+## Noncommercial Purposes
+
+Any noncommercial purpose is a permitted purpose.
+
+## Personal Uses
+
+Personal use for research, experiment, and testing for the benefit of public knowledge, personal study, private entertainment, hobby projects, amateur pursuits, or religious observance, without any anticipated commercial application, is use for a permitted purpose.
+
+## Noncommercial Organizations
+
+Use by any charitable organization, educational institution, public research organization, public safety or health organization, environmental protection organization, or government institution is use for a permitted purpose regardless of the source of funding or obligations resulting from the funding.
+
+## Fair Use
+
+You may have "fair use" rights for the software under the law. These terms do not limit them.
+
+## No Other Rights
+
+These terms do not allow you to sublicense or transfer any of your licenses to anyone else, or prevent the licensor from granting licenses to anyone else.  These terms do not imply any other licenses.
+
+## Patent Defense
+
+If you make any written claim that the software infringes or contributes to infringement of any patent, your patent license for the software granted under these terms ends immediately. If your company makes such a claim, your patent license ends immediately for work on behalf of your company.
+
+## Violations
+
+The first time you are notified in writing that you have violated any of these terms, or done anything with the software not covered by your licenses, your licenses can nonetheless continue if you come into full compliance with these terms, and take practical steps to correct past violations, within 32 days of receiving notice.  Otherwise, all your licenses end immediately.
+
+## No Liability
+
+***As far as the law allows, the software comes as is, without any warranty or condition, and the licensor will not be liable to you for any damages arising out of these terms or the use or nature of the software, under any kind of legal claim.***
+
+## Definitions
+
+The **licensor** is the individual or entity offering these terms, and the **software** is the software the licensor makes available under these terms.
+
+**You** refers to the individual or entity agreeing to these terms.
+
+**Your company** is any legal entity, sole proprietorship, or other kind of organization that you work for, plus all organizations that have control over, are under the control of, or are under common control with that organization.  **Control** means ownership of substantially all the assets of an entity, or the power to direct its management and policies by vote, contract, or otherwise.  Control can be direct or indirect.
+
+**Your licenses** are all the licenses granted to you for the software under these terms.
+
+**Use** means anything you do with the software requiring one of your licenses.
+
+Adapted from https://github.com/st1ng/nbtevo-carplay-advanced commit 19a21c8dced60e4b59941b929ad7ccd2d3f02a71
+Required Notice: Copyright 2026 nbtevo-carplay-advanced contributors
+PolyForm Noncommercial 1.0.0
+// hudglyphs.h — GENERATED by tools/hud_glyphs.py, do not edit. Mapbox maneuver drawings as convex HUD pieces.
+//
+// From ManeuversStyleKit.swift and LanesStyleKit.swift, mapbox-navigation-ios v0.40.0 (maneuvers drawn from Maneuvers.pcvd, CC0,
+// mapbox/navigation-ui-resources):
+//   Copyright (c) 2014-2020, Mapbox
+//   Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted,
+//   provided that the above copyright notice and this permission notice appear in all copies.
+//   THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED
+//   WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR
+//   CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT,
+//   NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+# PolyForm Noncommercial License 1.0.0
+
+&lt;https://polyformproject.org/licenses/noncommercial/1.0.0&gt;
+
+Required Notice: Copyright (c) 2026 ftojke - BMW-iDrive6-CarPlay-HUD (https://github.com/ftojke/BMW-iDrive6-CarPlay-HUD)
+Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+
+## Acceptance
+
+In order to get any license under these terms, you must agree to them as both strict obligations and conditions to all your licenses.
+
+## Copyright License
+
+The licensor grants you a copyright license for the software to do everything you might do with the software that would otherwise infringe the licensor's copyright in it for any permitted purpose. However, you may only distribute the software according to [Distribution License](#distribution-license) and make changes or new works based on the software according to [Changes and New Works License](#changes-and-new-works-license).
+
+## Distribution License
+
+The licensor grants you an additional copyright license to distribute copies of the software. Your license to distribute covers distributing the software with changes and new works permitted by [Changes and New Works License](#changes-and-new-works-license).
+
+## Notices
+
+You must ensure that anyone who gets a copy of any part of the software from you also gets a copy of these terms or the URL for them above, as well as copies of any plain-text lines beginning with `Required Notice:` that the licensor provided with the software. For example:
+
+&gt; Required Notice: Copyright Yoyodyne, Inc. (http://example.com)
+
+## Changes and New Works License
+
+The licensor grants you an additional copyright license to make changes and new works based on the software for any permitted purpose.
+
+## Patent License
+
+The licensor grants you a patent license for the software that covers patent claims the licensor can license, or becomes able to license, that you would infringe by using the software.
+
+## Noncommercial Purposes
+
+Any noncommercial purpose is a permitted purpose.
+
+## Personal Uses
+
+Personal use for research, experiment, and testing for the benefit of public knowledge, personal study, private entertainment, hobby projects, amateur pursuits, or religious observance, without any anticipated commercial application, is use for a permitted purpose.
+
+## Noncommercial Organizations
+
+Use by any charitable organization, educational institution, public research organization, public safety or health organization, environmental protection organization, or government institution is use for a permitted purpose regardless of the source of funding or obligations resulting from the funding.
+
+## Fair Use
+
+You may have "fair use" rights for the software under the law. These terms do not limit them.
+
+## No Other Rights
+
+These terms do not allow you to sublicense or transfer any of your licenses to anyone else, or prevent the licensor from granting licenses to anyone else. These terms do not imply any other licenses.
+
+## Patent Defense
+
+If you make any written claim that the software infringes or contributes to infringement of any patent, your patent license for the software granted under these terms ends immediately. If your company makes such a claim, your patent license ends immediately for work on behalf of your company.
+
+## Violations
+
+The first time you are notified in writing that you have violated any of these terms, or done anything with the software not covered by your licenses, your licenses can nonetheless continue if you come into full compliance with these terms, and take practical steps to correct past violations, within 32 days of receiving notice. Otherwise, all your licenses end immediately.
+
+## No Liability
+
+***As far as the law allows, the software comes as is, without any warranty or condition, and the licensor will not be liable to you for any damages arising out of these terms or the use or nature of the software, under any kind of legal claim.***
+
+## Definitions
+
+The **licensor** is the individual or entity offering these terms, and the **software** is the software the licensor makes available under these terms.
+
+**You** refers to the individual or entity agreeing to these terms.
+
+**Your company** is any legal entity, sole proprietorship, or other kind of organization that you work for, plus all organizations that have control over, are under the control of, or are under common control with that organization. **Control** means ownership of substantially all the assets of an entity, or the power to direct its management and policies by vote, contract, or otherwise. Control can be direct or indirect.
+
+**Your licenses** are all the licenses granted to you for the software under these terms.
+
+**Use** means anything you do with the software requiring one of your licenses.
+
+Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION AND CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
 </pre></details>
 </main>
 <dialog id="options" aria-labelledby="options-title" aria-describedby="options-info">
@@ -2062,7 +2406,7 @@ const byId = id => document.getElementById(id);
 // The recovery screen never calls the simulator. The first unexpected failure
 // stops the session, even if cleanup or browser storage also fails.
 const reportKey = 'f15.cockpit.recovery.v1';
-const build = 'e18c5f0305222fa1';
+const build = 'd53fe4d121e684be';
 const screens = ['hud','controls','diagnostics','home','startup'];
 const sources = ['startup','event','window','promise'];
 const kinds = ['wasm-unavailable','wasm-load','wasm-trap','type','range','syntax','unexpected'];
@@ -2323,9 +2667,18 @@ function cockpit() {
     'status-due':['In 6,400 km','Через 6 400 км'],
     'bmw-unavailable':['Vehicle status unavailable in this scenario.','В этом режиме нет данных об автомобиле.'],
     'map-tag':['BMW map · Demo route','Карта BMW · Демо-маршрут'],
+    'turn-example-title':['Waze banner recognition','Распознавание подсказок Waze'],
+    'turn-beta':['Mac beta','Бета для Mac'],
+    'turn-input':['2 test frames','2 тестовых кадра'],
+    'turn-output':['F15 · 6WA','F15 · 6WA'],
+    'turn-result-text':['Turn right in 100 m','Направо через 100 м'],
+    'turn-method':['The Mac checks two full-screen or split-screen frames. Both must show the same turn and distance. Only standard left and right turns qualify.',
+                   'На Mac программа сверяет два кадра в полноэкранном или разделённом режиме. Поворот и расстояние должны совпасть. Поддерживаются только обычные повороты направо и налево.'],
+    'turn-scope':['This saved example uses synthetic frames. The browser has no connection to CarPlay or the windshield display.',
+                  'Это сохранённый результат на тестовых кадрах. Браузер не подключён к CarPlay и проекционному дисплею.'],
     'language-name':['Menu language','Язык меню'],
-    'locale-note':['English and Russian apply to the BMW menus. Feature screens use English.',
-                   'На русском доступно меню BMW. Экраны функций открываются на английском.']
+    'locale-note':['The BMW menus and Waze banner example support English and Russian. Other feature screens use English.',
+                   'Меню BMW и пример распознавания Waze доступны на русском и английском. Остальные функции открываются на английском.']
   };
   // Only the six descriptors have routes. The surrounding BMW labels stay in the browser.
   const features = {
@@ -2532,6 +2885,7 @@ function cockpit() {
   }
   function localize() {
     language.value = text(['en','ru']);
+    byId('turn-example').setAttribute('lang',language.value);
     for (const [id,pair] of Object.entries(labels)) write(id,text(pair));
     featureKeys.forEach(key => write('feature-'+key,text(features[key])));
     byId('vehicle-home').setAttribute('aria-label',text(['Main menu','Главное меню']));
@@ -2919,6 +3273,7 @@ function cockpit() {
     byId('time').textContent = time;
     byId('clip-bar').hidden = !clip;
     byId('demo-route').hidden = Boolean(clip);
+    byId('turn-example').hidden = local || state.factory;
     if (clip) drawClip();
     byId('route-grid').setAttribute('data-time',local ? 'Day' : time);
     byId('drive-gear').textContent = ['P','D','P','–','P'][state.scenario];

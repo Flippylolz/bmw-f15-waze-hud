@@ -10,6 +10,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 VENDOR = ROOT / "vendor"
 PATCH = ROOT / "patches" / "clusterhud-v0.5.17-host.patch"
+# These imports require manual review. Keep them outside refresh.CHANNELS.
+MANUAL = ("f15", "ftojke")
 
 
 def inventory(base):
@@ -32,11 +34,14 @@ def patch(stage, *args):
 
 def check(vendor=VENDOR):
     manifest = json.loads((vendor / "origins.json").read_text())
-    for name in ("clusterhud", "hudplus", "carplay"):
+    groups = MANUAL + ("clusterhud", "hudplus", "carplay")
+    assert set(manifest) == set(groups), "Unexpected upstream inventory"
+    for name in groups:
         root = vendor / name
         before = inventory(root)
         group = manifest[name]
         extra = group["custom"]
+        assert group.get("sources", {}).keys() <= group["blobs"].keys(), name
         assert set(before) == set(group["blobs"]) | set(extra), name
         for path, spec in extra.items():
             assert hashlib.sha256(before[path]).hexdigest() == spec["sha256"], path

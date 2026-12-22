@@ -47,7 +47,10 @@ typedef struct {
 } f15_rx_prefix;
 
 /* Check the oldest evidence before every write, including a partial payload. */
-static inline int f15_rx_fresh(uint64_t now_ms,uint64_t source_ms) {
+#ifndef __cplusplus
+static
+#endif
+inline int f15_rx_fresh(uint64_t now_ms,uint64_t source_ms) {
   return source_ms && source_ms<=now_ms && now_ms-source_ms<F15_RX_MAX_AGE_MS;
 }
 

@@ -21,7 +21,7 @@ Compare all 64 hexadecimal characters with the trusted ZIP digest. The generated
 
 ## Try a build before selecting it
 
-The optional trial requires a format 3 candidate, macOS Command Line Tools and Python 3.9 or newer. From the authenticated package directory, replace the placeholder with your independently reviewed manifest digest.
+Use the scripts distributed with the candidate. The current kit uses format 4 and requires macOS Command Line Tools and Python 3.9 or newer for its trial. From the authenticated package directory, replace the placeholder with your independently reviewed manifest digest.
 
 ```sh
 candidate='REVIEWED_MANIFEST_SHA256'
@@ -44,19 +44,19 @@ python3 -I -B bench_install.py install "$parent" payload "$first"
 python3 -I -B bench_install.py verify "$parent" "$first"
 ```
 
-Continue only after `ACTIVE` and `VERIFIED`. To check the installed receiver manually without a stream, use the exact digest you verified.
+Continue only after `ACTIVE` and `VERIFIED`. Check the start count with the exact digest you verified. A new installation reports `READY 0/3`.
 
 ```sh
-"$parent/f15-carplay-bench/$first/f15-receiver" --version
+python3 -I -B bench_install.py status "$parent" "$first"
 ```
 
 The same folder contains the [receiver guide](RECEIVER.md), [C interface](CARPLAY_HOST.md), [Mac decoder guide](MAC_DECODER.md), static library, headers, offline cockpit, build record and notices. Write any outputs to a separate private folder. Each installation must retain its exact contents, including hidden files.
 
-Format 3 also includes the [provider interface](PROVIDER.md) and a separate [offline backup check](PREFLIGHT.md). Keep the private transfer outside the installation. The copy-only installer `bench_install.py` never opens a backup. The separate checker `bench_check.py` reads a transfer only when you include `--backup`. A successful comparison does not establish a live Waze feed or a way to restore iDrive.
+Formats 3 and 4 also include the [provider interface](PROVIDER.md) and a separate [offline backup check](PREFLIGHT.md). Format 4 adds the [F15 maneuver card](WAZE_F15.md). Keep the private transfer outside the installation. The copy-only installer `bench_install.py` never opens a backup. The separate checker `bench_check.py` reads a transfer only when you include `--backup`. A successful comparison does not establish a live Waze feed or a way to restore iDrive.
 
 ## Optional test on your Mac
 
-From the reviewed `f15-bench` directory, run the separate checker with the verified installation and its manifest digest. The short test requires macOS Command Line Tools and an active format 2 or 3 build. Format 1 lacks the test client.
+From the reviewed `f15-bench` directory, run the separate checker with the verified installation and its manifest digest. The short test requires macOS Command Line Tools and an active format 2, 3 or 4 build. Format 1 lacks the test client.
 
 ```sh
 python3 -I -B bench_check.py "$parent" "$first"
@@ -64,7 +64,7 @@ python3 -I -B bench_check.py "$parent" "$first"
 
 The checker verifies the active build, compiles its test client in a temporary directory, runs the installed receiver over local pipes and verifies the files again. In this build it tests [CoreVideo input](MAC_DECODER.md#native-mac-pictures), packed I420 and H.264. Eleven generated input pictures produce six visible turns and three clear events. The two repeated blank inputs have no visible effect. Expect `Mac bench passed` after all three routes end. No iPhone, ENET or BMW session is needed. See the [pipe integration guide](PIPE_SDK.md) for what the check proves. If it fails, stop and check the package, host architecture, permissions and Command Line Tools. The installer itself never starts these programs.
 
-If you already have a compatible [private development transfer](PREFLIGHT.md), format 3 can also verify it before the test. Use the transfer path and independently verified ZIP digest from that guide.
+If you already have a compatible [private development transfer](PREFLIGHT.md), formats 3 and 4 can also verify it before the test. Use the transfer path and independently verified ZIP digest from that guide.
 
 ```sh
 python3 -I -B bench_check.py "$parent" "$first" --backup "$transfer" "$expected"
@@ -74,7 +74,7 @@ This optional mode checks the active installation, runs its transfer checker and
 
 ### Test a longer route
 
-For format 3, add `--stream` at the very end of either command. Allow about one extra minute on the Mac.
+For formats 3 and 4, add `--stream` at the very end of either command. Allow about one extra minute on the Mac.
 
 ```sh
 python3 -I -B bench_check.py "$parent" "$first" --stream
@@ -94,15 +94,48 @@ A message such as `Bench check failed. Synthetic session stream end eof output` 
 
 For example, `eof output` means the client lost the stream and the receiver recorded an output failure. These labels narrow the investigation. They do not identify the root cause. When a trial fails, leave the prior build selected and investigate before trying another upgrade.
 
+## Supervised starts and recovery
+
+The format 4 tools supervise installed checks and launches on the Mac. Before playback, the checker locks the installation, verifies every retained build and records one pending attempt. The lock lasts through shutdown. A second managed run or installer command on the same parent refuses while the first is running. Nothing restarts automatically.
+
+Each managed check counts once across all its synthetic routes. A successful check must validate the expected playback, clean receiver shutdown and installed files. Starting a process or waiting a few seconds cannot clear the count. A clean direct launch that publishes an image clears prior failures. A clean cancellation before the first image or a card replay with no match leaves the previous count unchanged. Failed or interrupted runs leave the attempt recorded across invocations, including a forced quit during playback. After **three failed or unfinished starts without successful playback**, the next supervised launch is blocked.
+
+Use the reviewed digest of the **currently active** build. In these examples that is `$first` after initial installation or rollback, or `$second` after an upgrade.
+
+```sh
+active='CURRENT_REVIEWED_MANIFEST_SHA256'
+python3 -I -B bench_install.py status "$parent" "$active"
+```
+
+Direct supervised launches require format 4. Have your [local pipe client](PIPE_SDK.md) start `python3 -I -B bench_check.py --run "$parent" "$active"`. The default receiver mode uses `--stream --announce`. Append `--pixels` for `--pixels --announce`. Both require separate private input and output pipes and a clean handback. For a [two-sample offline replay](WAZE_F15.md), use `--card` instead and follow its private input and PNG output instructions. Close the input after the second sample and drain the output. The supervisor enforces a 30-second limit on this card replay while it is running.
+
+**If the supervisor disappears, close the producer’s private pipes.** A surviving receiver or card replay keeps the installation locked until it exits. The supervisor's timeout cannot end a stalled replay once the supervisor is gone. Retire any displayed image, wait for the remaining process to finish and check `status` before taking further action. A forced exit leaves the pending attempt in place.
+
+If you see `BLOCKED 3/3`, stop launching the receiver. Save the diagnostic labels and investigate the cause. You can [roll back](#update-roll-back-and-remove) to a different reviewed build or remove the installation. To keep the current build after addressing the issue, explicitly reset its count.
+
+`INTERRUPTED N/3` means a complete start or close record for this same build remained in staging after an interruption. N is the count in the last committed record. Supervised starts and version changes remain disabled. The recovery command below verifies the installation, discards that exact staged transition and clears the count.
+
+```sh
+python3 -I -B bench_install.py recover "$parent" "$active" &&
+  python3 -I -B bench_install.py status "$parent" "$active"
+```
+
+Expect `RECOVERED` followed by `READY 0/3`. Recovery verifies the selected digest and all retained files. It does not repair software or start a process. Run the short check once with the recovered digest to confirm playback. If it fails, stop and investigate.
+
+If `status` or `recover` reports `REFUSED`, first check the digest and whether another managed run is in progress. A malformed record, partial write or staged switch to a different digest cannot be recovered as a start attempt. **Preserve the folder. Never edit or delete `current` or `.next` to clear a failure.** If the installation cannot be verified, investigate before rebuilding from reviewed sources in a new private parent.
+
+The counter belongs to one installation. Reinstalling, upgrading, or selecting the same build again preserves it. A rollback to a different verified build clears it. Disposable `--trial` and `--upgrade` checks use temporary copies and keep no trial history. Direct execution outside the supervised tools has no guard. This protection applies only to the Mac bench.
+
 ## Update, roll back and remove
 
-Use the format 3 installer to manage a directory containing multiple package formats. It checks every retained build against its original inventory. Older installers cannot manage a directory containing newer formats. Rolling back also changes which local tools and headers are available.
+Use the format 4 installer to manage a directory containing multiple package formats. It checks every retained build against its original inventory. Older installers cannot manage a directory containing newer formats or a pending start record. Rolling back also changes which local tools and headers are available.
 
 | Format | Files before the manifest | Contents |
 | --- | ---: | --- |
 | 1 | 18 | Original receiver, library, host and decoder interfaces, cockpit, guides and notices |
 | 2 | 22 | Format 1 plus the two pipe headers, synthetic test client and pipe integration guide |
 | 3 | 26 | Format 2 plus the provider header, offline backup checker and their two guides |
+| 4 | 34 | Format 3 plus the F15 card executable, header, guide, licenses and notices |
 
 From the new, trusted package’s `f15-bench` directory, keep `$parent` set to the existing private parent. Use the reviewed manifest digests for both builds. Set `$first` to the currently active version and `$second` to the new candidate. They must differ.
 
@@ -128,10 +161,11 @@ Both commands verify the current installation and test a temporary copy of the c
 After **UPGRADE_ACTIVE**, verify the new selection.
 
 ```sh
-python3 -I -B bench_install.py verify "$parent" "$second"
+python3 -I -B bench_install.py verify "$parent" "$second" &&
+  python3 -I -B bench_install.py status "$parent" "$second"
 ```
 
-After **VERIFIED**, use `$second` for checks on the active build. Keep `$first` for rollback.
+After **VERIFIED** and **READY**, use `$second` for checks on the active build. Keep `$first` for rollback. A successful candidate trial cannot clear a block on the permanent installation.
 
 If a switch is interrupted or verification fails, check the selected version with `bench_install.py verify` against your saved digests before taking further action. A rename may already have completed. The copy-only `bench_install.py install` command still works independently and never runs a playback test.
 
@@ -153,15 +187,19 @@ python3 -I -B bench_install.py remove "$parent" "$first"
 | --- | --- | --- |
 | `ACTIVE` | 0 | The reviewed version is selected. |
 | `VERIFIED` | 0 | The requested version is active and all retained files match their inventories. |
+| `READY N/3` | 0 | The guard allows a supervised run. N counts incomplete attempts since the last successful playback or reset. |
+| `BLOCKED 3/3` | 2 | Further supervised starts require recovery or rollback to another verified build. |
+| `INTERRUPTED N/3` | 2 | A verified same-build transition is still staged. Inspect the cause and use explicit recovery. |
+| `RECOVERED` | 0 | The verified installation's start count is zero. |
 | `REMOVED` | 0 | The specified installation was removed. |
 | `ABSENT` | 0 | That version was already absent. Check the digest if this was unexpected. |
 | `REFUSED` | 2 | Stop and inspect the command, permissions, digest and contents privately. |
 
 ## Checks and limitations
 
-The installer regenerates the canonical manifest from a fixed list of filenames, byte counts and SHA-256 digests. It compares the exact bytes with `manifest.json` and checks the independently supplied digest. Each payload file must be nonempty and at most 8 MiB. The total limit is 16 MiB, plus a manifest of up to 4 KiB. Only ordinary, single-link files are allowed. The receiver has mode `0700` and other installed files have mode `0600`. The installer rejects unexpected entries and checks every retained build before changes. At most 32 builds can be retained. Remove an unused version before adding another at that limit.
+The installer regenerates the canonical manifest from a fixed list of filenames, byte counts and SHA-256 digests. It compares the exact bytes with `manifest.json` and checks the independently supplied digest. Each payload file must be nonempty and at most 8 MiB. The total limit is 16 MiB, plus a manifest of up to 4 KiB. Only ordinary, single-link files are allowed. The receiver and card executables have mode `0700` and other installed files have mode `0600`. The installer rejects unexpected entries and checks every retained build before changes. At most 32 builds can be retained. Remove an unused version before adding another at that limit.
 
-A private directory named for the manifest digest holds each build. After copying, the installer rereads the files and atomically replaces a plain text `current` file with the selected digest and a newline. A directory lock coordinates installer invocations. It cannot stop other programs using the same account. The checks cover file bytes and installed permissions. They cannot verify extended attributes, ACLs, mount provenance or independence of the trust record.
+A private directory named for the manifest digest holds each build. The private `current` file records the selected digest and a newline. A pending attempt adds a count before that newline. The installer writes and syncs a staged record, verifies it, atomically replaces `current` and syncs the containing directory. The record contains no backup details, routes or timestamps. A directory lock coordinates managed invocations. It cannot stop other programs using the same account. The checks cover file bytes and installed permissions. They cannot verify extended attributes, ACLs, mount provenance or independence of the trust record.
 
 On a failed install, the installer attempts to remove its unchanged staged files. After an interruption, check which build is active with `verify` before retrying. An interruption can arrive after the system has already switched builds.
 

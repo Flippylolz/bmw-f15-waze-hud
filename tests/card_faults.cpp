@@ -92,7 +92,7 @@ int main(int argc,char** argv) {
   terminal=-1;
   assert(!saves);
   Bytes invalid;
-  assert(!preview(invalid,W,invalid));
+  assert(!f15png::preview(invalid,W,H,invalid));
   auto convert=[&](bool buffered) {
     in.position=0;
     input_file=funopen(&in,read_chunk,nullptr,nullptr,nullptr);

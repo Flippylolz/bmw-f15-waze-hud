@@ -21,7 +21,9 @@ BINS = ("lab", "most", "profiles", "card", "fixturegen", "card_faults", "fixture
         "carplay", "controls", "faults", "idrive", "suite", "host", "host98", "host_rescue",
         "deck_view", "vehicle_dispatch", "recovery", "recovery_io", "replay", "replay_faults", "menu_replay",
         "carplay_host", "carplay_host98", "arbiter_compat", "receiver_reader", "receiver_writer",
-        "provider", "vehicle_guidance", "mac_decoder", "f15-receiver", "receiver_faults")
+        "provider", "vehicle_guidance", "mac_decoder", "f15-receiver", "receiver_faults",
+        "read_banner", "banner_geometry", "v6f1", "card_distance", "waze_flow", "waze_flow_faults",
+        "waze_card_faults", "f15-card")
 
 
 def require(ok, message):
@@ -299,7 +301,7 @@ def run():
             members = command("ar", "-t", str(archive), capture=True).splitlines()
             require([m for m in members if not m.startswith("__.SYMDEF")] ==
                     ["f15_carplay_host.o", "f15_6wa.o", "f15_receiver_reader.o",
-                     "f15_receiver_writer.o", "f15_provider.o", "f15_mac_decoder.o"], "unexpected SDK member")
+                     "f15_receiver_writer.o", "f15_provider.o", "f15_card.o", "f15_mac_decoder.o"], "unexpected SDK member")
             redraw = stage / "build" / "redraw"
             (redraw / "fixtures").mkdir(parents=True)
             command(str(stage / "build" / "fixturegen"), cwd=redraw,

@@ -8,6 +8,10 @@ The hosted page offers a fresh copy. It never includes your current settings, im
 
 The page starts in **Parked**. You can try every feature without an account, a cable or a running vehicle. This is a desktop and mobile demonstration of the menu logic. Every setting and clear request goes to an in-memory simulator. Closing or resetting the page discards the simulation state. A separate local error report can survive a reload if the simulator stops unexpectedly.
 
+## Compare a Waze banner with its F15 symbol
+
+Open **Waze HUD → Waze banner recognition** below the five route buttons. The two illustrations show repeated observations of a right turn in 100 m. The black panel shows the actual PNG produced by the [Mac recognizer and F15 renderer](WAZE_F15.md). This example runs offline and stays separate from private clip review and BMW navigation. Only the Mac code processes banner pixels.
+
 ## Main menu
 
 **Menu** opens the [six BMW tiles](https://flippylolz.github.io/bmw-f15-waze-hud/#bmw). Each page shows three tiles side by side, stacked on narrow phones. The red header marks your selection. Click a tile or use the arrow keys and **Enter**. Swipe horizontally, tap the red chevron at the edge or select either page indicator to change pages. **Esc** or the red back arrow returns to the previous selection.

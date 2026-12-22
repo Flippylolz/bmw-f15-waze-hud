@@ -618,6 +618,37 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
 #label-actions{flex-wrap:wrap}
 #label-actions button[aria-pressed=true]{background:var(--selected);color:white;border-color:var(--accent)}
 #review-tools a{color:var(--gold)}
+#turn-example{order:5;margin-top:16px;padding:0}
+#turn-example summary{display:flex;align-items:center;gap:12px;min-height:44px;
+  font-size:15px;line-height:1.3;font-weight:550;color:var(--ink);list-style:none}
+#turn-example summary::-webkit-details-marker{display:none}
+#turn-example summary:hover,#turn-example summary .icon{color:var(--gold)}
+#turn-example summary .icon{width:17px;height:17px;transform:rotate(180deg)}
+#turn-example[open] summary .icon{transform:rotate(-90deg)}
+#turn-beta{color:var(--soft);font-size:13px;font-weight:450;white-space:nowrap}
+.turn-comparison{display:grid;align-items:center;gap:18px;padding:20px 0 6px;
+  grid-template-columns:1fr 30px 1fr minmax(18em,1.7fr)}
+.turn-comparison figure{min-width:0;text-align:center}
+.turn-comparison figcaption{margin-bottom:10px}
+.turn-comparison figure>:last-child{width:100%;height:auto;display:block}
+.turn-comparison img{border-radius:8px}
+.turn-comparison>.icon{width:28px;height:28px;color:var(--accent);transform:rotate(180deg)}
+.turn-copy{padding-left:12px}
+.turn-copy h2{color:var(--ink);font-size:21px}
+.turn-copy p{margin-top:7px;line-height:1.5}
+@media(max-width:895px){
+  .turn-comparison{max-width:620px;grid-template-columns:1fr 24px 1fr;gap:14px;margin:auto}
+  .turn-copy{grid-column:1/-1;padding:2px 0 0}
+}
+@media(max-width:590px){
+  #turn-example summary{font-size:14px;gap:8px}
+  #turn-beta{font-size:12px}
+  .turn-comparison{gap:7px;grid-template-columns:1fr 16px 1fr;padding-top:12px}
+  .turn-comparison>.icon{width:18px;height:18px}
+  .turn-comparison figcaption{font-size:10px;letter-spacing:.07em;margin-bottom:7px}
+  .turn-copy{padding-top:10px}
+  .turn-copy h2{font-size:18px}
+}
 @media(max-width:690px){
   #clip-bar{order:4;padding:10px 0;margin-top:14px}
   .clip-track,.clip-info,#review-tools,#label-actions{gap:7px}
@@ -1722,6 +1753,31 @@ button.id6-tile{width:100%;min-width:0;align-self:start;padding:0;gap:1.55%;bord
     <button id="frame3" aria-label="Step 4, left in 180 metres"><span>04</span><svg class="icon" aria-hidden="true"><use href="#left"/></svg>180 m</button>
     <button id="frame4" aria-label="Step 5, turn clears"><span>05</span><svg class="icon" aria-hidden="true"><use href="#finish"/></svg>Clear</button>
   </div>
+  <details id="turn-example">
+    <summary><svg class="icon" aria-hidden="true"><use href="#back"/></svg><span id="turn-example-title"></span><span id="turn-beta"></span></summary>
+    <div class="turn-comparison">
+      <figure>
+        <figcaption class="eyebrow" id="turn-input"></figcaption>
+        <!-- Illustration of the two synthetic inputs. Only the result is the native PNG. -->
+        <svg viewBox="0 0 286 150" aria-hidden="true">
+          <rect x="34" y="13" width="247" height="106" rx="10" fill="#121519" stroke="#525961" stroke-width="2"/>
+          <rect x="5" y="31" width="248" height="106" rx="10" fill="#000" stroke="#8b9097" stroke-width="2"/>
+          <path fill="white" d="M29 109V74H63V63L80 78L63 94V83H38V109Z"/>
+          <text x="94" y="99" fill="white" font-size="46" font-weight="650">100 m</text>
+        </svg>
+      </figure>
+      <svg class="icon" aria-hidden="true"><use href="#back"/></svg>
+      <figure>
+        <figcaption class="eyebrow" id="turn-output"></figcaption>
+        <img id="turn-result" alt="" width="286" height="150" src="data:image/png;base64,@@TURN@@">
+      </figure>
+      <div class="turn-copy">
+        <h2 id="turn-result-text"></h2>
+        <p id="turn-method"></p>
+        <p id="turn-scope"></p>
+      </div>
+    </div>
+  </details>
 </section>
 <div id="split-area">
 <section id="controls" aria-labelledby="controls-title" hidden>
@@ -2195,9 +2251,18 @@ function cockpit() {
     'status-due':['In 6,400 km','Через 6 400 км'],
     'bmw-unavailable':['Vehicle status unavailable in this scenario.','В этом режиме нет данных об автомобиле.'],
     'map-tag':['BMW map · Demo route','Карта BMW · Демо-маршрут'],
+    'turn-example-title':['Waze banner recognition','Распознавание подсказок Waze'],
+    'turn-beta':['Mac beta','Бета для Mac'],
+    'turn-input':['2 test frames','2 тестовых кадра'],
+    'turn-output':['F15 · 6WA','F15 · 6WA'],
+    'turn-result-text':['Turn right in 100 m','Направо через 100 м'],
+    'turn-method':['The Mac checks two full-screen or split-screen frames. Both must show the same turn and distance. Only standard left and right turns qualify.',
+                   'На Mac программа сверяет два кадра в полноэкранном или разделённом режиме. Поворот и расстояние должны совпасть. Поддерживаются только обычные повороты направо и налево.'],
+    'turn-scope':['This saved example uses synthetic frames. The browser has no connection to CarPlay or the windshield display.',
+                  'Это сохранённый результат на тестовых кадрах. Браузер не подключён к CarPlay и проекционному дисплею.'],
     'language-name':['Menu language','Язык меню'],
-    'locale-note':['English and Russian apply to the BMW menus. Feature screens use English.',
-                   'На русском доступно меню BMW. Экраны функций открываются на английском.']
+    'locale-note':['The BMW menus and Waze banner example support English and Russian. Other feature screens use English.',
+                   'Меню BMW и пример распознавания Waze доступны на русском и английском. Остальные функции открываются на английском.']
   };
   // Only the six descriptors have routes. The surrounding BMW labels stay in the browser.
   const features = {
@@ -2404,6 +2469,7 @@ function cockpit() {
   }
   function localize() {
     language.value = text(['en','ru']);
+    byId('turn-example').setAttribute('lang',language.value);
     for (const [id,pair] of Object.entries(labels)) write(id,text(pair));
     featureKeys.forEach(key => write('feature-'+key,text(features[key])));
     byId('vehicle-home').setAttribute('aria-label',text(['Main menu','Главное меню']));
@@ -2791,6 +2857,7 @@ function cockpit() {
     byId('time').textContent = time;
     byId('clip-bar').hidden = !clip;
     byId('demo-route').hidden = Boolean(clip);
+    byId('turn-example').hidden = local || state.factory;
     if (clip) drawClip();
     byId('route-grid').setAttribute('data-time',local ? 'Day' : time);
     byId('drive-gear').textContent = ['P','D','P','–','P'][state.scenario];

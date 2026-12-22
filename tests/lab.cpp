@@ -2,6 +2,8 @@
 #include "bench.h"
 #include "f15_adapter.hpp"
 #include "f15_private_file.h"
+#include "banner_fixture.hpp"
+#include "f15_card.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -442,6 +444,39 @@ static void adapter_tests(const struct chs_caps& caps,const struct chs_bitmap_in
   REQUIRE(s.rejected().decision.action==Outcome::Hold);
 }
 
+// Follow the same public banner result through the existing F15 simulator,
+// its size limit, the reference codec and both display withdrawals.
+static void visible_turns() {
+  static f15_card card;
+  uint64_t session=510;
+  unsigned largest=0;
+  for (bool split:{false,true}) for (bool right:{true,false}) {
+    f15card_test::Banner sample(right,split);
+    REQUIRE(f15_card_open(&card,++session));
+    f15_card_frame f{session,4000,4001,1,1,1,1440,540,5760};
+    auto first=f15_card_push(&card,4002,&f,sample.data(),sample.size());
+    REQUIRE(first.display.event==F15_READ_NONE && !first.display.bgra);
+    f.route_ms+=100;
+    f.captured_ms+=100;
+    auto second=f15_card_push(&card,4102,&f,sample.data(),sample.size());
+    REQUIRE(second.display.event==F15_READ_BITMAP && second.display.bgra && second.display.expires_ms==5300);
+    Image preview(Pixels);
+    for (unsigned i=0;i<Pixels;++i) {
+      const auto* p=second.display.bgra+4*i;
+      preview[i]=p[0] | (uint32_t(p[1])<<8) | (uint32_t(p[2])<<16) | (uint32_t(p[3])<<24);
+    }
+    observed got{};
+    REQUIRE(lab_present(preview.data(),W,H,0,0,&got)==0);
+    largest=std::max(largest,compare(preview.data(),&got));
+    const auto stop=right ? f15_card_tick(&card,5300) : f15_card_stop(&card,F15_READ_FACTORY);
+    REQUIRE(stop.display.event==(right ? F15_READ_EXPIRED : F15_READ_FACTORY));
+    REQUIRE(stop.display.clear && lab_withdraw());
+    if(right) REQUIRE(f15_card_stop(&card,F15_READ_END).display.clear);
+  }
+  std::printf("Four recognized Waze cards passed the simulated F15 display, up to %u of %u bytes.\n",
+              largest,unsigned(MaxPacket));
+}
+
 int main(int argc,char** argv){
   if(argc!=3){std::fprintf(stderr,"supply the fixture and result directories via tests/run.py\n");return 2;}
   std::string input=argv[1],out=argv[2];
@@ -489,6 +524,7 @@ int main(int argc,char** argv){
     save_image(out+"/"+names[i]+".bgra",session.pixels());
     now+=450;
   }
+  visible_turns();
   stream_tests(config,first,read_frame(input+"/near.bgra"),read_frame(input+"/empty.bgra"));
   REQUIRE(lab_negative_cases()==0);
   for(unsigned scenario=0;scenario<25;scenario++) {
