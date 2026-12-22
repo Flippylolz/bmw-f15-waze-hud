@@ -1146,7 +1146,7 @@ inline bool classifyIcon(const FrameView& f, int rx0, int ry0, int rw, int rh,
                         !in_main[y * rw + x] || (y < y1 && in_main[(y+1) * rw + x])) continue;
                     int width[8] = {0};
                     for (int k = 0; k <= 7; ++k) {
-                        const uint8_t* row = &in_main[(y-k)*rw];
+                        const uint8_t* row = &in_main[static_cast<size_t>(y - k) * rw];
                         if (!row[x]) break;
                         int l = x, r = x;
                         while (l > x0 && row[l-1]) --l;

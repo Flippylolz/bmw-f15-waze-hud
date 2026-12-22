@@ -7,5 +7,7 @@ vendor/f15/** -text
 vendor/ftojke/** -text whitespace=cr-at-eol
 # Unified diff context lines for an empty source line have a single space.
 patches/** linguist-generated=true whitespace=-blank-at-eol
+# Keep the reader's original CRLF bytes intact inside this unified diff.
+patches/ftojke-rc7-row-offset.patch -text whitespace=cr-at-eol,-blank-at-eol
 docs/preview.html linguist-generated=true
 docs/cockpit.html linguist-generated=true

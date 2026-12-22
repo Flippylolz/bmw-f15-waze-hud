@@ -10,7 +10,7 @@ This independent repository combines observations from several projects. It incl
 | [LeongKY/HUD-Plus](https://github.com/LeongKY/HUD-Plus/tree/e843c5efa85fd071725fdcccb6ddf1b1e66257a9) | `v1.0.9` | Three headers and [the reference encoder excerpt](vendor/hudplus/src/reference.c), used only for tests | [MIT](vendor/hudplus/LICENSE) · [Notice](vendor/hudplus/NOTICE) |
 | [st1ng/nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced/tree/094338778e2d0bcee9fd284a1f85e08f4aaf34d6) | `v2.0.0-beta.19` | Software colour conversion, cover mapping, Waze mask and two player interfaces | [PolyForm Noncommercial 1.0.0](vendor/carplay/LICENSE) · [Notice](vendor/carplay/NOTICE) |
 | [sukhk527/F15-X5-CarPlay-Plus](https://github.com/sukhk527/F15-X5-CarPlay-Plus/tree/62ffe77f1c44b0669f6fb11582586ff6560a8575) | `v1.1.0-beta.7` | Maneuver geometry and drawing primitives | [PolyForm Noncommercial 1.0.0](vendor/f15/LICENSE) · [Notice](vendor/f15/NOTICE) · [Mapbox ISC notice](vendor/f15/src/hudglyphs.h) |
-| [ftojke/BMW-iDrive6-CarPlay-HUD](https://github.com/ftojke/BMW-iDrive6-CarPlay-HUD/tree/c803d18c03e77c09e36f431811e6d553e2958c1e) | `v0.9.2-rc7` | Banner recognition, glyph templates, direction and distance definitions | [PolyForm Noncommercial 1.0.0](vendor/ftojke/LICENSE) · [Notice](vendor/ftojke/NOTICE) |
+| [ftojke/BMW-iDrive6-CarPlay-HUD](https://github.com/ftojke/BMW-iDrive6-CarPlay-HUD/tree/c803d18c03e77c09e36f431811e6d553e2958c1e) | `v0.9.2-rc7` | Banner recognition with a [row offset fix](patches/ftojke-rc7-row-offset.patch), glyph templates, direction and distance definitions | [PolyForm Noncommercial 1.0.0](vendor/ftojke/LICENSE) · [Notice](vendor/ftojke/NOTICE) |
 | [rsms/inter](https://github.com/rsms/inter/tree/e3a3d4c57d5ecc01453a575621882a384c1995a3) | `v4.1` | Copyright and license text for Inter, the typeface used to generate the recognition templates | [SIL Open Font License 1.1](vendor/ftojke/FONT-LICENSE) |
 
 Required Notice: Copyright 2026 nbtevo-carplay-advanced contributors
@@ -26,6 +26,8 @@ The component licenses and notices are retained in their respective directories.
 The [three automatic refresh channels](docs/UPSTREAMS.md) cover clusterhud, HUD Plus and CarPlay Advanced. They update this table and the inventory together. The drawing, recognition and Inter imports below require manual review. The inventory uses local paths as keys. Its `sources` entries identify upstream paths or repositories that differ from the parent entry.
 
 ### Drawing and recognition sources
+
+The only local edit to the reader converts the row number to `size_t` before multiplying by the row width. The audit reverses the [one-line patch](patches/ftojke-rc7-row-offset.patch) in a temporary directory, verifies the original Git blob and reapplies the patch. The recognition rules and notice files are unchanged.
 
 The [shape code](vendor/f15/src/hudshapes.h) uses [generated maneuver and lane drawings](vendor/f15/src/hudglyphs.h). These retain Mapbox's copyright and permission notice from mapbox-navigation-ios v0.40.0. The [F15 notice](vendor/f15/NOTICE) describes how the drawings were generated.
 

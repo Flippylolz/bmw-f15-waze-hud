@@ -2,7 +2,7 @@
 
 The [refresh workflow](../.github/workflows/refresh.yml) checks the three release channels below every day at **04:17 UTC**. The jobs run one at a time against the latest `main`. A conflict in one project leaves the other two eligible for checking.
 
-The [visible banner reader and F15 artwork](WAZE_F15.md) use two additional, manually reviewed source pins. The audit checks all ten imported files on each build. Changing those pins requires a regular review of the reader, rendering, notices and synthetic regressions. None of the three refresh channels can update them.
+The [visible banner reader and F15 artwork](WAZE_F15.md) use two additional, manually reviewed source pins. The audit checks all ten imported files on each build, including a reverse and reapplication of the reader’s [row offset fix](../patches/ftojke-rc7-row-offset.patch). Changing those pins requires a regular review of the reader, rendering, notices and synthetic regressions. None of the three refresh channels can update them.
 
 | Source | Release selection | What is preserved |
 | --- | --- | --- |

@@ -81,7 +81,7 @@ def responder(name, records):
 
 
 def test_manual_pins(vendor):
-    """Every selected header and attribution file is byte-exact, including line endings."""
+    """Check all imported bytes, including line endings and the reader's one local edit."""
     assert set(A["MANUAL"]) == set(PINS) - set(NEXT) == {"f15", "ftojke"}
     assert set(NEXT) == set(MODIFY) == set(R["REPOSITORY_IDS"])
     expected = {
@@ -92,6 +92,13 @@ def test_manual_pins(vendor):
     assert PINS["ftojke"]["sources"]["NOTICE"] == {"path": "src/most/NOTICE"}
     font = PINS["ftojke"]["sources"]["FONT-LICENSE"]
     assert (font["repository"], font["path"]) == ("rsms/inter", "LICENSE.txt")
+    assert set(A["PATCHES"]) == {"clusterhud", "ftojke"}
+    header = vendor / "ftojke" / "src" / "waze_banner.hpp"
+    local = header.read_bytes()
+    patched = b"in_main[static_cast<size_t>(y - k) * rw]"
+    assert local.count(patched) == 1
+    upstream = local.replace(patched, b"in_main[(y-k)*rw]")
+    assert A["blob"](upstream) == PINS["ftojke"]["blobs"]["src/waze_banner.hpp"]
     sources = (vendor.parent / "SOURCES.md").read_text()
     for pin in (PINS["f15"], PINS["ftojke"], font):
         label = f"https://github.com/{pin['repository']}/tree/{pin['commit']}) | `{pin['ref']}` |"
@@ -104,7 +111,8 @@ def test_manual_pins(vendor):
         for path in PINS[name]["blobs"]:
             file = vendor / name / path
             original = file.read_bytes()
-            file.write_bytes(original.replace(b"\r\n", b"\n") if b"\r\n" in original else original + b"\n")
+            # Keep the hunk applicable so we exercise the original blob comparison too.
+            file.write_bytes(original.replace(b"\r\n", b"\n", 1) if b"\r\n" in original else original + b"\n")
             try:
                 A["check"](vendor)
             except AssertionError as error:

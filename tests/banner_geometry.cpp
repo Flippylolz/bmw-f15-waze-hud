@@ -5,6 +5,7 @@
 #undef NDEBUG
 #endif
 #include <cassert>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 
@@ -15,7 +16,8 @@ using f15card::Reading;
 struct Picture {
     int w,h;
     std::vector<unsigned char> data;
-    Picture(int width,int height) : w(width),h(height),data(w*h*4,128) {}
+    Picture(int width,int height)
+        : w(width),h(height),data(static_cast<std::size_t>(w)*h*4,128) {}
     explicit Picture(const Banner& b) : w(b.width),h(b.height),data(b.bytes) {}
 
     int gray(int x,int y) const { return data[(y*w+x)*4]; }
