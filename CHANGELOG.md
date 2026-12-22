@@ -6,6 +6,7 @@
 - Added a format 5 [installed trial](docs/BENCH_INSTALL.md) that verifies full-screen and Dashboard pictures, timing and handback under the existing Mac startup guard. Verified formats 1–4 remain eligible for rollback.
 - Added a [P6 inspector](docs/BANNER_EVIDENCE.md) that keeps saved reference crops separate from fresh observations. Even matching dimensions in a transfer leave the live source unverified.
 - Added an [offline startup model](docs/STARTUP_MODEL.md) of the standard beta.7 guidance-only guard. Both 6WA profiles lack that guard. No vehicle installation is included.
+- Checked all four Dashboard positions and corrected a [damaged-label case](docs/WAZE_F15.md#check-dashboard-positions-and-damaged-labels) where a partially covered 100 m could become 10 m. Added tests for overlapping arrows and independent expiry during a layout switch.
 
 ## Waze banner and supervised Mac starts · 2026-12-22
 

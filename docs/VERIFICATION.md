@@ -25,6 +25,7 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | `make build/arbiter_compat && build/arbiter_compat` | Check application claims, factory priority, competing guidance, expiry and reconnection with [the pinned upstream arbitration code](../vendor/clusterhud/src/svc/arbiter.c). All events and vehicle data are simulated. |
 | `make receiver-test` | On a Mac, run [pipe tests](../tests/receiver_checks.py) with real clocks, synthetic packed pictures and compressed H.264. Inspect decoder failure paths and bounded output waits. |
 | `python3 -I -B tests/banner_cadence.py` | Exercise 31 synthetic center pictures at the [active and idle rates](BANNER_STREAM.md#check-timing-at-the-two-upstream-rates). The macOS CI job includes this test. |
+| `make check-banner-positions` | Run the [extended synthetic checks](WAZE_F15.md#check-dashboard-positions-and-damaged-labels) for all Dashboard positions, transitions, labels and two-frame output. |
 | `make build/provider build/vehicle_guidance` | Build the C99 [nonblocking provider](PROVIDER.md) and C++98 [read-only label](MY_VEHICLE.md) tests. Both run in `make test`. |
 | `python3 -I -B tests/bench_preflight.py` | Check the [backup comparison](PREFLIGHT.md) on synthetic archives, including internally consistent changes to one mirrored component and missing or stale evidence. |
 | `make build/receiver_writer build/receiver_reader` | Build both portable [pipe interface](PIPE_SDK.md) tests. They also run under `make test` with malformed, late and partial data. |

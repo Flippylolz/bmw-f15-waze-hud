@@ -110,8 +110,12 @@ $(CARD_OBJECTS): vendor/ftojke/src/waze_banner.hpp vendor/ftojke/src/waze_font_d
 $(CARD_OBJECTS): COMMON += -ffp-contract=off -Ivendor/ftojke/src -isystem vendor/f15/src
 $(D)/read_banner $(D)/v6f1 $(D)/card_distance $(D)/waze_flow_faults $(D)/banner_geometry: $(D)/%: $(D)/tests/%.o
 	@$(CXX) $(COMMON) $^ -o $@
-$(D)/waze_flow: $(D)/tests/waze_flow.o $(D)/libf15_carplay.a
+$(D)/tests/banner_positions.o: COMMON += -ffp-contract=off -Ivendor/ftojke/src
+$(D)/waze_flow $(D)/banner_positions: $(D)/%: $(D)/tests/%.o $(D)/libf15_carplay.a
 	@$(CXX) $(COMMON) $^ -o $@
+.PHONY: check-banner-positions
+check-banner-positions: $(D)/banner_positions
+	@$(D)/banner_positions
 $(D)/f15-card: $(D)/tools/waze_card.o $(D)/libf15_carplay.a $(D)/src/f15_recovery_file.o
 	@$(CXX) $(COMMON) $^ -lz -o $@
 $(D)/waze_card_faults: $(D)/tests/waze_card_faults.o $(D)/libf15_carplay.a

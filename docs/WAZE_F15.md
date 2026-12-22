@@ -14,7 +14,7 @@ build/f15-card --self-test
 build/f15-card --demo > build/waze-turn.png
 ```
 
-The example shows a **right turn in 100 m**. The self-test makes two synthetic observations, requires a blank after the first, checks the symbol and number after the second and verifies withdrawal on handback. The [format 4 installer](BENCH_INSTALL.md) repeats that check before approving a candidate. Use the installer’s supervised command for an installed replay.
+The example shows a **right turn in 100 m**. The self-test makes two synthetic observations, requires a blank after the first, checks the symbol and number after the second and verifies withdrawal on handback. The [format 4 or 5 installer](BENCH_INSTALL.md) repeats that check before approving a candidate. Use the installer’s supervised command for an installed replay.
 
 ## How a card is confirmed
 
@@ -63,6 +63,24 @@ The supervised secondary receiver, banner stream and card replay share one start
 ## Simulated display check
 
 The [F15 test harness](../tests/lab.cpp) passes all four left and right examples through the simulated HUD. The largest encoded picture measured 9,184 bytes against a 24,576-byte limit. The bytes matched the independent HUD Plus reference and the decoder recovered every pixel. The test withdrew both simulated surfaces on deadline expiry and BMW handback. No physical display was addressed.
+
+## Check Dashboard positions and damaged labels
+
+The reader checks the full-screen card and all four [Dashboard positions in RC7](https://github.com/ftojke/BMW-iDrive6-CarPlay-HUD/blob/c803d18c03e77c09e36f431811e6d553e2958c1e/src/waze_banner.hpp#L1863-L1889). A misplaced reading can clip a card before the correct position comes up. At least one position must pass the score, arrow and distance checks together. Every readable position must agree, including layout, direction, arrival, exit number, unit, digits and distance. Multiple positions in a single picture still count as **one observation**.
+
+An earlier reader could turn a damaged **100 m** into **10 m** when the last zero was partly covered. The new check counts separate visible characters in the distance line and rejects unusually large gaps. It inspects the full Dashboard arrow area for an extra stem or part of another arrow during transitions. This can leave a legible turn blank, for example when letters touch.
+
+Run `make check-banner-positions` for the [extended synthetic experiment](../tests/banner_positions.cpp). The normal CI tests include [focused examples](../tests/read_banner.cpp) and [two-picture CLI checks](../tests/waze_cli.py). The extended run on an Apple silicon Mac gave the following results.
+
+| Generated cases | Outcome |
+| --- | --- |
+| 1,458 pairs with position changes, soft edges, light and dark cards or noise | 1,117 exact 100 m bitmaps and 341 blanks. The first-match reader showed 647 of the same pairs. |
+| 192 clean Dashboard labels across four positions | All 144 examples of 1 m, 10 m and 100 m were exact. Of 48 examples of 1,000 m, 12 were exact and 36 stayed blank. |
+| 2,592 examples with a stripe splitting a zero | All withheld. |
+| 1,080 overlapping or transitioning arrows | All withheld. |
+| 11,648 stripe placements across arrow and text regions | 2,496 exact and 9,152 blank. Some stripes cross empty space. |
+
+These are variations of a small number of synthetic shapes. Counts do not predict real-world recognition. They do not establish support for other languages, unit glyphs or screen sizes. A blank is preferable to a guessed turn.
 
 ## Limits of the evidence
 

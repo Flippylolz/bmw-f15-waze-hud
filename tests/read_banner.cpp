@@ -56,6 +56,49 @@ void dark_dashboard(bool right) {
     assert(out.layout==1 && out.direction==(right ? 7 : 6) && out.distance_m==100);
 }
 
+void dashboard_transitions() {
+    // Both positions can independently say "10 m" after a stripe hides
+    // the centre of the last zero. Even an agreeing pair must stay blank.
+    for(bool right:{false,true}) for(bool dark:{false,true}) {
+        const Banner src(right,true),opposite(!right,true);
+        const int bg=dark ? 0 : 255;
+        auto card=[&](int top,bool previous=false) {
+            Banner b;
+            std::fill(b.bytes.begin(),b.bytes.end(),128);
+            for(int y=0;y<144;++y) for(int x=880;x<1422;++x) {
+                const int v=(previous ? opposite : src).data()[(y+19)*src.stride+4*x];
+                std::memset(b.data()+(y+top)*b.stride+4*x,dark ? 255-v : v,3);
+            }
+            return b;
+        };
+        for(int top:{5,19,37,55}) {
+            Banner clean=card(top);
+            Reading o;
+            assert(read_banner(clean.data(),1440,540,clean.stride,o));
+            assert(o.direction==(right ? 7 : 6) && o.unit==3 && o.layout==1 &&
+                   o.distance_m==100 && !std::strcmp(o.digits,"100"));
+            for(int x:{1080,1082}) {
+                Banner b=clean;
+                for(int y=34;y<84;++y)
+                    std::memset(b.data()+(y+top)*b.stride+4*x,bg,12*4);
+                reject(b);
+            }
+            // A dim opposite turn superimposed during an animation.
+            for(int y=25;y<93;++y) for(int x=908;x<972;++x) {
+                const int offset=(y+19)*src.stride+4*x;
+                if(src.data()[offset] && !opposite.data()[offset])
+                    std::memset(clean.data()+(y+top)*clean.stride+4*x,dark ? 193 : 62,3);
+            }
+            reject(clean);
+        }
+        // A sweep leaves part of the old turn above the new icon window.
+        Banner b=card(5,true);
+        const Banner lower=card(55);
+        std::copy(lower.bytes.begin()+62*b.stride,lower.bytes.end(),b.bytes.begin()+62*b.stride);
+        reject(b);
+    }
+}
+
 // Each impostor occupies the real icon area beside a readable 100 m label.
 // Several of these pass both the upstream direction and distance tests.
 enum Shape { Square,Tall,Wide,Disk,Oval,Flat,Diamond,Side,Up,Down,Diagonal,
@@ -143,6 +186,7 @@ void outlines() {
     bad=columns; bad[22]=span(21,22); assert(!turn_shape(bad));
     bad[22]=span(13,24); assert(!turn_shape(bad));
     bad[22]=span(18,29); assert(!turn_shape(bad));
+    bad=columns; bad[34]=span(6,49); assert(!turn_shape(bad)); // second stem
     bad=columns; std::fill(bad.begin()+32,bad.end(),span(8,24)); assert(!turn_shape(bad));
     bad=columns; bad.back()=span(17,25); assert(!turn_shape(bad)); // clipped tip
 }
@@ -187,12 +231,16 @@ void policy() {
         assert(supported(p)==(d==6 || d==7));
     }
     p=valid; p.arrival=true; assert(!supported(p));
+    p=valid; p.valid=false; assert(!supported(p));
     p=valid; p.roundabout_exit=1; assert(!supported(p));
     p=valid; p.distance_m=0; assert(!supported(p));
     p=valid; p.dist_score=0.80f; assert(supported(p));
     p.dist_score=1.01f; assert(!supported(p));
     p.dist_score=std::numeric_limits<float>::quiet_NaN(); assert(!supported(p));
     p=valid; p.direction=DIR_LEFT; assert(!agree(valid,p));
+    p=valid; p.layout=1; assert(!agree(valid,p));
+    p=valid; p.arrival=true; assert(!agree(valid,p));
+    p=valid; p.roundabout_exit=2; assert(!agree(valid,p));
     p=valid; p.unit=U_FT; assert(!agree(valid,p));
     p=valid; p.distance_m=90; assert(!agree(valid,p));
     p=valid; p.dist_text="0100"; assert(!agree(valid,p));
@@ -204,6 +252,31 @@ bool matches(const char *digits,int unit,int metres) {
     p.unit=unit;
     p.distance_m=metres;
     return f15card::detail::distance_matches(p);
+}
+
+void strokes() {
+    // Test the independent column check apart from font recognition.
+    // A wide empty section cannot stand in for a missing digit.
+    using namespace cp::kombi;
+    Banner b;
+    std::fill(b.bytes.begin(),b.bytes.end(),0);
+    const cp::waze::FrameView frame(b.data(),1440,540,b.stride,cp::waze::FMT_BGRX);
+    ParsedBanner p;
+    auto label=[&](const char* digits,int unit) {
+        p.unit=unit; p.dist_text=digits;
+        return f15card::detail::distance_evidence(frame,0,0,256,0,p);
+    };
+    auto mark=[&](int x) {
+        for(int y=15;y<45;++y) std::memset(b.data()+y*b.stride+x*4,255,6*4);
+    };
+    for(int y=15;y<45;++y) b.data()[y*b.stride+48*4+1]=255; // saturated fleck
+    mark(20); mark(31); mark(62);
+    assert(label("10",U_M) && !label("100",U_M));
+    mark(74); mark(82);
+    assert(label("1.2",U_KM) && label("1.2",U_MI));
+    assert(label("110",U_YD) && label("110",U_FT));
+    mark(126);
+    assert(!label("1100",U_FT));
 }
 
 void distances() {
@@ -237,6 +310,7 @@ int main() {
     accept(false,true,65536-5760);
     dark_dashboard(false);
     dark_dashboard(true);
+    dashboard_transitions();
     impostors(false);
     impostors(true);
     roundabout(false,false);
@@ -246,6 +320,7 @@ int main() {
     outlines();
     bad_frames();
     policy();
+    strokes();
     distances();
     std::puts("Waze banner reader: synthetic full-screen and dashboard checks passed.");
 }

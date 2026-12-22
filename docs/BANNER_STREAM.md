@@ -32,7 +32,7 @@ The [test client](../tests/banner_session.cpp) sends 11 original pictures throug
 
 After building the Mac receiver, run `python3 -I -B tests/banner_cadence.py` from the checkout. The [cadence test](../tests/banner_cadence.py) uses the [RC7 default rate](https://github.com/ftojke/BMW-iDrive6-CarPlay-HUD/blob/c803d18c03e77c09e36f431811e6d553e2958c1e/src/waze_daemon.cpp#L584-L605) and its [idle rule](https://github.com/ftojke/BMW-iDrive6-CarPlay-HUD/blob/c803d18c03e77c09e36f431811e6d553e2958c1e/src/waze_daemon.cpp#L762-L772). It starts empty at 333 ms intervals. After 15 consecutive misses without a held result, it uses 1,000 ms intervals until a new turn appears. Then it resumes 333 ms sampling.
 
-The script expects seven matching bitmaps and 24 clear replies from 31 generated inputs, followed by expiry and revocation. Its timings include local sending, recognition, receipt and comparison. They exclude hardware capture, wireless transmission and physical display. Our receiver uses its own expiry rules at both rates.
+The script expects seven matching bitmaps and 24 clear replies from 31 generated inputs. It also pauses for 1,300 ms before switching layouts. The previous turn must expire independently of the clear for the next picture. It verifies a second expiry at the end and then revokes permission. Timings include local sending, recognition, receipt and comparison. They exclude hardware capture, wireless transmission and physical display. Our receiver uses its own expiry rules at both rates.
 
 ## Integrate a local application
 

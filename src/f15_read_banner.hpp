@@ -59,6 +59,7 @@ inline bool supported(const cp::waze::ParsedBanner& p) {
 
 inline bool agree(const cp::waze::ParsedBanner& a,const cp::waze::ParsedBanner& b) {
     return a.layout==b.layout && a.direction==b.direction &&
+           a.arrival==b.arrival && a.roundabout_exit==b.roundabout_exit &&
            a.unit==b.unit && a.distance_m==b.distance_m && a.dist_text==b.dist_text;
 }
 
@@ -67,7 +68,7 @@ inline bool agree(const cp::waze::ParsedBanner& a,const cp::waze::ParsedBanner& 
 // a vertical entry on the inside, and a shoulder tapering to a narrow tip.
 struct Column {
     int top,bottom,ink;
-    Column() : top(88),bottom(-1),ink(0) {}
+    Column() : top(540),bottom(-1),ink(0) {}
     void add(int y) { top=std::min(top,y); bottom=y; ++ink; }
 };
 
@@ -90,15 +91,48 @@ inline bool turn_shape(const std::vector<Column>& columns) {
             if(c.bottom>=y+18 && c.top>=y-10) ++stem;
         } else if(x<=mid+3) {
             if(c.ink<3 || c.top<y-7 || c.bottom>y+7) return false;
-        } else if(c.top<=y-9 && c.bottom>=y+9) ++shoulder;
+        } else {
+            // A second vertical stem on the head side means overlapping
+            // turns, even if the outer silhouette still has a sharp tip.
+            if(c.bottom>y+24) return false;
+            if(c.top<=y-9 && c.bottom>=y+9) ++shoulder;
+        }
     }
     return stem>=3 && stem<=16 && shoulder>=3 && columns[end].ink<=7;
 }
 
-inline bool turn_evidence(const cp::waze::FrameView& f,int dashboard,bool right) {
+// A damaged digit can disappear from the OCR result, leaving a plausible
+// shorter distance with a high average score. Independently count the runs
+// of ink in the distance line. Extra fragments or missing letters veto it.
+inline bool distance_evidence(const cp::waze::FrameView& f,int x,int y,int w,int bg,
+                              const cp::waze::ParsedBanner& card) {
+    const bool dark=bg<128;
+    const int threshold=(dark ? 255-bg : bg)/2;
+    std::size_t count=0;
+    int last=-1;
+    for(int i=0;i<w;++i) {
+        int ink=0;
+        for(int j=0;j<68;++j) {
+            int sat;
+            const int lum=cp::waze::detail::pixelLumaSat(f,x+i,y+j,sat);
+            if(sat<75 && (dark ? lum-bg : bg-lum)>threshold) ++ink;
+        }
+        if(ink<3) continue;
+        if(last<0 || i!=last+1) {
+            // A gap of 32 native pixels could hide an entire digit.
+            if(last>=0 && i-last>32) return false;
+            ++count;
+        }
+        last=i;
+    }
+    return count==card.dist_text.size()+(card.unit==cp::kombi::U_M ? 1 : 2);
+}
+
+inline bool turn_evidence(const cp::waze::FrameView& f,int dashboard,
+                          const cp::waze::ParsedBanner& card) {
     using namespace cp::waze::detail;
     const int cx=dashboard ? 880 : 122, cy=dashboard ? dashboard : 12;
-    const int cw=dashboard ? 542 : 487, h=dashboard ? 88 : 78;
+    const int cw=dashboard ? 542 : 487;
     // Sample the area above the icon and digits to support both polarities.
     int shades[15],sat;
     for(int i=0;i<15;++i) shades[i]=pixelLumaSat(f,cx+70+i*22,cy+14,sat);
@@ -107,10 +141,15 @@ inline bool turn_evidence(const cp::waze::FrameView& f,int dashboard,bool right)
     const bool dark=bg<128;
     int ix=0,iw=0,dx=0,dw=0,left=0;
     findIconAndDistSpans(f,cx,cy,cw,dark,bg,false,ix,iw,dx,dw,left);
+    if(!distance_evidence(f,dx,cy+28,dw,bg,card)) return false;
     std::vector<Column> columns(iw);
     const int threshold=(dark ? 255-bg : bg)*2/3;
-    for(int x=0;x<iw;++x) for(int y=0;y<h;++y) {
-        const int luma=pixelLumaSat(f,ix+x,cy+18+y,sat);
+    const bool right=card.direction==cp::kombi::DIR_RIGHT;
+    // A wipe between two Dashboard positions can leave part of the old
+    // arrow just outside this position. Inspect the combined icon band.
+    const int first=dashboard ? 5+18 : cy+18, end=dashboard ? 55+18+88 : cy+96;
+    for(int x=0;x<iw;++x) for(int y=first;y<end;++y) {
+        const int luma=pixelLumaSat(f,ix+x,y,sat);
         if(sat<75 && (dark ? luma-bg : bg-luma)>threshold)
             columns[right ? x : iw-1-x].add(y);
     }
@@ -123,21 +162,25 @@ inline bool read_banner(const unsigned char *bgra,int width,int height,int strid
     out=Reading();
     if(!bgra || width!=1440 || height!=540 || stride<5760 || stride>65536) return false;
     const cp::waze::FrameView frame(bgra,width,height,stride,cp::waze::FMT_BGRX);
-    const cp::waze::ParsedBanner card=cp::waze::parseFrame(frame);
-    if(!detail::supported(card)) return false;
-
-    // parseFrame stops at its first hit. Check the pinned dashboard anchors
-    // as well, so two cards or conflicting reads during a slide cause a blank.
-    static const int top[]={19,55,37,5};
-    int dashboard=0;
-    for(unsigned i=0;i<sizeof(top)/sizeof(top[0]);++i) {
-        cp::waze::ParsedBanner other;
-        if(cp::waze::detail::tryReadCard(frame,1,880,top[i],542,144,false,other)) {
-            if(!detail::agree(card,other)) return false;
-            if(!dashboard) dashboard=top[i];
-        }
+    // At native size these are the five positions in RC7 parseFrame.
+    // A weak first read can clip a Dashboard card. Require the number
+    // and arrow to pass together at one position. Even after that, any
+    // conflicting read (including a second layout) vetoes this picture.
+    cp::waze::ParsedBanner card;
+    bool confirmed=false;
+    for(int top:{0,19,55,37,5}) {
+        cp::waze::ParsedBanner next;
+        const bool parsed=top
+            ? cp::waze::detail::tryReadCard(frame,1,880,top,542,144,false,next)
+            : cp::waze::detail::tryReadCard(frame,0,122,12,487,167,true,next);
+        if(!parsed) continue;
+        if(!card.valid) card=next;
+        else if(!detail::agree(card,next)) return false;
+        if(!confirmed && detail::supported(next) &&
+           detail::turn_evidence(frame,top,next))
+            confirmed=true;
     }
-    if(!detail::turn_evidence(frame,dashboard,card.direction==cp::kombi::DIR_RIGHT)) return false;
+    if(!confirmed) return false;
 
     // Do not export street text, lane details, thumbnails or previous results.
     Reading reading={card.direction,0,card.unit,card.distance_m,card.layout,{0}};
