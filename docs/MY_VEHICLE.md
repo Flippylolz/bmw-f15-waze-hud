@@ -61,6 +61,17 @@ Each [English and Russian XML file](../hmi/my-vehicle/README.md) describes one e
 4. For a setting, an explicit refresh starts a read. Repaint on the owner clock so a two-second-old snapshot becomes unknown. For engine codes, four rows fit each page. The browser uses a separate five-row synthetic report and never reads a pasted report into this page.
 5. On hide or Back, deactivate and discard any retained labels. The next show starts without previous readings. Repeated visibility on the same visible page keeps its page number. On provider loss call `disconnect()`. A new settings session must have a higher identifier. Retire the entry with `onFinalize()` and release all borrowed delegates before destruction, including on partial registration. Exceptions stop the entry and route a numeric incident to the optional [local rescue sink](RECOVERY.md).
 
+### Waze status from a provider
+
+The [C++98 adapter](../src/f15_vehicle_guidance.hpp) connects a [provider session](PROVIDER.md) to the read-only Waze row. It updates text model 54 without storing pixels or calling any vehicle control. This path is tested with a scripted source and receiver replies. A real iPhone session, BMW menu registration and windshield output remain unverified.
+
+1. Construct `f15::VehicleGuidance<Entry> status(entry, now_ms)` once per session. Use the same monotonic clock variable as the entry. Keep both alive until the session ends.
+2. Call `status.accept(result)` on the owner thread for **every** provider result, including writes, timer ticks and shutdown. Process each result before the next provider call. The owner still handles display withdrawal, pipe traffic and deadlines independently. A false return means the status update failed or the session already ended.
+3. Only a complete, current bitmap activates the visible Waze label. The original expiry survives a redraw or an observation refresh. A timer or keyframe request alone cannot turn the label on. After Back, the next visit starts without guidance until a new bitmap arrives.
+4. On source loss, forward the abort result and call `entry.disconnect()`. A terminal event retires this adapter, even while the page is hidden. A factory takeover withdraws Waze immediately. Only an independent ongoing BMW observation can justify displaying a BMW guidance label.
+
+The [integration test](../tests/vehicle_guidance.cpp) exercises the provider, reply parser and entry together. It checks fragmented replies, expiry, visibility changes, cancellation, lost authority and a model update failure.
+
 ## Parked menu worksheet
 
 Copy this section privately. **No cable, coding or additional software is needed.** While parked, open **My Vehicle (Мой автомобиль)** and scroll all the way down. Write down titles exactly as shown in order. Alternatively keep a series of cropped photos with one row in common between screens. Omit names, addresses, notifications, maps, destinations and vehicle identifiers from anything shared. A typed list is sufficient.

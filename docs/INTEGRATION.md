@@ -16,7 +16,9 @@ The [My Vehicle study](MY_VEHICLE.md) covers the N18032I reference, menu evidenc
 
 ## Check the source before touching the car
 
-The [C pipe interfaces](PIPE_SDK.md) handle incoming evidence and outgoing pixels separately. A provider with an independent route observation, screen readback and authorized frame callback can use these interfaces to connect to the Mac process. A display can withdraw a picture on its own timer, including when a new frame stalls. The installed self-test uses artificial inputs. Seeing its success message establishes no phone or vehicle support.
+The [provider session](PROVIDER.md) coordinates the [C pipe interfaces](PIPE_SDK.md) for a caller with an independent route observation, screen readback and authorized frame callback. The installed Mac test connects a C99 or C++98 caller to a real receiver process. It sends generated pictures and checks cancellation and handback. An independent display timer must still withdraw an expired picture if the caller stops running.
+
+The [backup check](PREFLIGHT.md) compares saved settings and menu evidence locally. Its center-screen options help size the preview. Only an active session can report the negotiated secondary screen. A successful backup check never supplies a route observation or enables a vehicle install.
 
 ### Does guidance last through the turn?
 
@@ -28,7 +30,9 @@ On a supported bench, log the center display, instrument cluster and windshield 
 
 [Waze](https://support.google.com/waze/answer/9123774?hl=en) supports instrument cluster navigation on compatible vehicles. [Apple distinguishes additional video from guidance metadata](https://developer.apple.com/videos/play/wwdc2023/10150/?time=979). A center-screen map, a cluster map and a windshield guidance cue are separate results.
 
-Apple’s [navigation metadata API](https://developer.apple.com/videos/play/wwdc2025/216/?time=988) and [route sharing](https://developer.apple.com/videos/play/wwdc2026/212/?time=822) let a navigation app supply its own information to supported vehicles. Neither documents a subscription to Waze from a different iPhone app. [Google Navigation Connect](https://developers.google.com/maps/documentation/navigation/connect/overview) excludes CarPlay. Vehicle-side CarPlay integration is part of [Apple’s MFi program](https://mfi.apple.com/en/how-it-works.html).
+Apple’s [navigation metadata API](https://developer.apple.com/videos/play/wwdc2025/216/?time=988) and [route sharing](https://developer.apple.com/videos/play/wwdc2026/212/?time=822) let a navigation app supply its own information to supported vehicles. Neither documents a subscription to Waze from a different iPhone app. Vehicle-side CarPlay integration is part of [Apple’s MFi program](https://mfi.apple.com/en/how-it-works.html).
+
+Google ended support for the [Waze Transport SDK](https://developers.google.com/waze/intro-transport) on November 1, 2026. Its proposed replacement, [Navigation Connect](https://developers.google.com/maps/documentation/navigation/connect/overview), excludes CarPlay. The next useful evidence is a supported interface from the owner of the actual CarPlay session.
 
 The [reference reader](https://github.com/st1ng/nbtevo-carplay-advanced/blob/be41194b9c37528fece43731f709b28ddc2d90f8/src/pipplayer.h#L4-L10) frames compressed pictures with a length. It supplies no trusted app identity, original capture time or independent screen receipt in those bytes. The SDK needs that evidence from the owner. Stop if the available integration can only repeat the requested settings. A raw camera image, a center-screen recording or a firmware dump cannot fill in the missing state.
 
@@ -49,6 +53,18 @@ Review existing records first. If important facts are missing, the next useful v
 A working cable proves neither display ownership nor live Waze availability. Even [opening a clusterhud client](https://github.com/st1ng/clusterhud-service/blob/8612291355d261c68046d39f2ff68f2c89c2790c/docs/INTEGRATION.md#L295-L303) can launch its service. Keep it out of read-only checks. Do not start a component, change coding or stage a package to determine what is installed.
 
 ## What blocks a vehicle installer
+
+The [Mac trial](BENCH_INSTALL.md#try-a-build-before-selecting-it) can identify a bad package before an upgrade. It cannot observe an iDrive restart. Before any vehicle work, a matching hardware bench needs to demonstrate safe startup, withdrawal on loss of the receiver and recovery even if the BMW menu never becomes available.
+
+### Upstream installer notes reviewed on 22 December 2026
+
+| Published change | Relevance to this build |
+| --- | --- |
+| [CarPlay Advanced beta.19](https://github.com/st1ng/nbtevo-carplay-advanced/releases/tag/v2.0.0-beta.19) and [rc.1](https://github.com/st1ng/nbtevo-carplay-advanced/releases/tag/v2.0.0-rc.1) | The release candidate warns that earlier turn-by-turn-only installations lacked restart-loop protection. This project retains selected beta source files. It distributes neither vehicle installer. The notice cannot identify what a particular car runs. |
+| [iDriveDeck installer 0.8.1](https://github.com/inotbarnacle/iDriveDeck/releases/tag/installer-v0.8.1) | The maintainer withdrew 0.8.0 and omitted HUD-Deck from 0.8.1. Extended Evo guidance and cluster maps still await vehicle validation. Our pinned test menu only exercises desktop callbacks. |
+| [clusterhud-service 0.5.21](https://github.com/st1ng/clusterhud-service/releases/tag/v0.5.21) | Changes for other displays do not verify Waze on an F15 windshield. See the [version and notice check](UPSTREAMS.md#display-service-review). |
+
+### Matching the actual target
 
 The [reviewed iDriveDeck build](https://github.com/inotbarnacle/iDriveDeck/blob/ce31e123ec4a20b44a8579f2da3d5a0af8463de1/source/docs/BUILD.md#L15-L40) uses a QNX development environment and an older target compiler. A C++98 client can call our C interface on a Mac. That does not establish a matching C++ runtime, loader or display provider on BMW hardware. The [reviewed iDriveDeck installer](https://github.com/inotbarnacle/iDriveDeck/blob/ce31e123ec4a20b44a8579f2da3d5a0af8463de1/source/tools/desktop-installer/carplay.go#L16) also pins a different CarPlay release from [this project’s beta](../SOURCES.md). Determine which component already owns CarPlay before considering a change.
 

@@ -3,6 +3,7 @@ from contextlib import redirect_stderr, redirect_stdout
 import fcntl
 import hashlib
 import io
+from itertools import product
 import json
 import os
 from pathlib import Path
@@ -39,15 +40,15 @@ def sha(body):
     return hashlib.sha256(body).hexdigest()
 
 
-def package(folder, rev, version=2):
+def package(folder, rev, version=3):
     source = folder / rev
     source.mkdir(mode=0o700)
-    inventory = CODE["FILES"] if version == 2 else CODE["LEGACY_FILES"]
+    inventory = {1: CODE["LEGACY_FILES"], 2: CODE["PIPE_FILES"], 3: CODE["FILES"]}[version]
     data = {name: (rev + "\0" + name).encode("ascii") for name in inventory}
     files = {k: {"bytes": len(v), "sha256": sha(v)} for k, v in data.items()}
     manifest = json.dumps({"format": version, "files": files}, sort_keys=True, separators=(",", ":"))
     record = (manifest + "\n").encode("ascii")
-    assert CODE["manifest"](data) == record
+    assert CODE["manifest"](data) == record and len(record) <= 4096
     for name, body in {**data, "manifest.json": record}.items():
         (source / name).write_bytes(body)
     return source, sha(record)
@@ -115,6 +116,80 @@ class Shim:
         return getattr(os, name)
 
 
+def guarded_install(base, parent, app, first, second):
+    prior = package(base, "predecessor", version=2)
+    _, old = prior
+    _, a = first
+    _, b = second
+
+    def switch(build, active, command="install"):
+        source, digest = build
+        return CODE["manage"](command, str(parent), digest, str(source), expected_active=active)
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("Mutation before predecessor verification")
+
+    def refuse(build, active, command="install"):
+        before = snapshot(parent)
+        guarded = Shim(mkdir=unexpected, replace=unexpected, unlink=unexpected, rmdir=unexpected)
+        with patch.dict(SCOPE, os=guarded, write=unexpected):
+            try:
+                switch(build, active, command)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Accepted invalid predecessor or command")
+        assert snapshot(parent) == before
+
+    # Neither a missing tree nor an empty one can serve as a predecessor.
+    refuse(first, old)
+    app.mkdir(mode=0o700)
+    refuse(first, old)
+    app.rmdir()
+    check("install", parent, *prior, expect="ACTIVE")
+    for wrong in ("", old.upper(), old + "\n", old.encode(), False, UNKNOWN):
+        refuse(first, wrong)
+    refuse(prior, old)
+    for command in ("verify", "rollback", "remove"):
+        refuse(first, old, command)
+    # A matching selector alone cannot authorize an upgrade.
+    receiver = app / old / "f15-receiver"
+    original = receiver.read_bytes()
+    receiver.write_bytes(b"changed")
+    refuse(first, old)
+    receiver.write_bytes(original)
+
+    assert switch(first, old) == "ACTIVE"
+    check("verify", parent, a, expect="VERIFIED")
+    refuse(second, old)  # retained, but no longer active
+    refuse(first, old)   # already selected by an earlier call
+    assert switch(prior, a) == "ACTIVE"
+    check("verify", parent, old, expect="VERIFIED")
+
+    def interrupted(*args, **kwargs):
+        if committed:
+            os.replace(*args, **kwargs)
+        raise KeyboardInterrupt
+
+    before = snapshot(parent)
+    for committed in (False, True):
+        with patch.dict(SCOPE, os=Shim(replace=interrupted)):
+            try:
+                switch(second, old)
+            except KeyboardInterrupt:
+                pass
+            else:
+                raise AssertionError("Expected an interrupted switch")
+        if not committed:
+            assert snapshot(parent) == before
+        check("verify", parent, b if committed else old, expect="VERIFIED")
+    refuse(second, old)
+    check("rollback", parent, old, expect="ACTIVE")
+    for digest in (b, a, old):
+        check("remove", parent, digest, expect="REMOVED")
+    assert not app.exists()
+
+
 def unsafe(base, parent, app, source, digest):
     check(cli=True)
     check("install", parent, digest)
@@ -156,7 +231,7 @@ def bad_source(parent, app, source, digest):
     manifest = source / "manifest.json"
     original = manifest.read_bytes()
     for bad in (b"", b"x" * 4097, original + b"\n", original.replace(b'"bytes":', b'"bytes":0,"bytes":'),
-                original.replace(b'"format":2', b'"format":1'), original.replace(b"LICENSE", b"../name")):
+                original.replace(b'"format":3', b'"format":2'), original.replace(b"LICENSE", b"../name")):
         assert bad != original
         manifest.write_bytes(bad)
         check("install", parent, source, sha(bad))
@@ -308,35 +383,119 @@ def failures(parent, app, first, second):
     check("verify", parent, a)
 
 
-def previous_build(base, parent, app, newer):
-    # A v1 target can be switched, restored and removed using the current tool.
+def interrupted_removals(parent, app, first, second):
+    _, a = first
+    _, b = second
+    for sole in (True, False):
+        check("install", parent, *first, expect="ACTIVE")
+        if not sole:
+            check("install", parent, *second, expect="ACTIVE")
+        baseline = snapshot(parent)
+
+        # Exercise the window after the OS completes a deletion but before
+        # control returns to the next Python statement.
+        names = sorted(path.name for path in first[0].iterdir())
+        if sole:
+            names.append("current")
+        for at, error in product(names, (KeyboardInterrupt, OSError)):
+            def after_unlink(name, **kwargs):
+                os.unlink(name, **kwargs)
+                if name == at:
+                    raise error
+
+            with patch.dict(SCOPE, os=Shim(unlink=after_unlink)):
+                check("remove", parent, a)
+            assert snapshot(parent) == baseline
+            check("verify", parent, a if sole else b, expect="VERIFIED")
+
+        def after_rmdir(name, **kwargs):
+            os.rmdir(name, **kwargs)
+            assert name == a
+            raise KeyboardInterrupt
+
+        with patch.dict(SCOPE, os=Shim(rmdir=after_rmdir)):
+            check("remove", parent, a)
+        assert not (app / a).exists()
+        check("remove", parent, a, expect="ABSENT")
+        if sole:
+            assert not list(app.iterdir())
+            check("install", parent, *first, expect="ACTIVE")
+            assert snapshot(parent) == baseline
+            check("remove", parent, a, expect="REMOVED")
+        else:
+            check("verify", parent, b, expect="VERIFIED")
+            check("remove", parent, b, expect="REMOVED")
+        assert not app.exists()
+
+
+def replaced_during_removal(base, first):
+    # An interrupted removal may no longer own the original folder or file.
+    # Preserve replacement data and never select an incomplete generation.
+    _, a = first
+    for replace_directory in (False, True):
+        with tempfile.TemporaryDirectory(dir=base) as tmp:
+            parent = Path(tmp)
+            app = parent / CODE["APP"]
+            build = app / a
+            moved = parent / "saved"
+            replacement = build / "f15-receiver"
+            check("install", parent, *first, expect="ACTIVE")
+
+            def replace_while_open(name, **kwargs):
+                os.unlink(name, **kwargs)
+                if name == "current":
+                    if replace_directory:
+                        build.rename(moved)
+                        build.mkdir(mode=0o700)
+                    replacement.write_bytes(b"unrelated")
+                    raise KeyboardInterrupt
+
+            with patch.dict(SCOPE, os=Shim(unlink=replace_while_open)):
+                check("remove", parent, a)
+            assert replacement.read_bytes() == b"unrelated" and not (app / "current").exists()
+            check("verify", parent, a)
+            if replace_directory:
+                assert not list(moved.iterdir()) and list(build.iterdir()) == [replacement]
+            else:
+                assert (build / "manifest.json").read_bytes() == (first[0] / "manifest.json").read_bytes()
+
+
+def previous_builds(base, parent, app, newer):
     legacy = package(base, "old", version=1)
-    one, a = legacy
-    two, b = newer
-    check("install", parent, *legacy, expect="ACTIVE")
-    check("install", parent, *newer, expect="ACTIVE")
-    check("rollback", parent, a, expect="ACTIVE")
-    check("verify", parent, a, expect="VERIFIED")
-    check("rollback", parent, b, expect="ACTIVE")
-    # Incomplete updates cannot masquerade as an older build or pass validation.
-    old_member = one / "f15_receiver_writer.h"
-    old_member.write_bytes(b"unexpected")
-    check("install", parent, *legacy)
-    old_member.unlink()
-    extra = {name: (two / name).read_bytes() for name in set(CODE["FILES"]) - set(CODE["LEGACY_FILES"])}
-    for name in sorted(extra):
-        (two / name).unlink()
-        check("install", parent, *newer)
-    for name, body in extra.items():
-        (two / name).write_bytes(body)
-    record = (one / "manifest.json").read_bytes()
-    changed = record.replace(b'"format":1', b'"format":2')
-    (one / "manifest.json").write_bytes(changed)
-    check("install", parent, one, sha(changed))
-    (one / "manifest.json").write_bytes(record)
-    check("remove", parent, a, expect="REMOVED")
-    check("verify", parent, b, expect="VERIFIED")
-    check("remove", parent, b, expect="REMOVED")
+    pipes = package(base, "pipes", version=2)
+    builds = (legacy, pipes, newer)
+    for build in builds:
+        check("install", parent, *build, expect="ACTIVE")
+    for _, digest in builds:
+        check("rollback", parent, digest, expect="ACTIVE")
+        check("verify", parent, digest, expect="VERIFIED")
+    baseline = snapshot(parent)
+    # Neither a partial addition nor a full fallback to the previous file
+    # list is valid with the original manifest for a different format.
+    for rev, extras in enumerate((
+        ("f15_receiver_reader.h", "f15_receiver_writer.h", "receiver_check.c", "PIPE_SDK.md"),
+        ("f15_provider.h", "PROVIDER.md", "bench_preflight.py", "PREFLIGHT.md"),
+    ), 1):
+        older, _ = builds[rev - 1]
+        updated, _ = builds[rev]
+        assert set(p.name for p in updated.iterdir()) == set(p.name for p in older.iterdir()) | set(extras)
+        saved = {name: (updated / name).read_bytes() for name in extras}
+        for name in extras:
+            (older / name).write_bytes(b"unexpected")
+            check("install", parent, *builds[rev - 1])
+            (older / name).unlink()
+            (updated / name).unlink()
+            check("install", parent, *builds[rev])
+        for name, body in saved.items():
+            (updated / name).write_bytes(body)
+        record = (older / "manifest.json").read_bytes()
+        changed = record.replace(f'"format":{rev}'.encode(), f'"format":{rev+1}'.encode())
+        (older / "manifest.json").write_bytes(changed)
+        check("install", parent, older, sha(changed))
+        (older / "manifest.json").write_bytes(record)
+        assert snapshot(parent) == baseline
+    for _, digest in builds:
+        check("remove", parent, digest, expect="REMOVED")
     assert not app.exists()
 
 
@@ -349,7 +508,10 @@ if __name__ == "__main__":
         app = parent / "f15-carplay-bench"
         first, second, third = (package(base, name) for name in ("alpha", "beta", "gamma"))
         originals = [snapshot(root) for root, _ in (first, second, third)]
-        previous_build(base, parent, app, first)
+        guarded_install(base, parent, app, first, second)
+        previous_builds(base, parent, app, first)
+        interrupted_removals(parent, app, first, second)
+        replaced_during_removal(base, first)
         unsafe(base, parent, app, *first)
         bad_source(parent, app, *first)
         cycle(parent, app, first, second, third)

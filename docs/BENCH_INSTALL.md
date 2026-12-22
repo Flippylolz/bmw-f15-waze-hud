@@ -10,7 +10,27 @@ Build from a reviewed checkout with `make bench-package` on macOS 14 or newer us
 
 For a distributed build, authenticate the complete ZIP through a trusted, independent release record **before running any Python from it**. Obtain the expected manifest digest for that exact build from the trusted record. The digest of a manifest inside the same download cannot establish who supplied it. Stop if the distribution or digest cannot be authenticated. The installer cannot authenticate itself or assess whether a receiver binary is safe or compatible with your Mac.
 
-Check the entire archive with `shasum -a 256` and compare every character to the trusted ZIP digest. Extract the verified ZIP into a new local directory. Enter the extracted `f15-bench` folder, which contains `bench_install.py` alongside `payload/`. This is a developer build without Developer ID distribution signing or notarization. If macOS prevents execution, stop and build from reviewed source on that Mac. Leave system protections enabled.
+Substitute the path to the downloaded Mac kit and check the whole archive.
+
+```sh
+kit='/absolute/path/to/mac-kit.zip'
+shasum -a 256 "$kit"
+```
+
+Compare all 64 hexadecimal characters with the trusted ZIP digest. The generated filename contains only the first 16. After a match, extract the ZIP into a new local directory. Enter the extracted `f15-bench` folder, which contains `bench_install.py`, `bench_check.py` and `payload/`. This is a developer build without Developer ID distribution signing or notarization. If macOS prevents execution, stop and build from reviewed source on that Mac. Leave system protections enabled.
+
+## Try a build before selecting it
+
+The optional trial requires a format 3 candidate, macOS Command Line Tools and Python 3.9 or newer. From the authenticated package directory, replace the placeholder with your independently reviewed manifest digest.
+
+```sh
+candidate='REVIEWED_MANIFEST_SHA256'
+python3 -I -B bench_check.py --trial payload "$candidate" --stream
+```
+
+Look for **TRIAL_PASSED**. The checker verifies a temporary Mac installation, checks that the two scripts belong to this exact build, plays generated pictures through the receiver and removes the test copy. It never selects a version in your regular installation. Omit `--stream` for the short test. To include a [private transfer check](PREFLIGHT.md), insert `--backup "$transfer" "$expected"` immediately before `--stream`.
+
+The trial runs trusted local code with your account’s permissions. It is not a sandbox for unknown packages. Use the same architecture as the Mac that built the kit.
 
 ## Install and verify
 
@@ -32,27 +52,88 @@ Continue only after `ACTIVE` and `VERIFIED`. To check the installed receiver man
 
 The same folder contains the [receiver guide](RECEIVER.md), [C interface](CARPLAY_HOST.md), [Mac decoder guide](MAC_DECODER.md), static library, headers, offline cockpit, build record and notices. Write any outputs to a separate private folder. Each installation must retain its exact contents, including hidden files.
 
+Format 3 also includes the [provider interface](PROVIDER.md) and a separate [offline backup check](PREFLIGHT.md). Keep the private transfer outside the installation. The copy-only installer `bench_install.py` never opens a backup. The separate checker `bench_check.py` reads a transfer only when you include `--backup`. A successful comparison does not establish a live Waze feed or a way to restore iDrive.
+
 ## Optional test on your Mac
 
-From the reviewed `f15-bench` directory, run the separate checker with the verified installation and its manifest digest. This step requires macOS Command Line Tools.
+From the reviewed `f15-bench` directory, run the separate checker with the verified installation and its manifest digest. The short test requires macOS Command Line Tools and an active format 2 or 3 build. Format 1 lacks the test client.
 
 ```sh
 python3 -I -B bench_check.py "$parent" "$first"
 ```
 
-The checker verifies the active build, compiles its test client in a temporary directory, runs the installed receiver over local pipes and verifies the files again. Expect `Mac bench passed` after six synthetic images, three clear events and three different route endings. No iPhone, ENET or BMW session is needed. See the [pipe integration guide](PIPE_SDK.md) for what the check proves. If it fails, stop and check the package, host architecture, permissions and Command Line Tools. The installer itself never starts these programs.
+The checker verifies the active build, compiles its test client in a temporary directory, runs the installed receiver over local pipes and verifies the files again. In this build it tests [CoreVideo input](MAC_DECODER.md#native-mac-pictures), packed I420 and H.264. Eleven generated input pictures produce six visible turns and three clear events. The two repeated blank inputs have no visible effect. Expect `Mac bench passed` after all three routes end. No iPhone, ENET or BMW session is needed. See the [pipe integration guide](PIPE_SDK.md) for what the check proves. If it fails, stop and check the package, host architecture, permissions and Command Line Tools. The installer itself never starts these programs.
+
+If you already have a compatible [private development transfer](PREFLIGHT.md), format 3 can also verify it before the test. Use the transfer path and independently verified ZIP digest from that guide.
+
+```sh
+python3 -I -B bench_check.py "$parent" "$first" --backup "$transfer" "$expected"
+```
+
+This optional mode checks the active installation, runs its transfer checker and requires `OFFLINE_MATCH` before compiling the synthetic client. The receiver gets no backup bytes or file names. The final package check still runs after the receiver. A matching backup and a passing test only establish desktop readiness.
+
+### Test a longer route
+
+For format 3, add `--stream` at the very end of either command. Allow about one extra minute on the Mac.
+
+```sh
+python3 -I -B bench_check.py "$parent" "$first" --stream
+```
+
+After the three short tests, the checker launches two fresh sessions. Each sends 300 generated pictures at a target of 10 per second. It refreshes the simulated route and screen, then checks each returned image, original deadline and clear event. The I420 route ends normally. The H.264 route yields to BMW navigation. Look for **Provider stream passed**. This measures a local exchange. It cannot establish a frame rate on a phone or vehicle.
+
+### If playback stops
+
+A message such as `Bench check failed. Synthetic session stream end eof output` gives four details. The first is the short test (`smoke`) or longer test (`stream`). The second identifies the route. The third reports why the test client stopped. The fourth gives the receiver’s recorded stage, or `unknown` when unavailable. The checker discards the temporary files. Keep only the four labels and the public build ID for diagnosis.
+
+| Route | Synthetic input | Expected handback |
+| --- | --- | --- |
+| `end` | I420 | Route cancelled |
+| `factory` | H.264 | BMW navigation |
+| `yield` | I420 | Another display owner |
+
+For example, `eof output` means the client lost the stream and the receiver recorded an output failure. These labels narrow the investigation. They do not identify the root cause. When a trial fails, leave the prior build selected and investigate before trying another upgrade.
 
 ## Update, roll back and remove
 
-Use the format 2 installer for directories that contain both versions. It recognizes the exact original format 1 inventory and the new format 2 inventory. The original tool cannot manage a mixed directory. Only format 2 includes the two pipe headers, synthetic test client and integration guide. The process protocol stays at version 1.
+Use the format 3 installer to manage a directory containing multiple package formats. It checks every retained build against its original inventory. Older installers cannot manage a directory containing newer formats. Rolling back also changes which local tools and headers are available.
 
-Keep the independent record for each build. From the directory of a second trusted package, install and check that build with its own digest. Repeating an install with the same verified files leaves the active build unchanged.
+| Format | Files before the manifest | Contents |
+| --- | ---: | --- |
+| 1 | 18 | Original receiver, library, host and decoder interfaces, cockpit, guides and notices |
+| 2 | 22 | Format 1 plus the two pipe headers, synthetic test client and pipe integration guide |
+| 3 | 26 | Format 2 plus the provider header, offline backup checker and their two guides |
+
+From the new, trusted package’s `f15-bench` directory, keep `$parent` set to the existing private parent. Use the reviewed manifest digests for both builds. Set `$first` to the currently active version and `$second` to the new candidate. They must differ.
 
 ```sh
-second='SECOND_REVIEWED_MANIFEST_SHA256'
-python3 -I -B bench_install.py install "$parent" payload "$second"
+first='CURRENT_REVIEWED_MANIFEST_SHA256'
+second='NEW_REVIEWED_MANIFEST_SHA256'
+```
+
+**Choose one upgrade command.** To test the candidate using only generated pictures, run the following command.
+
+```sh
+python3 -I -B bench_check.py --upgrade "$parent" "$first" payload "$second" --stream
+```
+
+To also require a matching [private transfer](PREFLIGHT.md), set `$transfer` to its path and `$expected` to its reviewed ZIP digest. Use this version of the upgrade command.
+
+```sh
+python3 -I -B bench_check.py --upgrade "$parent" "$first" payload "$second" --backup "$transfer" "$expected" --stream
+```
+
+Both commands verify the current installation and test a temporary copy of the candidate. A failed trial leaves the current selection alone. Before switching, the installer locks the private directory, rechecks the candidate and all retained files, and requires the active digest to still equal `$first`.
+
+After **UPGRADE_ACTIVE**, verify the new selection.
+
+```sh
 python3 -I -B bench_install.py verify "$parent" "$second"
 ```
+
+After **VERIFIED**, use `$second` for checks on the active build. Keep `$first` for rollback.
+
+If a switch is interrupted or verification fails, check the selected version with `bench_install.py verify` against your saved digests before taking further action. A rename may already have completed. The copy-only `bench_install.py install` command still works independently and never runs a playback test.
 
 Rollback selects any retained version by its trusted digest. It does not launch a program or stop a running process.
 
@@ -61,7 +142,7 @@ python3 -I -B bench_install.py rollback "$parent" "$first"
 python3 -I -B bench_install.py verify "$parent" "$first"
 ```
 
-Removal targets exactly one unchanged version. Remove inactive versions first. The last removal also removes the managed directory. The private parent and its unrelated contents stay in place.
+After the rollback above, `$first` is active again. To remove both versions, remove the inactive `$second` first. If you kept `$second` active, reverse the order. The last removal also removes the managed directory. The private parent and its unrelated contents stay in place.
 
 ```sh
 python3 -I -B bench_install.py remove "$parent" "$second"
@@ -82,6 +163,8 @@ The installer regenerates the canonical manifest from a fixed list of filenames,
 
 A private directory named for the manifest digest holds each build. After copying, the installer rereads the files and atomically replaces a plain text `current` file with the selected digest and a newline. A directory lock coordinates installer invocations. It cannot stop other programs using the same account. The checks cover file bytes and installed permissions. They cannot verify extended attributes, ACLs, mount provenance or independence of the trust record.
 
-On a failed install, the installer attempts to remove its unchanged staged files. On interrupted removal, it attempts to restore deleted bytes without overwriting existing files. If the OS refuses to delete the final empty app folder after the build and selector are gone, a repeat removal returns `ABSENT`. A later verified install can reuse the empty private folder.
+On a failed install, the installer attempts to remove its unchanged staged files. After an interruption, check which build is active with `verify` before retrying. An interruption can arrive after the system has already switched builds.
+
+During removal the installer keeps the verified bytes in memory. If interrupted while the build directory still exists, it attempts to restore missing files without overwriting any replacements. For the last build, it verifies the restored contents before recreating `current`. Once the system has deleted the build directory, the installer leaves that build removed. A repeat removal returns `ABSENT` even if an empty app folder remains. A verified install can reuse that empty private folder.
 
 A process kill, power loss, storage failure or concurrent edits can leave incomplete files. Preserve the folder, avoid running a failed build and verify against your trusted records. If verification keeps failing, start in a fresh private parent with a reviewed package. There is no force removal or automatic cleanup of unexpected files.

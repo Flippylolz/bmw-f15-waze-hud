@@ -24,13 +24,15 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | `make carplay-lib` | Build [the CarPlay host library](CARPLAY_HOST.md). On a Mac the archive also contains the [decoder factory](MAC_DECODER.md). |
 | `make build/arbiter_compat && build/arbiter_compat` | Check application claims, factory priority, competing guidance, expiry and reconnection with [the pinned upstream arbitration code](../vendor/clusterhud/src/svc/arbiter.c). All events and vehicle data are simulated. |
 | `make receiver-test` | On a Mac, run [pipe tests](../tests/receiver_checks.py) with real clocks, synthetic packed pictures and compressed H.264. Inspect decoder failure paths and bounded output waits. |
+| `make build/provider build/vehicle_guidance` | Build the C99 [nonblocking provider](PROVIDER.md) and C++98 [read-only label](MY_VEHICLE.md) tests. Both run in `make test`. |
+| `python3 -I -B tests/bench_preflight.py` | Check the [backup comparison](PREFLIGHT.md) on synthetic archives, including internally consistent changes to one mirrored component and missing or stale evidence. |
 | `make build/receiver_writer build/receiver_reader` | Build both portable [pipe interface](PIPE_SDK.md) tests. They also run under `make test` with malformed, late and partial data. |
 | `python3 -I -B tests/bench_package.py --stream` | After building the Mac package and running `make receiver-test`, verify the installed SDK, the opt-in self-test, a changed-file refusal and C99 and C++98 clients against the installed receiver. |
 | `make bench-package` | Rebuild a Mac release and [package the executable, library, headers, notices, cockpit and guides](BENCH_INSTALL.md) in a ZIP. The build prints both digests. Nothing is installed automatically. |
 | `make build/menu_replay` | Link the [read-only report verifier](MENU_REPLAY.md) against the same ID6 host library used by the adapter. |
 | `make check-arm` | Compile the menu interface and C99 and C++98 CarPlay callers for freestanding ARMv7 EABI. Checks sizes and offsets. These are relocatable objects only. |
-| `make check-arm-link` | Use Zig 0.15.2 to statically link six [ARMv7 Linux test programs](#arm-compatibility). |
-| `make check-arm-run` | Optionally run all six programs on a local Docker builder that already supports 32-bit ARM Linux. |
+| `make check-arm-link` | Use Zig 0.15.2 to statically link seven [ARMv7 Linux test programs](#arm-compatibility). |
+| `make check-arm-run` | Optionally run all seven programs on a local Docker builder that already supports 32-bit ARM Linux. |
 | `make card` | Build the [single-frame converter](FEATURES.md#2-convert-one-decoded-frame). |
 | `make test` or `make check` | Check linked imports and input hashes. Run suites in a temporary directory, compare all five output hashes and verify converter output. |
 | `make audit` | Reverse the host patch in a disposable copy, verify upstream Git blob IDs and local SHA-256 values, then reapply the patch and compare every byte. |
@@ -42,17 +44,17 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | `make video` | On macOS, run the portable tests and [H.264 replay](../tests/video_mac.cpp). |
 | `make browser` | Use isolated Chrome profiles to check recovery across restarts, responsive layouts, the download and offline use. |
 | `make coverage` | In the test environment below, regenerate the native, Python and JavaScript coverage reports in an isolated tree. |
-| `make ci-macos` | Run the ARM compile and link checks, sanitizer build, video replay, bench install, reproducible cockpit build, coverage and browser restart test. |
-| `make preview-browser` | Test responsive layouts and the exact offline download in Chrome with Node.js 24. |
+| `make ci-macos` | Run the ARM compile and link checks, sanitizer build, video replay, bench install, two [300-picture provider streams](BENCH_INSTALL.md#test-a-longer-route), reproducible cockpit build, coverage and browser restart test. |
+| `make preview-browser` | Test the exact offline download and the English and Russian My Vehicle lists at nine viewport sizes. These include all four saved center-screen candidates from the [backup check](PREFLIGHT.md). |
 | `make ci` | Run both `ci-macos` and `preview-browser` locally. |
 
 After testing, `build/frames/` contains five 286 × 150 raw BGRA files and `sequence.json` with the measured image sizes and surface sequence. With a custom build directory, use that directory in place of `build`. The test binary uses private temporary preference files. Run it through Make to create and isolate that state.
 
 ## ARM compatibility
 
-CI checks caller layout with Clang. It also links the portable C++14 host without exceptions or RTTI to C99 and C++98 clients and the display arbitration test. Two further binaries exercise the pipe reader and writer. The sixth links the C++98 [My Vehicle caller](../tests/vehicle_arm.cpp) with the C host and its C99 tests. The resulting programs use the ARMv7 hard-float Linux ABI and musl. All six are test binaries with synthetic inputs. They stay out of the Mac package.
+CI checks caller layout with Clang. It also links the portable C++14 host without exceptions or RTTI to C99 and C++98 clients and the display arbitration test. Two further binaries exercise the pipe reader and writer. The sixth links the C++98 [My Vehicle caller](../tests/vehicle_arm.cpp) with the C host and its C99 tests. The resulting programs use the ARMv7 hard-float Linux ABI and musl. The seventh tests the nonblocking provider, including a partial picture during cancellation. All seven programs use synthetic inputs. They stay out of the Mac package.
 
-For optional execution, use a trusted local Docker engine with Buildx and working `linux/arm/v7` support. The selected `default` or `desktop-linux` context must use a local Unix socket. Run `make check-arm-run`. Only the six programs enter the build context. The build starts from scratch and runs the tests as an unprivileged user with networking disabled. It leaves local build cache and publishes no image. A missing runtime or unsupported architecture fails the target. No change to Docker is required for the normal CI suite.
+For optional execution, use a trusted local Docker engine with Buildx and working `linux/arm/v7` support. The selected `default` or `desktop-linux` context must use a local Unix socket. Run `make check-arm-run`. Only the seven programs enter the build context. The build starts from scratch and runs the tests as an unprivileged user with networking disabled. It leaves local build cache and publishes no image. A missing runtime or unsupported architecture fails the target. No change to Docker is required for the normal CI suite.
 
 The local ARM run passed 789 checks per CarPlay caller, 190 display checks, 259 sender checks, the incremental reader suite and 1,091 host checks including all six C++98 entry lifecycles. The clients exercise the callback boundary with a test decoder. Mac VideoToolbox, QNX, target libraries, physical output and an iPhone session each need separate evidence.
 
@@ -130,6 +132,8 @@ The separate publish job has no checkout. It checks the current `main` revision 
 | [Read-only display](../tests/deck_view.cpp) | C++98 caller and [upstream HMI checks](../tests/deck_compat.cpp) | Exercises initialization, state-specific visibility, manual reads, paging, deactivation, late callbacks and shutdown without granting write access. |
 | [Menu and guidance together](DECK_VIEW.md#menu-and-guidance-on-one-clock) | 194 grouped HMI checks, 528 independent entry checks, 32 Waze status checks and two sets of 64 CarPlay checks | The scripted route survives menu changes. The Waze row uses the original accepted picture deadline, withdraws a stale turn and yields to explicit factory navigation. Late events leave both displays alone. |
 | [Recovery](RECOVERY.md) | Browser, native and desktop tests | Interrupt a pending confirmation, verify redaction and retention, refuse replay and preserve a previous record on storage failure. |
+| [Mac candidate trial](BENCH_INSTALL.md#try-a-build-before-selecting-it) | Temporary installation and guarded upgrade | Check mixed formats, a wrong digest, compiler timeout, a changed active build, an interrupted switch and rollback. |
+| [Interrupted navigation](../tests/deck_provider.cpp) | Pinned test menu | Drop the receiver halfway through a replacement picture. Withdraw the old turn and reject late results. Reuse the same menu with a new session. |
 | [Cockpit](../tests/cockpit.test.cjs) | Passed | Five scenarios, all mode choices, local image and report handling, cancellation, recovery and guardrails. [Native and browser output](../tests/wasm.cjs) agree on every pixel of the five images. |
 | [H.264 replay](../tests/video_mac.cpp) | 50 frames, 40 cards, 10 blanks, one clear | Apple VideoToolbox encodes a moving synthetic map at 25 fps. The session accepts Annex B access units and decodes the received bytes. The two display paths must agree pixel for pixel. Each accepted card has at least 94% bright-pixel mask intersection over union with its uncompressed reference, no output below the banner and a size within budget. |
 | Software I420 cover | All 42,900 positions matched | The software player’s colour conversion at each intended source position matches the 286-column crop. A separate greyscale card produces the same BGRA and planar result. |

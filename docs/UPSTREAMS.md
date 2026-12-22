@@ -37,6 +37,12 @@ python3 -I -B tools/refresh.py carplay
 
 For manual review in a clean development checkout, append `--write` to one of the local commands. Review the diff and run [`make ci`](VERIFICATION.md#coverage-gate). The local command cannot publish a PR.
 
+## Display service review
+
+On 22 December 2026 the [refresh check](https://github.com/Flippylolz/bmw-f15-waze-hud/actions/runs/51048206837) stopped at a change to the clusterhud notice inventory. The [0.5.17 to 0.5.21 comparison](https://github.com/st1ng/clusterhud-service/compare/v0.5.17...v0.5.21) adds a `NOTICE` file. Keep the existing source and attribution intact until a manual review accounts for the new notice, the local F15 patch and the corresponding tests.
+
+The [upstream beta.19 bundle](https://github.com/st1ng/nbtevo-carplay-advanced/releases/tag/v2.0.0-beta.19) includes clusterhud 0.5.21. This project selects its own two source sets independently. Its [pinned inventory](../vendor/origins.json) determines the exact inputs. The [vehicle installer notes](INTEGRATION.md#upstream-installer-notes-reviewed-on-22-december-2026) describe the separate startup and recovery checks.
+
 ## Offline tests
 
 [Release tests](../tests/upstream.py) use invented releases and the checked-in source files to check version selection, dry runs, all three clean updates and rejection paths. [PR tests](../tests/refresh_pr.py) use local API responses to exercise publication, a retry, an intentional closure, a forged label, lookalike owners, unexpected files, changed modes, a changed head, skipped or failed scans and blocked merges. The coverage gate runs both suites without reaching GitHub.

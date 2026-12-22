@@ -1,0 +1,247 @@
+"""Verify an existing F15 development transfer in memory. No extraction or installation."""
+from collections import Counter
+import csv
+import hashlib
+import io
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import stat
+import struct
+import sys
+import zipfile
+
+MIB = 1024 * 1024
+MAX_ARCHIVE = 64 * MIB
+MAX_TOTAL = 192 * MIB
+MAX_MEMBERS = 2048
+READ = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_NOCTTY
+SETS = ("Core", "Layouts", "Theme")
+SETTINGS = "/opt/conn/data/carplay/carplay.ini"
+HMI = "/opt/hmi/ID5/data/ro/"
+RECORDS = {"Records/" + name for name in (
+    "Core.json", "Layouts.json", "Theme.json", "Scope.json", "File inventory.tsv",
+    "My Vehicle.tsv", "menu-profile.txt",
+)}
+# Public N18032I pair in docs/MENU_PROFILE.md. The installed tool runs in isolation.
+REFERENCE = (
+    "93f4c7ab7e59c0adf7923b9b491de06165ba9d97bbe7412292e7ddc418ca2123",
+    "64ba154c68c772f9ca779fc18507f5b34715be58ded4a198b8a62b90d16c3ee0",
+)
+
+
+def require(ok):
+    if not ok:
+        raise ValueError
+
+
+def stamp(info):
+    require(not getattr(info, "st_flags", 0) & getattr(stat, "SF_DATALESS", 0x40000000))
+    return (info.st_dev, info.st_ino, info.st_mode, info.st_nlink, info.st_size,
+            info.st_mtime_ns, info.st_ctime_ns)
+
+
+def snapshot(value, expected):
+    """Hash the exact bytes that will be parsed. Refuse links and cloud placeholders."""
+    require(re.fullmatch("[0-9a-f]{64}", expected))
+    require(value and len(value) <= 4096 and "://" not in value)
+    path = Path.cwd() / value
+    require(path.anchor == "/" and len(path.parts) > 1 and ".." not in path.parts)
+    parent = os.open("/", READ | os.O_DIRECTORY)
+    try:
+        for name in path.parts[1:-1]:
+            identity = stamp(os.stat(name, dir_fd=parent, follow_symlinks=False))[:2]
+            old = parent
+            parent = os.open(name, READ | os.O_DIRECTORY, dir_fd=old)
+            os.close(old)
+            require(stamp(os.fstat(parent))[:2] == identity)
+        info = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+        before = stamp(info)
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and 0 < info.st_size <= MAX_ARCHIVE)
+        with os.fdopen(os.open(path.name, READ, dir_fd=parent), "rb") as fp:
+            require(stamp(os.fstat(fp.fileno())) == before)
+            body = fp.read(info.st_size + 1)
+            require(len(body) == info.st_size and stamp(os.fstat(fp.fileno())) == before)
+            require(stamp(path.lstat()) == before)
+    finally:
+        os.close(parent)
+    require(hashlib.sha256(body).hexdigest() == expected)
+    return body
+
+
+def archive(body):
+    """Accept the transfer writer's single-folder, ordinary, comment-free ZIP format."""
+    # Bound central directory allocation before constructing any ZipInfo list.
+    sig, disk, start, entries, count, size, offset, comment = struct.unpack("<4s4H2IH", body[-22:])
+    require(sig == b"PK\x05\x06" and disk == start == comment == 0 and entries == count)
+    require(0 < count <= MAX_MEMBERS and size <= MIB and offset + size == len(body) - 22)
+    records, items, seen = {}, {}, set()
+    remaining = MAX_TOTAL
+    with zipfile.ZipFile(io.BytesIO(body)) as z:
+        require(len(z.infolist()) == count)
+        root = z.infolist()[0].filename.partition("/")[0]
+        require(re.fullmatch(r"BMW-F15-\d{4}-\d{2}-\d{2}", root))
+        for info in z.infolist():
+            folder, _, name = info.filename.partition("/")
+            require(folder == root and info.orig_filename == info.filename)
+            require(re.fullmatch(r"[A-Za-z0-9._+/ -]{1,400}", name))
+            path = PurePosixPath(name)
+            require(path.as_posix() == name and not path.is_absolute() and ".." not in path.parts)
+            require(name.casefold() not in seen and info.external_attr >> 16 == 0o100600)
+            seen.add(name.casefold())
+            require(info.compress_type == zipfile.ZIP_DEFLATED and not info.flag_bits)
+            require(0 < info.file_size <= min(remaining, 64 * MIB))
+            remaining -= info.file_size
+            digest = hashlib.sha256()
+            with z.open(info) as member:
+                if name in RECORDS or name in {"SHA256SUMS", "files" + SETTINGS}:
+                    require(info.file_size <= 2 * MIB)
+                    records[name] = member.read()
+                    digest.update(records[name])
+                else:
+                    for block in iter(lambda: member.read(256 * 1024), b""):
+                        digest.update(block)
+                require(member.tell() == info.file_size)
+            items[name] = info.file_size, digest.hexdigest()
+    del items["SHA256SUMS"]
+    checks = "".join(f"{items[n][1]}  {n}\n" for n in sorted(items))
+    require(records["SHA256SUMS"] == checks.encode("ascii"))
+    require({n for n in items if not n.startswith("files/")} == RECORDS | {"Checklist.pdf", "Read first.md"})
+    return root, records, {n[5:]: entry for n, entry in items.items() if n.startswith("files/")}
+
+
+def unique(pairs):
+    result = dict(pairs)
+    require(len(pairs) == len(result))
+    return result
+
+
+def document(records, label):
+    return json.loads(records["Records/" + label + ".json"].decode("utf-8"), object_pairs_hook=unique)
+
+
+def same(actual, expected):
+    # JSON booleans and floating-point values must not stand in for observed integer counts.
+    require(json.dumps(actual, sort_keys=True, allow_nan=False) == json.dumps(expected, sort_keys=True))
+
+
+def inventory(scope, records, files):
+    entries, sets, counts = {}, {}, {}
+    require(isinstance(scope["hmi"], str) and scope["hmi"].strip())
+    sources = scope["source_archives"]
+    require([src["label"] for src in sources] == list(SETS))
+    for label, src in zip(SETS, sources):
+        data = document(records, label)
+        same(data["source_reads"], 2)
+        require(data["hmi_first_line"] == scope["hmi"])
+        require(data["completed_at"] == src["completed_at"] and data["completed_at"][:10] == scope["captured"])
+        rows = data["entries"]
+        counts[label] = dict(Counter(e["type"] for e in rows))
+        require(counts[label].keys() <= {"file", "dir", "special", "absent"})
+        same(src["regular_files"], counts[label]["file"])
+        require(len({e["path"] for e in rows}) == len(rows))
+        for row in rows:
+            if row["type"] != "file":
+                continue
+            path = row["path"]
+            require(row["member"] == "files" + path and row["mode"].startswith("-"))
+            same([row["size"], row["sha256"]], files[path])
+            require(entries.setdefault(path, row) == row)
+            sets.setdefault(path, []).append(label)
+    require(entries.keys() == files.keys())
+    same(scope["folder_contents"], counts)
+    same(scope["file_paths"], len(files))
+    same(scope["bytes"], sum(v[0] for v in files.values()))
+    same(scope["unique_payloads"], len({v[1] for v in files.values()}))
+    table = io.StringIO()
+    out = csv.writer(table, delimiter="\t", lineterminator="\n")
+    out.writerow(("Original path", "Bytes", "SHA-256", "Mode", "UID", "GID",
+                  "Hard-link count", "Time as listed", "Capture sets"))
+    for path, e in sorted(entries.items()):
+        out.writerow((path, e["size"], e["sha256"], e["mode"], e["uid"], e["gid"],
+                      e["links"], e["mtime_display"], " ".join(sets[path])))
+    require(records["Records/File inventory.tsv"] == table.getvalue().encode("utf-8"))
+
+
+def menu(scope, records, files):
+    """Compare the public eight-row F15 view. Opening focus and Back remain unknown."""
+    same(scope["menu_photos"], {
+        "row_count_observed": 8, "per_view": 6, "overlap": 4, "vehicle_status": 5,
+        "selection_by_view": [1, 8], "on_open": None, "right_pane": None, "after_back": None,
+        "labels": "Records/My Vehicle.tsv", "photos_included": False,
+    })
+    labels = (
+        ("Автомобильные настройки", "Vehicle settings"), ("Настройки iDrive", "iDrive settings"),
+        ("Содержание главного меню", "Main menu contents"), ("Водительские профили", "Driver profiles"),
+        ("Состояние автомобиля", "Vehicle status"), ("Техника в работе", "Technology in action"),
+        ("Информация по движению", "Driving information"), ("Руководство по эксплуатации", "Owner's Manual"),
+    )
+    table = "Row\tLabel shown in Russian\tEnglish preview\tUpper view\tLower view\n"
+    for n, (ru, en) in enumerate(labels, 1):
+        upper = "Selected" if n == 1 else "Visible" if n <= 6 else ""
+        lower = "Selected" if n == 8 else "Visible" if n >= 3 else ""
+        table += f"{n}\t{ru}\t{en}\t{upper}\t{lower}\n"
+    require(records["Records/My Vehicle.tsv"] == table.encode("utf-8"))
+    for suffix in ("common/widget/mainMenu.pbw", "common/widget/AppleCarPlay.pbw",
+                   "common/widget/generated/Spec_MyVehicle.pbw", "bmw/id6l/widget/generated/Spec_MyVehicle.pbw",
+                   "bmw/id6l/widget/generated/Spec_QuickAccess.pbw"):
+        require(HMI + suffix in files)
+
+
+def dashboard(scope, records, files):
+    require(scope["framework_reference"] == "N18032I")
+    same(scope["matched_pairs"], 2)
+    for root in ("/opt/hmi/ID5/lib/", "/opt/hmi/lib/"):
+        pair = tuple(files[root + "lib" + k + "Framework.A.so"][1] for k in ("App", "Core"))
+        report = f"AppFramework={pair[0]}\nCoreFramework={pair[1]}\n"
+        require(records["Records/menu-profile.txt"] == report.encode("ascii"))
+    return pair == REFERENCE
+
+
+def candidates(scope, records, files):
+    for path in (SETTINGS, "/opt/conn/bin/carplay/mm-ipod", "/opt/conn/bin/Connectivity",
+                 "/opt/conn/lib/carplay/devctrl/libconn_carplay.so"):
+        require(files[path] == files["/fs/sda0" + path])
+    require(scope["active_display_px"] is None and scope["live_waze_hud"] is None)
+    require(scope["tested_boot_recovery"] is False)
+    # Match the saved settings triplets. Never infer the negotiated mode or a secondary stream.
+    props = re.findall(rb"^\s*(width|height|maxfps)\s*=\s*(\d{1,5})\s*$",
+                       records["files" + SETTINGS].lower(), re.M)
+    sizes = []
+    for w, h, fps in zip(props, props[1:], props[2:]):
+        if (w[0], h[0], fps[0]) == (b"width", b"height", b"maxfps"):
+            size = int(w[1]), int(h[1])
+            require(320 <= size[0] <= 8192 and 200 <= size[1] <= 4320 and int(fps[1]) > 0)
+            require(size not in sizes and len(sizes) < 16)
+            sizes.append(size)
+    require(sizes)
+    same(scope["display_candidates_px"], sizes)
+    return ",".join(f"{w}x{h}" for w, h in sizes)
+
+
+def main(args):
+    try:
+        require(len(args) == 2)
+        root, records, files = archive(snapshot(*args))
+        scope = document(records, "Scope")
+        require(root == "BMW-F15-" + scope["captured"])
+        inventory(scope, records, files)
+        menu(scope, records, files)
+        sizes = candidates(scope, records, files)
+        match = dashboard(scope, records, files)
+    except (Exception, KeyboardInterrupt):
+        # Parser errors can include the original name or data. Keep this CLI boundary private.
+        print("UNVERIFIED check the local transfer, its records and the reviewed digest. Vehicle installation remains blocked.")
+        return 2
+    if not match:
+        print("DIFFER dashboard reference mismatch. Vehicle installation remains blocked.")
+        return 1
+    print(f"OFFLINE_MATCH files={len(files)} framework_pairs=2 menu_rows=8 vehicle_status=5",
+          f"center_candidates={sizes} active_display=unknown live_waze=unverified",
+          "recovery=unverified vehicle_install=blocked")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

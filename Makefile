@@ -22,14 +22,14 @@ ifeq ($(RELEASE),1)
 endif
 MAC_FRAMEWORKS = -framework VideoToolbox -framework CoreVideo -framework CoreMedia -framework CoreFoundation
 CP_OBJECTS = $(D)/src/f15_carplay_host.o $(D)/$(CH)/src/render/f15_6wa.o \
-    $(D)/src/f15_receiver_reader.o $(D)/src/f15_receiver_writer.o
+    $(D)/src/f15_receiver_reader.o $(D)/src/f15_receiver_writer.o $(D)/src/f15_provider.o
 BENCH_HUD = $(D)/$(CH)/src/svc/arbiter.o $(D)/$(CH)/src/profile/bmw_f15_6wa.o
 ifeq ($(shell uname -s),Darwin)
   CP_OBJECTS += $(D)/src/f15_mac_decoder.o
 endif
 .PHONY: all test check card
 SUITES = controls faults idrive suite host host98 host_rescue deck_view vehicle_dispatch carplay carplay_host carplay_host98 arbiter_compat \
-    receiver_reader receiver_writer recovery recovery_io
+    receiver_reader receiver_writer provider vehicle_guidance recovery recovery_io
 all: $(D)/lab $(D)/profiles $(D)/most $(D)/card $(D)/replay $(D)/menu_replay $(addprefix $(D)/,$(SUITES))
 .PHONY: host-lib check-arm
 host-lib: $(D)/libf15_host.a
@@ -60,10 +60,12 @@ $(D)/host: $(D)/tests/host.o $(D)/libf15_host.a
 $(D)/tests/host98.o: tests/host.c
 	@mkdir -p $(@D)
 	@$(CXX) $(COMMON) -std=c++98 -pedantic-errors -x c++ -MMD -MP -c $< -o $@
-$(D)/tests/deck_view.o $(D)/tests/vehicle_dispatch.o: $(D)/tests/%.o: tests/%.cpp
+$(D)/tests/deck_view.o $(D)/tests/vehicle_dispatch.o $(D)/tests/vehicle_guidance.o: $(D)/tests/%.o: tests/%.cpp
 	@mkdir -p $(@D)
 	@$(CXX) $(COMMON) -std=c++98 -pedantic-errors -MMD -MP -c $< -o $@
 $(D)/host98 $(D)/deck_view $(D)/vehicle_dispatch: $(D)/%: $(D)/tests/%.o $(D)/libf15_host.a
+	@$(CXX) $(COMMON) $^ -o $@
+$(D)/vehicle_guidance: $(D)/tests/vehicle_guidance.o $(D)/libf15_host.a $(D)/libf15_carplay.a
 	@$(CXX) $(COMMON) $^ -o $@
 ARM_CP_FLAGS = --target=armv7-none-eabi -ffreestanding -nostdlib -Oz -Wall -Wextra -Werror -pedantic-errors -Isrc -I$(CH)/include
 check-arm:
@@ -100,7 +102,7 @@ $(D)/tools/receiver.o $(D)/tests/receiver_faults.o: $(D)/f15_build.h
 $(D)/tools/receiver.o $(D)/tests/receiver_faults.o: COMMON += -include $(D)/f15_build.h
 $(D)/arbiter_compat: $(D)/tests/arbiter_compat.o $(D)/libf15_carplay.a $(BENCH_HUD)
 	@$(CXX) $(COMMON) $^ -o $@
-$(D)/receiver_reader $(D)/receiver_writer: $(D)/%: $(D)/tests/%.o $(D)/libf15_carplay.a
+$(D)/receiver_reader $(D)/receiver_writer $(D)/provider: $(D)/%: $(D)/tests/%.o $(D)/libf15_carplay.a
 	@$(CC) $(COMMON) $^ -o $@
 $(D)/f15-receiver: $(D)/tools/receiver.o $(D)/libf15_carplay.a $(D)/src/f15_recovery_file.o $(BENCH_HUD)
 	@$(CXX) $(COMMON) $^ $(MAC_FRAMEWORKS) -o $@
@@ -200,6 +202,7 @@ check-arm-link:
 	    $(CH)/src/render/f15_6wa.c $(D)/carplay-linux-host.o -o $(D)/arbiter-arm-linux
 	@$(CP_LINUX_LINK) tests/receiver_reader.c src/f15_receiver_reader.c -o $(D)/reader-arm-linux
 	@$(CP_LINUX_LINK) tests/receiver_writer.c src/f15_receiver_writer.c -o $(D)/writer-arm-linux
+	@$(CP_LINUX_LINK) tests/provider.c src/f15_provider.c src/f15_receiver_reader.c src/f15_receiver_writer.c -o $(D)/provider-arm-linux
 	@$(ZIG) c++ $(CP_LINUX_FLAGS) -std=c++14 -fno-rtti -fno-exceptions \
 	    -c src/f15_host.cpp -o $(D)/vehicle-linux-host.o
 	@$(ZIG) c++ $(CP_LINUX_FLAGS) -std=c++98 -fno-rtti -fno-exceptions \
@@ -217,10 +220,10 @@ check-arm-run: check-arm-link
 	  dir=$$(mktemp -d "$(D)/arm-tests.XXXXXXXX"); \
 	  trap 'for f in "$$dir"/*-arm-linux; do test ! -f "$$f" || unlink "$$f"; done; rmdir "$$dir"' EXIT; \
 	  cp $(D)/carplay-arm-linux $(D)/carplay98-arm-linux $(D)/arbiter-arm-linux "$$dir/"; \
-	  cp $(D)/reader-arm-linux $(D)/writer-arm-linux $(D)/vehicle-arm-linux "$$dir/"; \
+	  cp $(D)/reader-arm-linux $(D)/writer-arm-linux $(D)/provider-arm-linux $(D)/vehicle-arm-linux "$$dir/"; \
 	  printf '%s\n' 'FROM scratch' 'COPY *-arm-linux /' 'USER 65534:65534' \
 	    'RUN ["/carplay-arm-linux"]' 'RUN ["/carplay98-arm-linux"]' 'RUN ["/arbiter-arm-linux"]' \
-	    'RUN ["/reader-arm-linux"]' 'RUN ["/writer-arm-linux"]' 'RUN ["/vehicle-arm-linux"]' | \
+	    'RUN ["/reader-arm-linux"]' 'RUN ["/writer-arm-linux"]' 'RUN ["/provider-arm-linux"]' 'RUN ["/vehicle-arm-linux"]' | \
 	    docker --context "$$context" buildx build --builder "$$context" --no-cache --network=none \
 	      --progress=plain --platform=linux/arm/v7 --output=type=cacheonly -f - "$$dir"
 $(D)/cockpit.wasm: tools/cockpit.cpp tools/cockpit_menu.hpp src/f15_vehicle_entry.hpp src/f15_vehicle_routes.h \

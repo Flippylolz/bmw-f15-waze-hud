@@ -93,17 +93,23 @@ The [C++98 menu test](../tests/deck_compat.cpp) shares a simulated monotonic clo
 
 These intervals are independent software limits. The replay exercises serial callbacks on a desktop. It cannot establish physical display timing, thread safety or a working phone session.
 
+The [provider test](../tests/deck_provider.cpp) also drives the pinned menu with the actual [C session](PROVIDER.md). Refreshing an observation cannot prolong a picture. Back hides the label and returning requires a new picture. On macOS, the same test opens a local receiver process for each of three synthetic routes. It checks I420, H.264, blank images, cancellation and both kinds of takeover. A test observer passes only the result and clock to the menu adapter. This test never registers an app with iDrive.
+
 To run it locally, use a checkout of [iDriveDeck installer-v0.7.20](https://github.com/inotbarnacle/iDriveDeck/releases/tag/installer-v0.7.20), pinned to [ce31e123ec4a20b44a8579f2da3d5a0af8463de1](https://github.com/inotbarnacle/iDriveDeck/tree/ce31e123ec4a20b44a8579f2da3d5a0af8463de1/source). The following command reads the local files, including the license one directory above `native`.
 
 ```sh
-make host-lib
+make host-lib carplay-lib
+# On macOS, also build the local receiver for the pipe test.
+make receiver
 python3 -I -B tests/deck_compat.py /path/to/iDriveDeck/source/native
 ```
 
 To retrieve just the four pinned files over HTTPS, use the download option.
 
 ```sh
-make host-lib
+make host-lib carplay-lib
+# On macOS only
+make receiver
 python3 -I -B tests/deck_compat.py --download
 ```
 

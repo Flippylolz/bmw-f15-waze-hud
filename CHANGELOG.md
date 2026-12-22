@@ -1,5 +1,26 @@
 # Change log
 
+## Native Mac picture input · 2026-12-22
+
+- Added [CoreVideo NV12 conversion](docs/MAC_DECODER.md#native-mac-pictures) for an application with a secondary picture source. The sender and the VideoToolbox decoder share checks for size, range, matrix and row stride.
+- Sent converted pictures through the Mac receiver and test menu. The installed trial checks each output byte before forwarding pictures with their original capture times. Direct I420 and H.264 remain supported.
+- Clarified the separate archive, manifest and transfer checksums in the [installer guide](docs/BENCH_INSTALL.md). Live vehicle installation remains blocked.
+
+## Try a Mac build before activation · 2026-12-22
+
+- Added [temporary trials and guarded upgrades](docs/BENCH_INSTALL.md#try-a-build-before-selecting-it). Playback, file verification and cleanup must pass before a requested switch. A changed active version stops the switch.
+- Tested loss of a receiver halfway through a new picture. The same read-only menu can resume with a fresh session and rejects late callbacks from the old one.
+- Reduced the number of calls needed for sustained video. Kept the fragmentation tests and original deadlines. Added [redacted playback diagnostics](docs/BENCH_INSTALL.md#if-playback-stops) to identify the failing stage.
+- Kept vehicle installation blocked. A Mac trial cannot verify iDrive startup or recovery.
+
+## CarPlay provider and Mac installer · 2026-12-22
+
+- Joined the existing pipe writer and reader in a [nonblocking C99 session](docs/PROVIDER.md). The session preserves original timestamps and withdraws its display immediately on takeover, expiry or disconnection. Tests use synthetic inputs.
+- Connected provider status to the proposed [My Vehicle Waze row](docs/MY_VEHICLE.md). Reopening a hidden page requires a fresh picture.
+- Added a [one-minute playback check](docs/BENCH_INSTALL.md#test-a-longer-route) for two sustained sessions, including 600 synthetic pictures, repeated screen observations and handback to BMW.
+- Added an optional [private transfer check](docs/PREFLIGHT.md) and a combined self-test to the [format 3 Mac package](docs/BENCH_INSTALL.md). Preserved formats 1 and 2 and repaired interrupted removal.
+- A supported source, physical display access, a compatible head-unit build and tested recovery remain open. No in-car installer is included.
+
 ## My Vehicle menu comparison · 2026-12-22
 
 - Added the [Factory view](https://flippylolz.github.io/bmw-f15-waze-hud/#factory) with eight BMW labels, a six-row scrolling list, red selection bar and separate Home and Back buttons. English opens first. Russian is available in Menu language.

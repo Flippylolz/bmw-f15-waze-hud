@@ -1,6 +1,7 @@
 """Run a strict C++98 menu and C++14 CarPlay session with offline doubles."""
 from hashlib import sha256
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -26,8 +27,10 @@ def fetch(name):
 def run(option):
     local = None if option == "--download" else Path(option).resolve()
     library = ROOT / "build/libf15_host.a"
-    if not library.is_file():
-        raise SystemExit("Run make host-lib first.")
+    carplay = ROOT / "build/libf15_carplay.a"
+    receiver = ROOT / "build/f15-receiver"
+    if not library.is_file() or not carplay.is_file() or (sys.platform == "darwin" and not receiver.is_file()):
+        raise SystemExit("Run make host-lib carplay-lib first. On macOS also run make receiver.")
     with tempfile.TemporaryDirectory(prefix="f15-hmi-") as tmp:
         folder = Path(tmp).resolve()
         for name, digest in FILES.items():
@@ -52,10 +55,29 @@ def run(option):
         # Only the upstream fake needs access to its own private test storage.
         run_step(["c++", "-std=gnu++98", "-fno-access-control", "-Inative/sdk", "-Inative/tests",
                   "-c", "native/tests/fake_bmw.cpp", "-o", "fake.o"])
-        run_step(["c++", "-std=c++98", "-Wall", "-Wextra", "-Werror", "-pedantic-errors",
-                  "-I", ROOT / "src", "-isystem", "native/sdk", "-isystem", "native/tests",
-                  ROOT / "tests/deck_compat.cpp", "fake.o", "route.o", "encoder.o", library, "-o", "check"])
+        cxx = ["c++", "-std=c++98", "-Wall", "-Wextra", "-Werror", "-pedantic-errors",
+               "-I", ROOT / "src", "-isystem", "native/sdk", "-isystem", "native/tests"]
+        run_step([*cxx, ROOT / "tests/deck_compat.cpp", "fake.o", "route.o", "encoder.o", library, "-o", "check"])
         run_step([folder / "check"])
+        # Give the C test driver's entry point a distinct name so the C++98
+        # harness can validate the complete HMI transcript before exiting.
+        video_flags, frameworks = [], []
+        if sys.platform == "darwin":
+            video_flags = ["-DF15_TEST_COREVIDEO", "-I", hud / "include"]
+            frameworks = ["-framework", "CoreFoundation", "-framework", "CoreVideo",
+                          "-framework", "CoreMedia", "-framework", "VideoToolbox"]
+        run_step(["cc", "-std=c99", *video_flags, "-DF15_PINNED_HMI", "-Dmain=f15_receiver_test", "-I", ROOT / "src",
+                  "-c", ROOT / "tests/receiver_check.c", "-o", "source.o"])
+        run_step([*cxx, ROOT / "tests/deck_provider.cpp", "fake.o", "source.o", library, carplay,
+                  *frameworks, "-o", "provider"])
+        run_step([folder / "provider"])
+        print("Provider HMI passed expiry, hide and return, and loss of guidance.")
+        if sys.platform == "darwin":
+            session = runpy.run_path(str(ROOT / "tools/bench_check.py"))["playback"]
+            settings = {"cwd": folder, "env": {"PATH": "/usr/bin:/bin", "TMPDIR": str(folder)}}
+            for terminal in ("end", "factory", "yield"):
+                session(receiver, folder / "provider", terminal, settings)
+            print("Mac receiver to pinned HMI passed CoreVideo NV12, I420, H.264, route end, BMW priority and yield.")
     print("Verified the pinned iDriveDeck test HMI at " + PIN)
 
 
