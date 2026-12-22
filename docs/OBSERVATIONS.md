@@ -38,6 +38,8 @@ Use as many rows as the menu needs. Keep the existing order even if it differs f
 
 ## One session
 
+Use existing records only. Leave unavailable fields unknown. No diagnostic app or new scan is needed.
+
 - Session alias and evidence source (memory / saved / parked / bench) — unknown
 - Hardware, actual head unit, HMI build and verification source — unknown
 - Navigation version suffix and map release — unknown
@@ -45,7 +47,7 @@ Use as many rows as the menu needs. Keep the existing order even if it differs f
 - Main menu, language, controller, return focus and split screen — unknown
 - iOS, Waze, connection type and full screen — unknown
 - Scope of files available for offline testing and known omissions — unknown
-- BimmerLink app version, modules read successfully, failed reads — unknown
+- Optional existing workshop report, date, identified modules and incomplete reads — unknown
 - bootmod3 saved configuration vs connected readback, supported choices — unknown
 - Existing CarPlay provider or modifications, version and recovery source — unknown
 
@@ -65,7 +67,7 @@ Use a separate row for every transition. Copy rows as needed. If cancelled or ab
 
 ## Optional private material
 
-- Independent engine report source, scope, status, count and page order — unknown
+- Existing engine report source, scope, read status, count and page order — unknown
 - Decoded secondary source and actual frame geometry, timing and format — unknown
 - Requested vs acknowledged geometry, offsets and display ownership — unknown
 - Known display gaps, competing overlays or stale output — unknown
@@ -73,7 +75,8 @@ Use a separate row for every transition. Copy rows as needed. If cancelled or ab
 - Missed or unexpected cards, withdrawal time, untested transitions — unknown
 - Independent copy verified on separate offline storage — unknown
 - Head-unit originals and pre-existing changes recoverable — unknown
-- Approved rollback and recovery contact available privately — unknown
+- Recovery while iDrive starts, matching originals and coverage for current CarPlay changes — unknown
+- Recovery if iDrive cannot start, matching bench evidence and private specialist contact — unknown
 - Missing evidence and next read-only action — unknown
 
 **Stop here.** Preserve any disagreement between sources. A match between two exports confirms copy integrity only. No worksheet result grants permission to modify a vehicle.

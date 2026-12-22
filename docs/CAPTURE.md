@@ -16,7 +16,7 @@ Keep the original photos and all backups private. Remove names, destinations and
 
 ## 1. Start without connecting
 
-1. Save a copy of the blank worksheet **outside** this repository, in a private local folder. Give each observation a short alias such as A or B. Use relative times. Record whether it comes from memory, a saved screen or the current session. Mark missing facts **unknown**.
+1. Save a copy of the worksheet **outside** this repository, in a private local folder. Give each observation a short alias such as A or B. Use relative times. Record whether it comes from memory, a saved screen or the current session. Mark missing facts **unknown**.
 2. Keep the dated originals and their file inventory together. Copy the verified transfer to a separate encrypted drive. Check its hashes on that drive, then keep it offline. Leave any missing data marked as unknown.
 3. Check any existing build sheet, installer record or supported diagnostic report. Record **610** if the factory head-up display is listed, **6WA** or **6WB** if documented, and any retrofit separately. A factory option list can predate a retrofit. Keep the vehicle identifier out of the worksheet. [BMW Driver’s Guide](https://www.bmw.pl/pl/s/article/Aplikacje-smartfon-Aplikacja-BMW-Drivers-Guide-Opis-jM20W?language=pl) can help locate the vehicle’s menus.
 4. Save the known-working CarPlay setup and previous installer’s recovery instructions privately. Record only the component names, versions and whether original files and a matching restore method are available. An unknown prior modification is a reason to pause before any changes.
@@ -35,22 +35,31 @@ Stay parked. Use existing observations where possible. No drive, coding, service
 
 Only use non-identifying images. Prefer transcribing these observations. Keep originals private. For a copy, remove location metadata and crop out roads, destinations, faces, plates, notifications and paired-device names. Check the exported copy again. [Apple explains photo location metadata](https://support.apple.com/guide/personal-safety/manage-location-metadata-in-photos-ips0d7a5df82/web).
 
-## 3. Optional supported reads
+## 3. Use existing records without a diagnostic app
 
-**Use one app and one supported adapter at a time.** Follow the app’s instructions for that adapter. For a stationary read, park safely in P, apply the parking brake, leave the engine off and use ignition as directed by the app. Stop on a battery warning, loss of communication or a prompt to make a change. End one session before switching apps. Skip anything inaccessible.
+**Skip missing records.** No new scan, coding export or replacement app is needed for the preview. Keep the synthetic examples labelled as simulations and record missing evidence as **unknown**.
 
-- **BimmerLink.** Use the [error-memory read](https://bimmerlink.app/) only. Save an existing report privately or transcribe the result. Separate engine (DME), head unit and cluster. Record module, success or incomplete response, row count, code, available status, description and any existing freeze frame. Never clear, reset, actuate the flap, start a service function or induce a fault. A failed read and an empty successful read are different outcomes.
-- **bootmod3, if already available.** Compare a connected, read-only view with the saved map history. Note engine family, software, CustomROM family, enabled slot count, current slot if reported, and which options actually appear. An existing Map Slot reading can corroborate the selected slot. Do not touch choices, sliders or the flash button. A saved sport setting does not establish a physical valve position. Keep the exact map, account and logs private. [User manual](https://bootmod3.atlassian.net/wiki/spaces/BCS/pages/2929819651/bootmod3+v3.0+User+Manual) · [CustomROM features](https://bootmod3.atlassian.net/wiki/spaces/BCS/pages/1962475521/bootmod3+CustomROM+Release+-+BMW+S55+N55-EWG+N55-M2+Gen1+B48+and+B58+Gen2+B48+and+B58+Engine+Support)
+- **Installed equipment.** A dated workshop report may identify the head unit, instrument cluster and software versions. Compare it with the original equipment list and any retrofit records. Keep conflicting results separate.
+- **Faults.** If a service report already exists, record the module, read status, code count and any reported codes, descriptions and freeze frames privately. Only a completed read with zero codes supports “no codes reported” for that module at that time. Leave a failed, partial or missing read unknown. Never trigger or clear a fault for testing.
+- **bootmod3.** A saved map screen can show the engine family, software, CustomROM family and listed slots. Record the active slot and valve position only if independently confirmed. Keep the original tune, account and logs private. [User manual](https://bootmod3.atlassian.net/wiki/spaces/BCS/pages/2929819651/bootmod3+v3.0+User+Manual) · [CustomROM features](https://bootmod3.atlassian.net/wiki/spaces/BCS/pages/1962475521/bootmod3+CustomROM+Release+-+BMW+S55+N55-EWG+N55-M2+Gen1+B48+and+B58+Gen2+B48+and+B58+Engine+Support)
 
-A diagnostic report is evidence of what an app could read. It does not establish that the iDrive files, existing CarPlay changes, licenses or tune are recoverable. BimmerLink and bootmod3 reports use different formats from the supported EngineCodes report. Keep each in its original format.
+Keep workshop reports in their original format. The [offline fault reader](FAULTS.md) accepts EngineCodes text. Use its examples if a compatible export is unavailable.
+
+### Questions for the installer
+
+Ask the original CarPlay installer or a qualified NBT Evo specialist for a written answer based on existing records. No vehicle changes are requested.
+
+> Can you identify the current CarPlay modifications and the original files and activation requirements needed to restore them? If iDrive still starts, how would you restore this exact setup? If it no longer starts, who can recover it on a bench, and what have they tested on matching hardware? Would any part of the current setup be lost?
+
+Record coverage, missing items and evidence for each case separately. A factory-only restore could leave existing modifications out. Keep vehicle changes on hold while either recovery path is unknown.
 
 ## 4. Optional evidence from a supported provider or bench
 
-Only use exports already available from a legitimate provider, simulator or installer. **Leave this section blank if none exist.** The phone and the two apps above are not expected to produce a decoded CarPlay secondary stream. Do not install an extension, alter protections or capture unrelated traffic to get one.
+Only use exports already available from a legitimate provider, simulator or installer. **Leave this section blank if none exist.** A service report or map history cannot supply a decoded CarPlay secondary stream. Do not install an extension, alter protections or capture unrelated traffic to get one.
 
 | Input | Useful form | Independent expected result |
 | --- | --- | --- |
-| Waze secondary picture | Original decoded 288 × 150 PNG, no scaling or banner edits. Use the private offline [Open PNG](COCKPIT.md) feature. | Label a turn present or absent before processing. Note direction and units without road names. Compare the output, including clipping and background. |
+| Waze secondary picture | Original decoded 288 × 150 PNG, no scaling or banner edits. Use the private offline [Open file → Choose PNG](COCKPIT.md) feature. | Label a turn present or absent before processing. Note direction and units without road names. Compare the output, including clipping and background. |
 | Short sequence | Ordered, tightly packed 288 × 150 full-range I420 frames with known frame rate, plus separate relative timing and expected labels. See [replay format](REPLAY.md). | Capture a changing distance, opposite turn, no banner and cancellation. Check unexpected and missed cards and stale pixels. Irregular timing and takeover need an event trace too. |
 | Provider and display | Requested and actual dimensions and offsets, feed identity, mode, accepted or refused state, capabilities, ownership changes, acknowledgement, relative time and a separate observation of what was visible. | Compare approach, a close turn, cancellation, factory takeover and reconnect. Include any transition near 300 m when available. Keep observations separate from hypotheses. |
 | Engine report | Original [iDriveDeck text format](FAULTS.md) with header, statuses and truncation markers, if already available. | Record the independently observed count, first and last row on each page, and whether the read was complete. A local import stays read-only. |
@@ -61,4 +70,4 @@ The current candidate requests 288 × 150 from the phone and uses the middle 286
 
 1. Run the existing synthetic examples first. Compare the same independently labelled private sample on the same project revision twice. Keep one different session aside for a blind check. Record false displays, missed turns, time to withdrawal and all untested cases. Never adjust the expected label after seeing the output.
 2. Record just a non-identifying summary for discussion, such as **three tiles · windshield arrow present · cluster unknown · secondary feed unavailable · development copy checked · full recovery unknown**. Keep the filled worksheet and exports off GitHub, CI, issues and public chats.
-3. Follow the [separate backup checklist](BACKUPS.md). Before any installation is considered, a qualified installer needs to confirm the installed modifications, the exact approved rollback and recovery if the unit will not boot. The project still requires a compatible runtime, honest provider readback, bench evidence, physical display arbitration and an approved test plan. The simulator and this worksheet never authorise a flash.
+3. Follow the [separate backup checklist](BACKUPS.md). Before any installation is considered, a qualified installer needs to confirm the installed modifications, the exact approved rollback and recovery if the unit will not boot. The project still requires a compatible runtime, a provider that reports the actual display state, bench evidence, physical display arbitration and an approved test plan. The simulator and this worksheet never authorise a flash.
