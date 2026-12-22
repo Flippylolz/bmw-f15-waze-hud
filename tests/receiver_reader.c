@@ -174,6 +174,7 @@ static void invalid(void) {
    are the field values seen after a prior observation was accepted. */
 static void banner_order(void) {
     static f15_card card;
+    static f15_provider secondary;
     f15_card_frame f = { 4, 17, 26, 1, 1, 1, 1440, 540, 5760 };
     assert(!f15_card_deadline(NULL) && !f15_card_deadline(&card));
     assert(!f15_card_advances(NULL, &f) && !f15_card_advances(&card, NULL));
@@ -192,6 +193,22 @@ static void banner_order(void) {
     f.captured_ms = 25;
     assert(!f15_card_advances(&card, &f));
     assert(f15_card_deadline(&card) == 1217 && card.route_ms == 17 && card.captured_ms == 25);
+    /* A caller switching inputs must retire its secondary stream. An
+       outstanding secondary write or old picture has a separate timer. */
+    assert(!f15_provider_deadline(NULL) && !f15_provider_deadline(&secondary));
+    secondary.session = 3;
+    secondary.observed_ms = 16;
+    assert(f15_provider_deadline(&secondary) == 1216);
+    secondary.size = 1;
+    secondary.pending_ms = 16;
+    secondary.reader.visible_until = 1216;
+    assert(f15_provider_deadline(&secondary) == 1216);
+    secondary.pending_ms = 12;
+    assert(f15_provider_deadline(&secondary) == 1212);
+    secondary.reader.visible_until = 1209;
+    assert(f15_provider_deadline(&secondary) == 1209);
+    secondary.session = 0;
+    assert(!f15_provider_deadline(&secondary) && f15_card_deadline(&card) == 1217);
 }
 
 static void bad_picture(uint64_t now, const f15_card_frame *frame) {
