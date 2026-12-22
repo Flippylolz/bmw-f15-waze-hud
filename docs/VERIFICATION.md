@@ -102,6 +102,8 @@ The simulator, fixture generator and test backend request owner-only file access
 
 ## GitHub Pages
 
+The offline [My Vehicle checks](../tests/browser_preview.cjs) compare the first and last six visible rows in Factory at six browser sizes. They verify the eight-row order in both languages, the 14-row layout in Demo and Read-only, the six-entry shortcut and focus on return to Factory. Short landscape windows also check that the full menu panel fits vertically. These checks cover the browser layout only.
+
 The [public preview](https://flippylolz.github.io/bmw-f15-waze-hud/) serves [the checked HTML](cockpit.html). The same bytes back the homepage and the **Save offline** download. The [browser test](../tests/browser_preview.cjs) uses a loopback server and a disposable Chrome profile. At ten widths it checks both BMW menu pages in English and Russian, opens each My Vehicle entry and verifies the return selection. It also checks the two HUD views, route handoff, shortcuts and split screen. The test downloads the standalone page, compares every byte, stops the server and reopens the file with networking disabled. It checks the default BMW page, `#vehicle`, `#menu`, favorites, tile reordering, reset, simulated map selection and engine reports.
 
 The [CI workflow](../.github/workflows/ci.yml) packages the site after **F15 coverage gate** and **F15 change scan** both pass on a push to this repository's `main`. It reads only the tested HTML and the [share image](assets/cockpit.png) from that Git commit. The resulting [Pages artifact](https://github.com/actions/upload-pages-artifact) contains `index.html`, `cockpit.html` and `cockpit.png`. No working directory, logs or diagnostic data are uploaded.

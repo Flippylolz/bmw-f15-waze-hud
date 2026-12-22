@@ -1,5 +1,11 @@
 # Change log
 
+## My Vehicle menu comparison · 2026-12-22
+
+- Added the [Factory view](https://flippylolz.github.io/bmw-f15-waze-hud/#factory) with eight BMW labels, a six-row scrolling list, red selection bar and separate Home and Back buttons. English opens first. Russian is available in Menu language.
+- Kept Vehicle status fifth and placed six proposed features after it in Demo and Read-only. **F15 features** brings all six into view. The proposal remains [unverified on a head unit](docs/MY_VEHICLE.md).
+- Added offline browser checks for both ends of the list, mode changes, keyboard focus and short landscape windows.
+
 ## Independent My Vehicle pages · 2026-12-18
 
 - Added a [read-only prototype](https://flippylolz.github.io/bmw-f15-waze-hud/#prototype) beside the existing Demo. Six proposed entries share titles, order and targets with the original [English and Russian XML](hmi/my-vehicle/README.md).

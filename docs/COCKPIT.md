@@ -25,9 +25,10 @@ Media, phone, ConnectedDrive and notification details use sample content. The ca
 
 ## My Vehicle
 
-1. Open **My Vehicle** in the middle of page one, or [go directly to the list](https://flippylolz.github.io/bmw-f15-waze-hud/#vehicle). The preview uses **Vehicle status** as a factory example. Select it to see sample range, engine oil and service information. **No response** and **Failed readback** hide the sample readings.
-2. Move down to **Waze HUD** under **F15 features**. The right pane previews the next demo turn on wide screens. Press **Enter** or tap the row to see the windshield.
-3. Press **Esc** or use the red back arrow to return to that same row. Open another feature, or go back again to **My Vehicle** on the first page.
+1. Select **My Vehicle** in the middle of page one. Choose [Factory](https://flippylolz.github.io/bmw-f15-waze-hud/#factory) for the [eight BMW rows](MY_VEHICLE.md#factory-menu-reference). Scroll or use the arrows. **Home** shows rows 1–6 and **End** shows rows 3–8. The counter shows the selected row and the total.
+2. Select **Vehicle status**, the fifth row, to see sample range, engine oil and service information. **No response** and **Failed readback** hide these readings. The other seven BMW rows show descriptions only.
+3. Switch to [Demo](https://flippylolz.github.io/bmw-f15-waze-hud/#vehicle) or [Read-only](https://flippylolz.github.io/bmw-f15-waze-hud/#prototype). Both insert six entries immediately after **Vehicle status**. **F15 features** scrolls directly to all six without opening a page. Switching back to Factory while on a proposed entry returns to Vehicle status.
+4. In Demo, select **Waze HUD**. The right pane previews a turn. Press **Enter** or tap the row to see the simulated windshield. Press **Esc** or select the red chevron to return to that same row. The house icon returns to the six home tiles.
 
 [![My Vehicle list with Vehicle status above the six features and Waze HUD selected beside the sample turn](assets/my-vehicle.png)](https://flippylolz.github.io/bmw-f15-waze-hud/#vehicle)
 
@@ -44,7 +45,7 @@ Opening an entry only takes you to the matching view or row. It never requests a
 
 ### Read-only prototype
 
-Select **Read-only** next to **F15 features**, or [open the prototype directly](https://flippylolz.github.io/bmw-f15-waze-hud/#prototype). The browser now uses six separate roots. The simulated settings and clear controls stay in **Demo**. The language switch also translates the prototype's menu labels and buttons. Returned values and fault descriptions use English.
+Select **Read-only** below the list or [open the prototype directly](https://flippylolz.github.io/bmw-f15-waze-hud/#prototype). Each feature opens on its own page. The simulated settings and clear controls stay in **Demo**. The language switch also translates the prototype's menu labels and buttons. Returned values and fault descriptions use English.
 
 1. **Waze HUD** shows the last observed guidance state. Select **Play a sample turn** below the page to simulate one input. After 1.2 seconds without an update, the status changes to **No verified guidance**. Back and re-entry cannot prolong the sample. With BMW guidance active, the sample input is disabled. Start and stop BMW guidance in **Navigation**.
 2. Select **bootmod3 maps**, **Exhaust flap**, **Active Sound** or **Burble**. Each opens at **Unknown**. **Refresh** requests one example reading. After two seconds, the page stops showing the expired value. The flap reading is a requested mode.
