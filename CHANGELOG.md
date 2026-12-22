@@ -1,5 +1,11 @@
 # Change log
 
+## Native Mac picture input · 2026-12-22
+
+- Added [CoreVideo NV12 conversion](docs/MAC_DECODER.md#native-mac-pictures) for an application with a secondary picture source. The sender and the VideoToolbox decoder share checks for size, range, matrix and row stride.
+- Sent converted pictures through the Mac receiver and test menu. The installed trial checks each output byte before forwarding pictures with their original capture times. Direct I420 and H.264 remain supported.
+- Clarified the separate archive, manifest and transfer checksums in the [installer guide](docs/BENCH_INSTALL.md). Live vehicle installation remains blocked.
+
 ## Try a Mac build before activation · 2026-12-22
 
 - Added [temporary trials and guarded upgrades](docs/BENCH_INSTALL.md#try-a-build-before-selecting-it). Playback, file verification and cleanup must pass before a requested switch. A changed active version stops the switch.

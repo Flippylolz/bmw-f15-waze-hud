@@ -1,6 +1,18 @@
-# H.264 on the Mac bench
+# CoreVideo and H.264 on the Mac bench
 
 The receiver can decode a live sequence of complete Annex B access units supplied by a compatible application. Its [VideoToolbox adapter](../src/f15_mac_decoder.cpp) runs on macOS and delivers I420 planes to the [CarPlay host](CARPLAY_HOST.md). An application still has to establish a permitted phone session, confirm the active route and provide the secondary stream. Decoding a picture establishes none of those facts.
+
+## Native Mac pictures
+
+Use `f15_mac_pack_nv12` when an authorized application already supplies a CoreVideo picture for the secondary screen. Use the existing [provider](PROVIDER.md) in `F15_RX_I420` mode. This function only converts pixels. It has no access to the phone, Waze, the active route or the windshield.
+
+The input must be a valid borrowed 288 × 150 [8-bit full-range bi-planar pixel buffer](https://developer.apple.com/documentation/corevideo/kcvpixelformattype_420ypcbcr8biplanarfullrange) with the ITU-R 601-4 matrix attached by the source. Never invent a missing matrix. The Y and interleaved CbCr planes can each have [different row padding](https://developer.apple.com/library/archive/qa/qa1829/_index.html). A tight NV12 picture and a packed I420 picture both occupy 64,800 bytes. Passing the NV12 bytes directly misinterprets the chroma.
+
+1. Keep the original session, stream and capture time. Hold the source stable and supply a separate `f15_mac_i420` in caller-owned storage. Include `f15_mac_decoder.h` and use the frameworks below. C programs can link with `cc` and `-lc++` or use the C++ linker.
+2. Call `f15_mac_pack_nv12(buffer, &packed)`. It reads the two planes synchronously, removes padding and separates the chroma. It retains no reference. On success it returns 1. The source can be released immediately. On failure it returns 0 and zeroes any supplied destination, even if the buffer failed to unlock. Discard the result, withdraw the displayed turn and retire the failed session.
+3. Use the original capture timestamp and `sizeof packed.bytes` in the frame. Check current route authority and read the monotonic clock again **after** conversion. Pass `packed.bytes` and its size to `f15_provider_frame` only when the session is ready and the output queue is empty. The provider copies the picture. Observe all normal [expiry and withdrawal rules](PROVIDER.md#handle-every-result-including-write-progress).
+
+The [Mac tests](../tests/mac_decoder.cpp) compare every byte of the Y, U and V planes with tight and padded input. The [installed test client](../tests/receiver_check.c) also checks the output through the real receiver with synthetic evidence. Neither test establishes that a particular iPhone or head unit supplies this format.
 
 ## Connect a C or C++ host
 

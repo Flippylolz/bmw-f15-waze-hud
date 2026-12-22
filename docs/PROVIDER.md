@@ -8,7 +8,9 @@
 
 Run the [installed self-test](BENCH_INSTALL.md) from a verified format 3 package. It compiles the bundled `receiver_check.c` against the installed library. The test drives two I420 routes and one H.264 route through the actual Mac receiver. It checks fragmented writes, both deadline bounds, a blank followed by another blank, a silent observation refresh, cancellation and two kinds of takeover. All route and screen observations in that client are synthetic. Never supply them as live evidence.
 
-Add [`--stream`](BENCH_INSTALL.md#test-a-longer-route) to keep two further routes running for about 30 seconds each. In each session, 100 groups of three captures produce 200 verified images and 100 clear events. The third picture in each group predates a new observation. Its deadline must still derive from its own capture.
+The cancellation test starts with [native Mac NV12 pictures](MAC_DECODER.md#native-mac-pictures). It checks all 64,800 bytes of each conversion to I420, releases the source buffer and sends the copy through the provider. The competing-display test exercises direct I420 input.
+
+Add [`--stream`](BENCH_INSTALL.md#test-a-longer-route) to keep two further routes running for about 30 seconds each. The first converts 300 NV12 buffers to I420 and the second uses 300 compressed pictures. In each session, 100 groups of three captures produce 200 verified images and 100 clear events. The third picture in each group predates a new observation. Its deadline must still derive from its own capture.
 
 The short test deliberately splits records into small writes and reads. For sustained playback, the caller drains up to 64 KiB per read and sends up to 16 KiB per write. A complete image still requires multiple reads. Both tests retain the receiver’s 120 ms output limit and 1,200 ms freshness limit. See [playback diagnostics](BENCH_INSTALL.md#if-playback-stops) for the labels on failure.
 

@@ -182,6 +182,7 @@ def check_runner(target, expected, checker, home, work, stream):
         assert log.getvalue().startswith(fixture["EXPECTED"][0] + "\nMac bench passed.")
         assert "Provider stream passed." in log.getvalue()
         assert start.call_count == 5 and launch.call_count == 6
+        assert "-DF15_TEST_COREVIDEO" in launch.call_args_list[0].args[0]
         assert all(str(sample) not in str(c) and digest not in str(c)
                    for c in start.call_args_list + launch.call_args_list)
         assert [c.args[0][1:] for c in launch.call_args_list[1:]] == [
@@ -227,7 +228,7 @@ def check_runner(target, expected, checker, home, work, stream):
             assert result.returncode != 0 and not result.stdout and "Bench check failed" in result.stderr
         finally:
             probe.write_bytes(original)
-        # Also link and run a legacy caller with the published C objects.
+        # Also run the pure C path from a C++98 caller without Apple frameworks.
         compare = work / "echo-check.o"
         legacy = work / "old-client"
         subprocess.run(["c++", "-std=c++98", "-x", "c++", "-Werror", "-Wall", "-Wextra",

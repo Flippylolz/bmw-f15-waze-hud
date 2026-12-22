@@ -87,7 +87,9 @@ def exercise(install, parent, expected, backup, stream):
         folder = Path(working).resolve()
         caller = folder / "receiver-check"
         settings = {"cwd": folder, "env": {"PATH": "/usr/bin:/bin", "TMPDIR": str(folder)}}
-        subprocess.run(["/usr/bin/cc", "-std=c99", str(test), str(where / "libf15_carplay.a"),
+        subprocess.run(["/usr/bin/cc", "-std=c99", "-DF15_TEST_COREVIDEO", str(test),
+                        str(where / "libf15_carplay.a"), "-lc++", "-framework", "CoreFoundation",
+                        "-framework", "CoreVideo", "-framework", "CoreMedia", "-framework", "VideoToolbox",
                         "-o", str(caller)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, check=True, timeout=60, **settings)
         for terminal in ("end", "factory", "yield"):
@@ -150,7 +152,7 @@ if __name__ == "__main__":
         raise SystemExit(f"Bench check failed. Synthetic session {failure}") from None
     except (Exception, KeyboardInterrupt):
         raise SystemExit("Bench check failed. Verify the active Mac build before retrying. Check both scripts, Command Line Tools and any requested transfer.") from None
-    print("Mac bench passed. I420 and H.264, six synthetic pictures, three clears, route end, BMW priority and competing guidance.")
+    print("Mac bench passed. I420 and H.264, six displayed test images, three clears, route end, BMW priority and competing guidance.")
     if streamed:
         print("Provider stream passed. 300 I420 and 300 H.264 synthetic pictures at a target of 10 fps.")
     if status:

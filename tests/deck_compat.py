@@ -61,10 +61,15 @@ def run(option):
         run_step([folder / "check"])
         # Give the C test driver's entry point a distinct name so the C++98
         # harness can validate the complete HMI transcript before exiting.
-        run_step(["cc", "-std=c99", "-DF15_PINNED_HMI", "-Dmain=f15_receiver_test", "-I", ROOT / "src",
+        video_flags, frameworks = [], []
+        if sys.platform == "darwin":
+            video_flags = ["-DF15_TEST_COREVIDEO", "-I", hud / "include"]
+            frameworks = ["-framework", "CoreFoundation", "-framework", "CoreVideo",
+                          "-framework", "CoreMedia", "-framework", "VideoToolbox"]
+        run_step(["cc", "-std=c99", *video_flags, "-DF15_PINNED_HMI", "-Dmain=f15_receiver_test", "-I", ROOT / "src",
                   "-c", ROOT / "tests/receiver_check.c", "-o", "source.o"])
         run_step([*cxx, ROOT / "tests/deck_provider.cpp", "fake.o", "source.o", library, carplay,
-                  "-o", "provider"])
+                  *frameworks, "-o", "provider"])
         run_step([folder / "provider"])
         print("Provider HMI passed expiry, hide and return, and loss of guidance.")
         if sys.platform == "darwin":
@@ -72,7 +77,7 @@ def run(option):
             settings = {"cwd": folder, "env": {"PATH": "/usr/bin:/bin", "TMPDIR": str(folder)}}
             for terminal in ("end", "factory", "yield"):
                 session(receiver, folder / "provider", terminal, settings)
-            print("Mac receiver to pinned HMI passed I420 and H.264, route end, BMW priority and yield.")
+            print("Mac receiver to pinned HMI passed CoreVideo NV12, I420, H.264, route end, BMW priority and yield.")
     print("Verified the pinned iDriveDeck test HMI at " + PIN)
 
 

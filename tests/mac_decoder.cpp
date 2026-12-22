@@ -255,6 +255,69 @@ CVReturn unlock(CVPixelBufferRef pb,CVPixelBufferLockFlags flags) {
 #undef CVPixelBufferUnlockBaseAddress
 
 namespace {
+void reject_packing(CVPixelBufferRef pb) {
+  f15_mac_i420 dst;
+  std::memset(dst.bytes,0xa5,sizeof(dst.bytes));
+  CHECK(!f15_mac_pack_nv12(pb,&dst));
+  for(auto b:dst.bytes) CHECK(!b);
+}
+
+void packing(size_t ys,size_t pitch) {
+  // Independent planes make accidental reads of padding or contiguous
+  // storage assumptions visible. Every row and column has a pattern.
+  Bytes y(ys*height,0xaa),uv(pitch*(height/2),0xbb);
+  for(unsigned r=0;r<height;r++) for(unsigned c=0;c<width;c++)
+    y[r*ys+c]=uint8_t(3*r+17*c);
+  for(unsigned r=0;r<height/2;r++) for(unsigned c=0;c<width/2;c++) {
+    uv[r*pitch+2*c]=uint8_t(5*r+29*c);
+    uv[r*pitch+2*c+1]=uint8_t(255-uv[r*pitch+2*c]);
+  }
+  const auto original_y=y,original_uv=uv;
+  void* planes[]={y.data(),uv.data()};
+  size_t widths[]={width,width/2},heights[]={height,height/2},strides[]={ys,pitch};
+  bool released=false;
+  auto release=[](void* ctx,const void*,size_t,size_t,const void*[]) {
+    *static_cast<bool*>(ctx)=true;
+  };
+  CVPixelBufferRef pb=nullptr;
+  OK(CVPixelBufferCreateWithPlanarBytes(nullptr,width,height,pixel,nullptr,0,2,
+      planes,widths,heights,strides,release,&released,nullptr,&pb));
+  CHECK(CVPixelBufferGetBytesPerRowOfPlane(pb,0)==ys && CVPixelBufferGetBytesPerRowOfPlane(pb,1)==pitch);
+  reject_packing(pb); // undeclared matrix
+  CVBufferSetAttachment(pb,kCVImageBufferYCbCrMatrixKey,kCVImageBufferYCbCrMatrix_ITU_R_709_2,kCVAttachmentMode_ShouldPropagate);
+  reject_packing(pb);
+  CVBufferSetAttachment(pb,kCVImageBufferYCbCrMatrixKey,kCVImageBufferYCbCrMatrix_ITU_R_601_4,kCVAttachmentMode_ShouldPropagate);
+  CHECK(!f15_mac_pack_nv12(pb,nullptr));
+  for(int step=fault::Pixel;step<=fault::Unlock;step++) {
+    fault::step=fault::Step(step);
+    reject_packing(pb);
+  }
+  fault::step=fault::Good;
+  f15_mac_i420 dst;
+  CHECK(f15_mac_pack_nv12(pb,&dst)==1);
+  CFRelease(pb);
+  CHECK(released && y==original_y && uv==original_uv);
+  for(size_t i=0;i<43200;i++) CHECK(dst.bytes[i]==uint8_t(3*(i/288)+17*(i%288)));
+  for(size_t i=0;i<10800;i++) {
+    auto u=uint8_t(5*(i/144)+29*(i%144));
+    CHECK(dst.bytes[43200+i]==u && dst.bytes[54000+i]==255-u);
+  }
+}
+
+void packing_tests() {
+  reject_packing(nullptr);
+  for(auto mismatch:{0,1,2}) {
+    CVPixelBufferRef pb=nullptr;
+    OK(CVPixelBufferCreate(nullptr,width+(mismatch==0?2:0),height+(mismatch==1?2:0),
+        mismatch==2?kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange:pixel,nullptr,&pb));
+    CVBufferSetAttachment(pb,kCVImageBufferYCbCrMatrixKey,kCVImageBufferYCbCrMatrix_ITU_R_601_4,kCVAttachmentMode_ShouldPropagate);
+    reject_packing(pb);
+    CFRelease(pb);
+  }
+  packing(width,width);
+  packing(320,384);
+}
+
 // Fabricated headers exercise parser boundaries only. Pass actual encoded
 // samples alone to CoreMedia and VideoToolbox.
 struct Write {
@@ -409,7 +472,7 @@ void headers() {
 }
 
 void exercise(const Samples& samples) {
-  auto api=f15_mac_decoder();
+  auto api=f15_mac_config_init().decoder;
   auto d=api.open(nullptr);
   CHECK(d);
   auto first=annex(samples.sample[0],true);
@@ -451,6 +514,7 @@ int main(int argc,char** argv) {
   encode(hardware,false);
   if(argc==2 && !std::strcmp(argv[1],"--emit")) { emit(hardware); return 0; }
   CHECK(argc==1);
+  packing_tests();
   headers();
   exercise(hardware);
   Samples software;
