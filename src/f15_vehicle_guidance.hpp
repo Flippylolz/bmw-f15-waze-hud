@@ -1,4 +1,4 @@
-// A status label for one provider session and its read-only Waze entry.
+// A status label for one guidance session and its read-only Waze entry.
 #ifndef F15_VEHICLE_GUIDANCE_HPP
 #define F15_VEHICLE_GUIDANCE_HPP
 #include "f15_provider.h"
@@ -9,14 +9,18 @@ namespace f15 {
 template<class Entry>
 class VehicleGuidance {
  public:
-  // Share the entry's monotonic clock. Forward every provider result in order,
-  // including timers, writes and the final abort. Never replay a hidden frame.
+  // Share the entry's monotonic clock. Forward every result in order,
+  // including timers, writes and the final abort. Use a new adapter for
+  // each new provider or banner reader. Never replay a hidden frame.
   VehicleGuidance(Entry& target,uint64_t& clock)
     : entry(target),now(clock),until(0),closed(false),busy(false) {}
 
   bool accept(const f15_provider_result& result) {
+    return accept(result.display);
+  }
+
+  bool accept(const f15_read_result& d) {
     if (closed || busy) return false;
-    const f15_read_result& d=result.display;
     closed=f15_read_terminal(d.event)!=0;
     if (entry.selected()!=1) {
       until=0;

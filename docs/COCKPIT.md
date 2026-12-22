@@ -10,7 +10,16 @@ The page starts in **Parked**. You can try every feature without an account, a c
 
 ## Compare a Waze banner with its F15 symbol
 
-Open **Waze HUD → Waze banner recognition** below the five route buttons. The two illustrations show repeated observations of a right turn in 100 m. The black panel shows the actual PNG produced by the [Mac recognizer and F15 renderer](WAZE_F15.md). This example runs offline and stays separate from private clip review and BMW navigation. Only the Mac code processes banner pixels.
+Open **Waze HUD → Waze banner recognition** below the five route buttons. Use the four buttons or arrow keys to step through a [synthetic stream](BANNER_STREAM.md). These are illustrated observations. Only the Mac code processes banner pixels.
+
+| Selection | What the example shows |
+| --- | --- |
+| **1 frame** | The first observation cannot display a turn by itself. |
+| **2 frames** | Two agreeing pictures produce the 100 m right turn. The black panel shows the actual PNG from the [Mac recognizer and F15 renderer](WAZE_F15.md). |
+| **+1.2 s** | No fresh observation arrived by the exclusive deadline. The card clears. |
+| **BMW** | Factory navigation takes priority. Waze stays blank. |
+
+This example works offline in English and Russian. Private clip review and the cockpit's own BMW guidance mode hide it. Choosing a stage does not start a timer or change the simulated route.
 
 ## Main menu
 

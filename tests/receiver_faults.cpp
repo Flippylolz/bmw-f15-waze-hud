@@ -1,6 +1,7 @@
 // Deterministic system-call failures, including a stalled output owner.
 // The normal integration suite uses actual pipes and the unmodified library.
 #include "f15_carplay_host.h"
+#include "f15_card_stream.h"
 #include "f15_recovery_file.h"
 #include <algorithm>
 #include <cassert>
@@ -19,6 +20,7 @@ namespace {
 int clock_error, read_wait, write_wait, input_poll, output_poll, setup_error;
 uint64_t ms;
 bool refuse_open, refuse_save;
+f15_rx_prefix synthetic{};
 f15_incident logged;
 int simulated_clock(clockid_t id,timespec* t) {
   assert(id==CLOCK_MONOTONIC);
@@ -52,6 +54,11 @@ ssize_t simulate_io(int& option,size_t n) {
 ssize_t simulated_read(int fd,void* dest,size_t n) {
   assert(fd==STDIN_FILENO);
   std::memset(dest,0,n);
+  if (synthetic.size) {
+    if (n==F15_CARD_HEADER) std::memcpy(dest,synthetic.data,n);
+    else assert(n==F15_CARD_PAYLOAD);
+    return ssize_t(n);
+  }
   return simulate_io(read_wait,n);
 }
 ssize_t simulated_write(int fd,const void*,size_t n) {
@@ -70,6 +77,11 @@ int simulated_save(void*,const f15_incident* log) {
 int simulated_open(f15_cp_host* s,const f15_cp_config* c) {
   return refuse_open ? 0 : f15_cp_open(s,c);
 }
+f15_provider_result simulated_render_failure(f15_card* card,uint64_t now,const f15_card_frame* frame,
+                                             const uint8_t*,size_t len) {
+  assert(now==ms && frame->captured_ms==ms && len==F15_CARD_PAYLOAD);
+  return f15_card_stop(card,F15_READ_IO_ERROR);
+}
 }
 #define clock_gettime simulated_clock
 #define poll simulated_poll
@@ -79,9 +91,11 @@ int simulated_open(f15_cp_host* s,const f15_cp_config* c) {
 #define fcntl simulated_flags
 #define f15_rescue_file simulated_save
 #define f15_cp_open simulated_open
+#define f15_card_push simulated_render_failure
 #define main receiver_entry
 #include "../tools/receiver.cpp"
 #undef main
+#undef f15_card_push
 #undef f15_cp_open
 #undef f15_rescue_file
 #undef fcntl
@@ -162,8 +176,30 @@ void boundaries() {
     assert(failure.stage==F15_STAGE_SOURCE && failure.reason==F15_REASON_UNVERIFIED);
   }
   std::unique_ptr<Bench> incomplete(new Bench);
-  incomplete->in.stamp=0;
-  fails([&]{incomplete->take(incomplete->in.data,1,true);},F15_STAGE_INPUT);
+  incomplete->in.stamp=1;
+  ++ms;
+  fails([&]{incomplete->take(incomplete->in.data,1,incomplete->in.stamp);},F15_STAGE_INPUT);
+  ms=0;
+}
+
+void banner_failures() {
+  // An exception reported by the reader is a rendering fault. It may
+  // never qualify a managed start, even with a well-formed prefix.
+  std::unique_ptr<Banner> owner(new Banner);
+  ms=1234;
+  const f15_card_frame frame{8,ms,ms,1,1,1,1440,540,5760};
+  assert(f15_card_picture(&synthetic,ms,&frame));
+  fails([&]{owner->run();},F15_STAGE_RENDER);
+  assert(!owner->published);
+  synthetic={};
+  // Roll back the clock within an active session. Refuse to treat the
+  // disappearance of its previous deadline as a successful handback.
+  assert(f15_card_open(&owner->card,8));
+  ++ms;
+  owner->tick();
+  --ms;
+  fails([&]{owner->tick();},F15_STAGE_CLOCK);
+  assert(!owner->published);
   ms=0;
 }
 
@@ -251,6 +287,7 @@ void check_ownership() {
 
 int main() {
   boundaries();
+  banner_failures();
   initial_plan();
   interrupted_picture();
   check_ownership();

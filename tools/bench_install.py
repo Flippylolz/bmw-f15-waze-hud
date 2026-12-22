@@ -17,9 +17,13 @@ LEGACY_FILES = (
 )
 PIPE_FILES = LEGACY_FILES + ("f15_receiver_reader.h", "f15_receiver_writer.h", "receiver_check.c", "PIPE_SDK.md")
 PROVIDER_FILES = PIPE_FILES + ("f15_provider.h", "PROVIDER.md", "bench_preflight.py", "PREFLIGHT.md")
-FILES = PROVIDER_FILES + (
+CARD_FILES = PROVIDER_FILES + (
     "f15_card.h", "WAZE_F15.md", "WAZE-LICENSE", "WAZE-FONT-LICENSE", "WAZE-NOTICE",
     "F15-LICENSE", "F15-NOTICE", "f15-card",
+)
+FILES = CARD_FILES + (
+    "f15_card_stream.h", "banner_session.cpp", "banner_fixture.hpp", "startup_model.py",
+    "banner_evidence.py", "STARTUP_MODEL.md", "BANNER_EVIDENCE.md", "BANNER_STREAM.md",
 )
 APP = "f15-carplay-bench"
 MARKER = "current"
@@ -46,8 +50,10 @@ def schema(names):
         return 2, PIPE_FILES
     if names == set(PROVIDER_FILES):
         return 3, PROVIDER_FILES
+    if names == set(CARD_FILES):
+        return 4, CARD_FILES
     require(names == set(FILES))
-    return 4, FILES
+    return 5, FILES
 
 
 def manifest(data):
@@ -142,8 +148,8 @@ def payload(fd, expected, installed=True):
     before = stamp(os.fstat(fd))
     names = inventory(fd, len(FILES) + 1)
     require(MANIFEST in names)
-    _, files = schema(names - {MANIFEST})
-    record = read(fd, MANIFEST, 4096, installed)
+    version, files = schema(names - {MANIFEST})
+    record = read(fd, MANIFEST, 5120 if version == 5 else 4096, installed)
     require(hashlib.sha256(record).hexdigest() == expected)
     data = {}
     remaining = MAX_BUNDLE

@@ -27,7 +27,7 @@ BENCH_HUD = $(D)/$(CH)/src/svc/arbiter.o $(D)/$(CH)/src/profile/bmw_f15_6wa.o
 ifeq ($(shell uname -s),Darwin)
   CP_OBJECTS += $(D)/src/f15_mac_decoder.o
 endif
-.PHONY: all test check card
+.PHONY: all test check card check-evidence
 SUITES = controls faults idrive suite host host98 host_rescue deck_view vehicle_dispatch carplay carplay_host carplay_host98 arbiter_compat \
     receiver_reader receiver_writer provider vehicle_guidance recovery recovery_io \
     read_banner banner_geometry v6f1 card_distance waze_flow waze_flow_faults waze_card_faults
@@ -110,8 +110,12 @@ $(CARD_OBJECTS): vendor/ftojke/src/waze_banner.hpp vendor/ftojke/src/waze_font_d
 $(CARD_OBJECTS): COMMON += -ffp-contract=off -Ivendor/ftojke/src -isystem vendor/f15/src
 $(D)/read_banner $(D)/v6f1 $(D)/card_distance $(D)/waze_flow_faults $(D)/banner_geometry: $(D)/%: $(D)/tests/%.o
 	@$(CXX) $(COMMON) $^ -o $@
-$(D)/waze_flow: $(D)/tests/waze_flow.o $(D)/libf15_carplay.a
+$(D)/tests/banner_positions.o: COMMON += -ffp-contract=off -Ivendor/ftojke/src
+$(D)/waze_flow $(D)/banner_positions: $(D)/%: $(D)/tests/%.o $(D)/libf15_carplay.a
 	@$(CXX) $(COMMON) $^ -o $@
+.PHONY: check-banner-positions
+check-banner-positions: $(D)/banner_positions
+	@$(D)/banner_positions
 $(D)/f15-card: $(D)/tools/waze_card.o $(D)/libf15_carplay.a $(D)/src/f15_recovery_file.o
 	@$(CXX) $(COMMON) $^ -lz -o $@
 $(D)/waze_card_faults: $(D)/tests/waze_card_faults.o $(D)/libf15_carplay.a
@@ -161,8 +165,11 @@ $(D)/profiles: $(patsubst %.c,$(D)/%.o,$(PROFILES)) $(D)/$(CH)/src/maneuver/mane
 	@$(CC) $(COMMON) $^ -o $@
 $(D)/most: $(OBJ) $(D)/$(CH)/tests/most/test_most.o
 	@$(CC) $(COMMON) $^ -o $@
-test check: all check-vehicle
+test check: all check-vehicle check-evidence
 	@python3 -I -B tests/run.py $(D)
+check-evidence:
+	@python3 -I -B tests/startup_model.py
+	@python3 -I -B tests/banner_evidence.py
 .PHONY: check-vehicle
 check-vehicle:
 	@python3 -I -B tools/menu_descriptors.py --check
@@ -191,6 +198,7 @@ ci-macos:
 	@$(MAKE) -j 4 video bench-package
 	@$(MAKE) -j 4 receiver-test
 	@python3 -I -B tests/bench_package.py --stream
+	@python3 -I -B tests/banner_cadence.py
 	@$(MAKE) coverage
 	@$(MAKE) recovery-browser
 .PHONY: cockpit check-cockpit

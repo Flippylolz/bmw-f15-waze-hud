@@ -1,4 +1,5 @@
 """Run the offline checks in new per-run directories inside the build tree."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -60,8 +61,9 @@ def run():
                 subprocess.run(cmd, check=True, env=env, cwd=tmp)
         return
     binaries = ("lab", "most", "profiles", "card", "replay", "menu_replay", "f15-card") + suites
-    for exe in binaries:
-        check_imports(build / exe)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        # Consume every result so a failed scan always fails the job.
+        list(pool.map(check_imports, (build / exe for exe in binaries)))
     if sys.argv[2:] == ["--video"]:
         check_imports(build / "video-mac")
         with tempfile.TemporaryDirectory(dir=build, prefix="video-suite-") as tmp:
@@ -116,22 +118,22 @@ def run():
             shutil.copy(wd / "frames" / (name + ".bgra"), results / (name + ".bgra"))
         (results / "sequence.json").write_text(json.dumps(records, indent=2) + "\n")
         print("Five output hashes matched. Synthetic results written under", build.name + "/frames/.", flush=True)
-        if "LLVM_PROFILE_FILE" in env:
-            env["LLVM_PROFILE_FILE"] = str(profiles / "card-%m-%p.profraw")
-        subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tests" / "card_checks.py"), str(build)],
-                       check=True, env=env, cwd=wd)
-        if "LLVM_PROFILE_FILE" in env:
-            env["LLVM_PROFILE_FILE"] = str(profiles / "f15-card-%m-%p.profraw")
-        subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tests" / "waze_cli.py"), str(build)],
-                       check=True, env=env, cwd=wd)
-        if "LLVM_PROFILE_FILE" in env:
-            env["LLVM_PROFILE_FILE"] = str(profiles / "replay-%m-%p.profraw")
-        subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tests" / "replay_checks.py"), str(build)],
-                       check=True, env=env, cwd=wd)
-        if "LLVM_PROFILE_FILE" in env:
-            env["LLVM_PROFILE_FILE"] = str(profiles / "menu_replay-%m-%p.profraw")
-        subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tests" / "menu_replay.py"), str(build)],
-                       check=True, env=env, cwd=wd)
+
+        # These callers use generated input and separate temporary folders.
+        # Keep receiver deadlines, video decoding and startup trials serial.
+        def replay_suite(item):
+            exe, script = item
+            child_env = env.copy()
+            if "LLVM_PROFILE_FILE" in child_env:
+                child_env["LLVM_PROFILE_FILE"] = str(profiles / (exe + "-%m-%p.profraw"))
+            with tempfile.TemporaryDirectory(dir=wd, prefix=exe + "-") as folder:
+                subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tests" / script), str(build)],
+                               check=True, env=child_env, cwd=folder)
+
+        callers = (("card", "card_checks.py"), ("f15-card", "waze_cli.py"),
+                   ("replay", "replay_checks.py"), ("menu_replay", "menu_replay.py"))
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(replay_suite, callers))
 
 
 if __name__ == "__main__":

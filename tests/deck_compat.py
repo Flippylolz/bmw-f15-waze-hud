@@ -78,6 +78,16 @@ def run(option):
             for terminal in ("end", "factory", "yield"):
                 session(receiver, folder / "provider", terminal, settings)
             print("Mac receiver to pinned HMI passed CoreVideo NV12, I420, H.264, route end, BMW priority and yield.")
+            # Keep the synthetic Mac producer C++14 and the menu C++98. Only
+            # the producer calls the test forwarder, which invokes the actual
+            # reader once and passes its borrowed result to both consumers.
+            run_step(["c++", "-std=c++14", "-Wall", "-Wextra", "-Werror", "-pedantic-errors",
+                      "-Dmain=f15_banner_test", "-Df15_read_next=f15_deck_banner_next", "-I", ROOT / "src",
+                      "-c", ROOT / "tests/banner_session.cpp", "-o", "banner-source.o"])
+            run_step([*cxx, "-DF15_BANNER_HMI", ROOT / "tests/deck_provider.cpp", "fake.o",
+                      "banner-source.o", library, carplay, *frameworks, "-o", "banner"])
+            session(receiver, folder / "banner", "banner", settings)
+            print("Mac banner reader to pinned HMI passed five turns, five withdrawals and BMW priority.")
     print("Verified the pinned iDriveDeck test HMI at " + PIN)
 
 

@@ -4,6 +4,7 @@
 
 enum { PLAN, CONFIRM, EVENTS, DEADLINE, PICTURE, DISCARD };
 enum { MAX_AGE_MS = 1200 };
+enum { BANNER_MODE = 5 }; /* Deliberately unavailable via f15_read_open. */
 
 static f15_read_result retire(f15_read_state *s, uint32_t event, size_t consumed) {
     f15_read_result r = { consumed, event, 1, NULL, 0 };
@@ -19,6 +20,14 @@ int f15_read_open(f15_read_state *s, uint32_t mode) {
     return 1;
 }
 
+int f15_read_banner_open(f15_read_state *s) {
+    if (!s) return 0;
+    memset(s, 0, sizeof *s);
+    s->mode = BANNER_MODE;
+    s->phase = EVENTS;
+    return 1;
+}
+
 f15_read_result f15_read_stop(f15_read_state *s, uint32_t reason) {
     if (!s || reason < F15_READ_EOF || reason > F15_READ_REVOKED) reason = F15_READ_INVALID;
     else if (!s->mode) reason = F15_READ_CLOSED;
@@ -28,15 +37,20 @@ f15_read_result f15_read_stop(f15_read_state *s, uint32_t reason) {
 /* Reject an impossible prefix immediately. The longest valid word fills
    the 12-byte prefix exactly and ends with LF, which resets used. */
 static uint32_t token(f15_read_state *s, uint8_t c) {
-    static const struct { char text[13]; uint32_t event; } words[] = {
-        { "plan normal\n", F15_READ_PLAN_NORMAL }, { "plan full\n", F15_READ_PLAN_FULL },
-        { "ready\n", F15_READ_READY }, { "keyframe\n", F15_READ_KEYFRAME },
-        { "bitmap\n", F15_READ_BITMAP }, { "clear\n", F15_READ_CLEAR },
-        { "end\n", F15_READ_END }, { "factory\n", F15_READ_FACTORY }, { "yield\n", F15_READ_YIELD }
+    enum { PIXELS = 1, BANNER = 2, BOTH = PIXELS | BANNER };
+    static const struct { char text[13]; uint32_t event, modes; } words[] = {
+        { "plan normal\n", F15_READ_PLAN_NORMAL, PIXELS }, { "plan full\n", F15_READ_PLAN_FULL, PIXELS },
+        { "ready\n", F15_READ_READY, PIXELS }, { "keyframe\n", F15_READ_KEYFRAME, PIXELS },
+        { "expired\n", F15_READ_EXPIRED, BANNER }, { "revoked\n", F15_READ_REVOKED, BANNER },
+        { "bitmap\n", F15_READ_BITMAP, BOTH }, { "clear\n", F15_READ_CLEAR, BOTH },
+        { "end\n", F15_READ_END, BOTH }, { "factory\n", F15_READ_FACTORY, BOTH },
+        { "yield\n", F15_READ_YIELD, BOTH }
     };
+    const unsigned mode = s->mode == BANNER_MODE ? BANNER : PIXELS;
     size_t i;
     s->prefix[s->used++] = c;
     for (i = 0; i < sizeof words / sizeof words[0]; ++i) {
+        if (!(words[i].modes & mode)) continue;
         if (memcmp(s->prefix, words[i].text, s->used)) continue;
         if (c != '\n') return F15_READ_NONE;
         s->used = 0;
@@ -57,7 +71,8 @@ static uint32_t accept(f15_read_state *s, uint32_t event) {
         s->phase = EVENTS;
     } else if (event == F15_READ_BITMAP) {
         s->phase = DEADLINE;
-    } else if (event != F15_READ_CLEAR && !(event == F15_READ_KEYFRAME && s->mode > 2)) {
+    } else if (event != F15_READ_CLEAR && event != F15_READ_EXPIRED &&
+               !(event == F15_READ_KEYFRAME && (s->mode == 3 || s->mode == 4))) {
         return F15_READ_INVALID;
     }
     return event;
@@ -102,7 +117,7 @@ f15_read_result f15_read_next(f15_read_state *s, uint64_t now, const uint8_t *da
             event = accept(s, event);
             if (f15_read_terminal(event)) return retire(s, event, r.consumed);
             if (event == F15_READ_BITMAP) continue;
-            if (event == F15_READ_CLEAR) {
+            if (event == F15_READ_CLEAR || event == F15_READ_EXPIRED) {
                 erase(s);
                 r.clear = 1;
             }

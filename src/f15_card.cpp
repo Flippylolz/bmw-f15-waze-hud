@@ -22,8 +22,7 @@ void forget(f15_card &s) {
 }
 
 bool valid(const f15_card &s, uint64_t now, const f15_card_frame &f, size_t size) {
-    return f.session == s.session && f.route_ms >= s.route_ms &&
-           f.captured_ms > s.captured_ms && f.route_ms <= f.captured_ms &&
+    return f15_card_advances(&s, &f) && f.route_ms <= f.captured_ms &&
            f.captured_ms <= now && f15_rx_fresh(now, f.route_ms) &&
            f.route_ms <= UINT64_MAX - F15_RX_MAX_AGE_MS &&
            f.width == F15_CARD_WIDTH && f.height == F15_CARD_HEIGHT &&

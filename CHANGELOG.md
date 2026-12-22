@@ -1,5 +1,14 @@
 # Change log
 
+## Continuous Waze input on the Mac · 2026-12-22
+
+- Added a [private stream](docs/BANNER_STREAM.md) for original 1440 × 540 BGRX pictures. It requires two agreeing observations, expires stale guidance and closes on cancellation, BMW priority, competing guidance or loss of permission.
+- Added a format 5 [installed trial](docs/BENCH_INSTALL.md) that verifies full-screen and Dashboard pictures, timing and handback under the existing Mac startup guard. Verified formats 1–4 remain eligible for rollback.
+- Split Mac playback timing failures into [diagnostic labels](docs/BENCH_INSTALL.md#if-playback-stops). The trial still stops at the original deadline and records no pictures, timestamps or file paths.
+- Added a [P6 inspector](docs/BANNER_EVIDENCE.md) that keeps saved reference crops separate from fresh observations. Even matching dimensions in a transfer leave the live source unverified.
+- Added an [offline startup model](docs/STARTUP_MODEL.md) of the standard beta.7 guidance-only guard. Both 6WA profiles lack that guard. No vehicle installation is included.
+- Checked all four Dashboard positions and corrected a [damaged-label case](docs/WAZE_F15.md#check-dashboard-positions-and-damaged-labels) where a partially covered 100 m could become 10 m. Added tests for overlapping arrows and independent expiry during a layout switch.
+
 ## Waze banner and supervised Mac starts · 2026-12-22
 
 - Combined ftojke’s [banner recognition](docs/WAZE_F15.md) with sukhk527’s F15 symbol geometry. Added two-picture confirmation, turn shape checks, distance validation, original lettering and a C99 interface. Only ordinary left and right turns are enabled. The [offline cockpit](docs/cockpit.html) includes a native result in the English and Russian views.

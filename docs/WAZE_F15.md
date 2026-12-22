@@ -1,6 +1,6 @@
 # Waze banner recognition on the F15 bench
 
-**Offline beta for ordinary left and right turns.** The Mac reads two supplied Waze pictures and draws a 286 × 150 preview. The [cockpit](cockpit.html) includes a generated example under **Waze HUD → Waze banner recognition**. It works offline in English and Russian. The browser shows the result of the native test. It does no banner recognition itself.
+**Offline beta for ordinary left and right turns.** The Mac reads a [continuous sequence](BANNER_STREAM.md) or an offline pair of Waze pictures. After two matching observations it draws a 286 × 150 preview. The [cockpit](cockpit.html) includes a generated example under **Waze HUD → Waze banner recognition**. It works offline in English and Russian. The browser shows the result of the native test. It does no banner recognition itself.
 
 The center display and secondary display are separate inputs. This path expects a visible Waze guidance banner in a **1440 × 540** center picture. The existing [secondary provider](PROVIDER.md) accepts a confirmed secondary navigation stream. Never resize one to stand in for the other. Neither path captures a screen, negotiates with a phone, starts iDrive or sends data to the car.
 
@@ -14,7 +14,7 @@ build/f15-card --self-test
 build/f15-card --demo > build/waze-turn.png
 ```
 
-The example shows a **right turn in 100 m**. The self-test makes two synthetic observations, requires a blank after the first, checks the symbol and number after the second and verifies withdrawal on handback. The [format 4 installer](BENCH_INSTALL.md) repeats that check before approving a candidate. Use the installer’s supervised command for an installed replay.
+The example shows a **right turn in 100 m**. The self-test makes two synthetic observations, requires a blank after the first, checks the symbol and number after the second and verifies withdrawal on handback. The [format 4 or 5 installer](BENCH_INSTALL.md) repeats that check before approving a candidate. Use the installer’s supervised command for an installed replay.
 
 ## How a card is confirmed
 
@@ -37,7 +37,7 @@ The library does not establish that the caller or evidence is trustworthy. Use o
 
 ## Replay two recorded samples
 
-Use the verified format 4 tools in the extracted kit. The [installer guide](BENCH_INSTALL.md) defines the private parent and reviewed active manifest digest. An input should already have been produced by a trusted local owner with the required evidence. Never fabricate missing observations for a real route.
+Use the verified format 4 or 5 tools in the extracted kit. The [installer guide](BENCH_INSTALL.md) defines the private parent and reviewed active manifest digest. An input should already have been produced by a trusted local owner with the required evidence. Never fabricate missing observations for a real route.
 
 ```sh
 umask 077
@@ -58,11 +58,29 @@ Use a new private destination. Check the exit status before opening the file. A 
 
 The offline tool uses the recorded capture time as the replay clock. It does not measure live latency. The [fixture generator and CLI tests](../tests/waze_cli.py) show the binary layout using generated pictures only. The supervisor allows 30 seconds for a pair.
 
-The supervised receiver and card replay share one startup count. A clean non-match leaves it unchanged. A confirmed output followed by a clean close clears earlier failures in either mode. A truncated pair counts as a failure even if no incident file is saved. Three failed or unfinished starts block further supervised runs. See [installer recovery](BENCH_INSTALL.md#supervised-starts-and-recovery) before retrying.
+The supervised secondary receiver, banner stream and card replay share one startup count. A clean non-match leaves it unchanged. A confirmed output followed by a clean close clears earlier failures in any mode. A truncated pair counts as a failure even if no incident file is saved. Three failed or unfinished starts block further supervised runs. See [installer recovery](BENCH_INSTALL.md#supervised-starts-and-recovery) before retrying.
 
 ## Simulated display check
 
 The [F15 test harness](../tests/lab.cpp) passes all four left and right examples through the simulated HUD. The largest encoded picture measured 9,184 bytes against a 24,576-byte limit. The bytes matched the independent HUD Plus reference and the decoder recovered every pixel. The test withdrew both simulated surfaces on deadline expiry and BMW handback. No physical display was addressed.
+
+## Check Dashboard positions and damaged labels
+
+The reader checks the full-screen card and all four [Dashboard positions in RC7](https://github.com/ftojke/BMW-iDrive6-CarPlay-HUD/blob/c803d18c03e77c09e36f431811e6d553e2958c1e/src/waze_banner.hpp#L1863-L1889). A misplaced reading can clip a card before the correct position comes up. At least one position must pass the score, arrow and distance checks together. Every readable position must agree, including layout, direction, arrival, exit number, unit, digits and distance. Multiple positions in a single picture still count as **one observation**.
+
+An earlier reader could turn a damaged **100 m** into **10 m** when the last zero was partly covered. The new check counts separate visible characters in the distance line and rejects unusually large gaps. It inspects the full Dashboard arrow area for an extra stem or part of another arrow during transitions. This can leave a legible turn blank, for example when letters touch.
+
+Run `make check-banner-positions` for the [extended synthetic experiment](../tests/banner_positions.cpp). The normal CI tests include [focused examples](../tests/read_banner.cpp) and [two-picture CLI checks](../tests/waze_cli.py). The extended run on an Apple silicon Mac gave the following results.
+
+| Generated cases | Outcome |
+| --- | --- |
+| 1,458 pairs with position changes, soft edges, light and dark cards or noise | 1,117 exact 100 m bitmaps and 341 blanks. The first-match reader showed 647 of the same pairs. |
+| 192 clean Dashboard labels across four positions | All 144 examples of 1 m, 10 m and 100 m were exact. Of 48 examples of 1,000 m, 12 were exact and 36 stayed blank. |
+| 2,592 examples with a stripe splitting a zero | All withheld. |
+| 1,080 overlapping or transitioning arrows | All withheld. |
+| 11,648 stripe placements across arrow and text regions | 2,496 exact and 9,152 blank. Some stripes cross empty space. |
+
+These are variations of a small number of synthetic shapes. Counts do not predict real-world recognition. They do not establish support for other languages, unit glyphs or screen sizes. A blank is preferable to a guessed turn.
 
 ## Limits of the evidence
 
@@ -77,6 +95,6 @@ build/banner_geometry --experiment
 
 The [experiment](../tests/banner_geometry.cpp) varies side, layout, interpolation, transform and candidate size. On a Mac, restoring the 128 transformed pictures to native size gave 42 correct results, 36 wrong and 50 blanks with the parser and score filter alone. With the additional checks there were 42 correct, zero wrong and 86 blanks. These are synthetic regressions on a small set of shapes. They cannot establish accuracy on real roads. Automatic resizing remains disabled.
 
-Next evidence should come from a permitted native-size source with known layout, monotonic timing, independent route state and safe handback. Validate on a separate bench before any vehicle work. A private development transfer does not prove that the head unit can be recovered. The Mac guard has no authority over iDrive boot.
+The [P6 inspector](BANNER_EVIDENCE.md) can check single file dimensions privately. Next evidence should come from a permitted native-size source with known layout, monotonic timing, independent route state and safe handback. Validate on a separate bench before any vehicle work. A private development transfer does not prove that the head unit can be recovered. The Mac guard has no authority over iDrive boot.
 
 See [source pins and licenses](../SOURCES.md) for noncommercial terms, required notices and separate artwork and typeface credits.

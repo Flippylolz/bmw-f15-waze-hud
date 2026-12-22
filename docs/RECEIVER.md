@@ -8,7 +8,7 @@
 
 ## Try it on macOS
 
-For regular use from an installed format 4 kit, follow the [supervised launch instructions](BENCH_INSTALL.md#supervised-starts-and-recovery). The launch command wraps the same announcement and private pipes. Only an observed publication followed by clean handback clears earlier failures. Running the native binary directly skips that protection. For two recorded center-screen banners, see the independent [Waze replay](WAZE_F15.md).
+For regular use from an installed format 4 or 5 kit, follow the [supervised launch instructions](BENCH_INSTALL.md#supervised-starts-and-recovery). The launch command wraps the same announcement and private pipes. Only an observed publication followed by clean handback clears earlier failures. Running the native binary directly skips that protection. For a continuous sequence of center-screen images, see the [format 5 banner stream](BANNER_STREAM.md). For two recorded center-screen banners, see the independent [Waze replay](WAZE_F15.md).
 
 Use a developer Mac with Command Line Tools and Python 3.9 or newer. From a reviewed checkout, run these commands without a phone or vehicle.
 

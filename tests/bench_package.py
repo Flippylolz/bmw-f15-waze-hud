@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "bench_package.py"
 PACK = runpy.run_path(str(SCRIPT))
 RULES = PACK["RULES"]
+BANNER_PASSED = "Visible banner stream passed. 11 synthetic frames, 5 images, expiry and BMW priority."
 
 
 def check_script():
@@ -77,11 +78,30 @@ def check_sdk(home, work):
         subprocess.run([str(executable)], cwd=work, check=True)
 
 
+def check_timing_labels(home, work):
+    """Run the actual installed client's error paths against synthetic results."""
+    obj = work / "timing.o"
+    caller = work / "timing"
+    subprocess.run(["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic-errors",
+                    "-I", str(home), "-c", str(ROOT / "tests" / "receiver_timing.c"),
+                    "-o", str(obj)], cwd=work, check=True)
+    subprocess.run(["c++", str(obj), str(home / "libf15_carplay.a"), "-o", str(caller)],
+                   cwd=work, check=True)
+    labels = runpy.run_path(str(PACK["CHECKER"]))["CALLER_STOPS"]
+    assert labels[22] == "wake" and labels[23] == "refresh"
+    for label in ("expiry", "dropped", "revoked", "wrong-deadline", "late-check", "visibility"):
+        result = subprocess.run([str(caller), label], cwd=work, timeout=5, stdin=subprocess.DEVNULL,
+                                capture_output=True)
+        assert not result.stdout and not result.stderr
+        assert labels.get(result.returncode) == label, (label, result.returncode)
+
+
 def session_summary(result):
     # Never include the command line, package path, output or transfer digest
     # in an assertion. Only the generated labels are useful to a reviewer.
-    code = re.fullmatch(r"Bench check failed\. Synthetic session (smoke|stream) (end|factory|yield) "
-                        r"(eof|handshake|timer|pipe|expiry|pixels|protocol|client|timeout|launch|receiver) "
+    code = re.fullmatch(r"Bench check failed\. Synthetic session (smoke|stream) (end|factory|yield|banner) "
+                        r"(eof|handshake|timer|pipe|expiry|pixels|protocol|client|timeout|launch|receiver|"
+                        r"dropped|revoked|wrong-deadline|late-check|visibility|wake|refresh) "
                         r"(setup|source|clock|input|decode|encode|render|output|display|shutdown|unknown)\n",
                         result.stderr)
     if code:
@@ -120,16 +140,26 @@ def check_diagnostics(tool, args, work):
                     assert session_summary(result) == "Mac check failed, exit 1"
                 else:
                     raise AssertionError("Failure disappeared")
-    # The installed CLI gets a static stage even when there is no report.
-    with patch.object(sys, "argv", [str(tool), *args]), patch.object(subprocess, "Popen") as start, \
-            patch.object(subprocess, "run", side_effect=[None, subprocess.CalledProcessError(10, private)]):
-        start.return_value.__enter__.return_value.poll.return_value = None
-        try:
-            runpy.run_path(str(tool), run_name="__main__")
-        except SystemExit as exc:
-            assert str(exc) == prefix + "smoke end eof unknown"
-        else:
-            raise AssertionError("Unexpected CLI success")
+    # Two compilers run before the first reservation. A failure at either
+    # receiver boundary counts once and never exposes the command line.
+    for completed, terminal in ((0, "end"), (3, "banner")):
+        replies = [None] * (2 + completed) + [subprocess.CalledProcessError(10, private)]
+        with patch.object(sys, "argv", [str(tool), *args]), patch.object(subprocess, "Popen") as start, \
+                patch.object(subprocess, "run", side_effect=replies):
+            child = start.return_value.__enter__.return_value
+            child.wait.return_value = 0
+            child.stdout.read.return_value = b""
+            child.poll.return_value = None
+            try:
+                runpy.run_path(str(tool), run_name="__main__")
+            except SystemExit as exc:
+                assert str(exc) == prefix + f"smoke {terminal} eof unknown"
+                result = subprocess.CompletedProcess(private, 1, "", str(exc) + "\n")
+                assert session_summary(result) == f"Synthetic exchange stopped. smoke {terminal} eof unknown"
+            else:
+                raise AssertionError("Unexpected CLI success")
+    assert RULES["manage"]("status", *args) == "READY 2/3"
+    assert RULES["manage"]("recover", *args) == "RECOVERED"
 
 
 def check_supervision(checker, source, target, expected, home, work):
@@ -162,6 +192,7 @@ def check_supervision(checker, source, target, expected, home, work):
 
     def pipe(mode, deliver, interrupt=False):
         ipc = runpy.run_path(str(ROOT / "tests" / "receiver_checks.py"))
+        banner = mode == ["--banner"]
         # Generate the expected pixels before the live exchange. The receiver
         # has only 120 ms to write the entire frame, even on a cold first run.
         if deliver:
@@ -174,7 +205,7 @@ def check_supervision(checker, source, target, expected, home, work):
                               stderr=subprocess.PIPE) as proc:
             try:
                 sender = ipc["Sender"](proc)
-                sender.expect(b"listening 1\n")
+                sender.expect(b"listening banner 1\n" if banner else b"listening 1\n")
                 if interrupt:
                     # The child has inherited the lock. Lose only this test's
                     # supervisor and verify that the orphan still excludes recovery.
@@ -193,9 +224,11 @@ def check_supervision(checker, source, target, expected, home, work):
                     if mode:
                         sender.expect((stamp + 1200).to_bytes(8, "big"))
                         sender.expect(picture)
-                else:
+                elif not banner:
                     sender.open()
-                sender.write(ipc["record"](4))
+                # The banner stream can end cleanly before the first image.
+                end = b"F15B\x01\x02\0\0" + (1).to_bytes(8, "big") + bytes(24)
+                sender.write(end if banner else ipc["record"](4))
                 sender.expect(b"end\n")
                 assert proc.wait(timeout=10) == (-signal.SIGKILL if interrupt else 0)
                 for channel in (proc.stdout, proc.stderr):
@@ -204,13 +237,34 @@ def check_supervision(checker, source, target, expected, home, work):
                 if proc.poll() is None:
                     proc.kill()
 
+    def banner_exchange():
+        # A separate consumer drives the supervised CLI through the installed
+        # C++ SDK. Its verified pixels and BMW handback must clear a strike.
+        client = work / "installed-banner-session"
+        subprocess.run(["/usr/bin/c++", "-std=c++14", str(home / "banner_session.cpp"),
+                        str(home / "libf15_carplay.a"), "-framework", "CoreFoundation",
+                        "-framework", "CoreVideo", "-framework", "CoreMedia", "-framework", "VideoToolbox",
+                        "-o", str(client)], cwd=work, check=True, timeout=60)
+        with subprocess.Popen([*cmd, "--banner"], cwd=work, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as proc:
+            try:
+                subprocess.run([str(client)], stdin=proc.stdout, stdout=proc.stdin, cwd=work,
+                               timeout=12, check=True)
+                proc.stdin.close()
+                assert proc.wait(timeout=5) == 0 and not proc.stdout.read(1) and not proc.stderr.read(1)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+
     status(0)
     with patch.object(subprocess, "run") as call:
-        for bad in (args[:2], [*args, "--stream"], [*args, "--pixels", "--card"], [*args[:2], "f" * 64]):
+        for bad in (args[:2], [*args, "--stream"], [*args, "--pixels", "--card"],
+                    [*args, "--banner", "--pixels"], [*args[:2], "f" * 64]):
             denied(bad)
         call.assert_not_called()
         for option, tail, limit in (([], ["--stream", "--announce"], None),
                                     (["--pixels"], ["--pixels", "--announce"], None),
+                                    (["--banner"], ["--banner", "--announce"], None),
                                     (["--card"], ["--pair"], 30)):
             call.return_value.returncode = 0
             log = StringIO()
@@ -227,12 +281,15 @@ def check_supervision(checker, source, target, expected, home, work):
         status(1)
         call.return_value.returncode = 3
         assert check(args) is None
+        assert check([*args, "--banner"]) is None
         status(1)
         call.side_effect = subprocess.TimeoutExpired("synthetic", 60)
         denied(args[1:])  # Compilation is not a launch.
+        call.side_effect = [None, subprocess.TimeoutExpired("banner", 60)]
+        denied(args[1:])  # The second compiler is also outside the guard.
         status(1)
         call.side_effect = KeyboardInterrupt
-        denied([*args, "--card"])
+        denied([*args, "--banner"])
         status(2)
         call.side_effect = subprocess.TimeoutExpired("synthetic", 30)
         denied([*args, "--card"])
@@ -240,6 +297,7 @@ def check_supervision(checker, source, target, expected, home, work):
     assert manage("install", parent, expected, str(source)) == "ACTIVE"
     with patch.object(subprocess, "run") as call:
         denied(args)
+        denied([*args, "--banner"])
         denied(args[1:])
         call.assert_not_called()
     status(3)
@@ -255,6 +313,11 @@ def check_supervision(checker, source, target, expected, home, work):
     good = header + waze["banner"](split=True) * 2
     assert not sample(header + bytes(2 * waze["FRAME_SIZE"]), True)
     pipe([], False)
+    pipe(["--banner"], False)
+    status(1)
+    banner_exchange()
+    status(0)
+    sample(b"short", False)
     status(1)
     pipe(["--pixels"], True)
     status(0)
@@ -270,10 +333,10 @@ def check_supervision(checker, source, target, expected, home, work):
     assert manage("recover", parent, expected) == "RECOVERED"
     status(0)
     # A clean child exit cannot clear a reservation after its supervisor died.
-    for n in (1, 2, 3):
-        pipe(["--pixels"] if n == 2 else [], False, interrupt=True)
+    for n, mode in enumerate(([], ["--pixels"], ["--banner"]), 1):
+        pipe(mode, False, interrupt=True)
         status(n)
-    for option in ([], ["--pixels"], ["--card"]):
+    for option in ([], ["--pixels"], ["--card"], ["--banner"]):
         denied([*args, *option])
     assert manage("recover", parent, expected) == "RECOVERED"
     status(0)
@@ -340,13 +403,25 @@ def check_runner(target, expected, checker, home, work, stream):
         original(str(tool), run_name="__main__")
         assert log.getvalue().startswith(fixture["EXPECTED"][0] + "\nMac bench passed.")
         assert "Provider stream passed." in log.getvalue()
-        assert start.call_count == 5 and launch.call_count == 7
+        assert BANNER_PASSED in log.getvalue().splitlines()
+        assert start.call_count == 6 and launch.call_count == 9
         assert "-DF15_TEST_COREVIDEO" in launch.call_args_list[0].args[0]
+        compiler = launch.call_args_list[1].args[0]
+        assert compiler[:3] == ["/usr/bin/c++", "-std=c++14", str(home / "banner_session.cpp")]
+        assert compiler[3] == str(home / "libf15_carplay.a")
+        assert compiler[4:-1] == launch.call_args_list[0].args[0][6:-1]
+        assert all("pass_fds" not in c.kwargs for c in launch.call_args_list[:2])
         assert all(str(sample) not in str(c) and digest not in str(c)
                    for c in start.call_args_list + launch.call_args_list)
-        assert [c.args[0][1:] for c in launch.call_args_list[1:-1]] == [
-            ["end"], ["factory"], ["yield"], ["end", "stream"], ["factory", "stream"]]
-        assert [c.kwargs["timeout"] for c in launch.call_args_list[1:]] == [7, 7, 7, 45, 45, 15]
+        exchanges = launch.call_args_list[2:-1]
+        assert [c.args[0][1:] for c in exchanges] == [
+            ["end"], ["factory"], ["yield"], ["end", "stream"], ["factory", "stream"], []]
+        assert [c.kwargs["timeout"] for c in launch.call_args_list[2:]] == [7, 7, 7, 45, 45, 12, 15]
+        assert start.call_args.args[0] == [str(home / "f15-receiver"), "--banner", "--announce"]
+        assert exchanges[-1].args[0] == [compiler[-1]]
+        assert exchanges[-1].kwargs["stdin"] is proc.stdout and exchanges[-1].kwargs["stdout"] is proc.stdin
+        locks = {c.kwargs["pass_fds"] for c in start.call_args_list + launch.call_args_list[2:]}
+        assert len(locks) == 1 and len(locks.pop()) == 1
         assert launch.call_args.args[0] == [str(home / "f15-card"), "--self-test"]
     session = runpy.run_path(str(tool))["test_session"]
     with patch.object(subprocess, "Popen") as start:
@@ -380,6 +455,7 @@ def check_runner(target, expected, checker, home, work, stream):
         assert result.returncode == 0, session_summary(result)
         assert result.stdout.startswith("Mac bench passed.") and not result.stderr
         assert "Provider stream passed. 300 I420 and 300 H.264" in result.stdout
+        assert BANNER_PASSED in result.stdout.splitlines()
         probe = home / "receiver_check.c"
         original = probe.read_bytes()
         probe.write_bytes(original + b"\n")
@@ -401,38 +477,58 @@ def check_runner(target, expected, checker, home, work, stream):
 def check_candidate(checker, source, expected, work, stream):
     """A real trial, failed candidates and an intervening operator switch."""
     root = work / "upgrades"
-    prior = work / "old-kit"
-    for folder in (root, prior):
-        folder.mkdir(mode=0o700)
-    # Keep a version 2 rollback build. Only the format 4 candidate will run.
-    retained = {name: (source / name).read_bytes() for name in RULES["PIPE_FILES"]}
-    meta = json.loads(retained["build.json"])
-    meta["format"] = 2
-    retained["build.json"] = json.dumps(meta).encode()
-    retained["manifest.json"] = RULES["manifest"](retained)
-    for key, body in retained.items():
-        (prior / key).write_bytes(body)
-    old = sha256(retained["manifest.json"]).hexdigest()
+    root.mkdir(mode=0o700)
     parent = str(root)
     manage = RULES["manage"]
-    assert manage("install", parent, old, str(prior)) == "ACTIVE"
     app = root / RULES["APP"]
-    before = (app / RULES["MARKER"]).stat().st_ino
     tool = PACK["CHECKER"]
+    legacy = runpy.run_path(str(tool))["check"]
+
+    def predecessor(version, inventory):
+        prior = work / f"retained-{version}"
+        prior.mkdir(mode=0o700)
+        retained = {name: (source / name).read_bytes() for name in inventory}
+        meta = json.loads(retained["build.json"])
+        meta["format"] = version
+        retained["build.json"] = json.dumps(meta).encode()
+        retained["manifest.json"] = RULES["manifest"](retained)
+        for key, body in retained.items():
+            (prior / key).write_bytes(body)
+        digest = sha256(retained["manifest.json"]).hexdigest()
+        assert manage("install", parent, digest, str(prior)) == "ACTIVE"
+        # The synthetic old payloads have real file inventories. Do not rely
+        # on the executables from the current kit to simulate old behavior.
+        with patch.object(subprocess, "run") as call:
+            call.return_value.stdout = b"F15 card passed.\n"
+            call.return_value.returncode = 0
+            log = StringIO()
+            with patch.object(sys, "argv", [str(tool), parent, digest]), redirect_stdout(log), \
+                    patch.object(subprocess, "Popen") as start:
+                child = start.return_value.__enter__.return_value
+                child.wait.return_value = 0
+                child.stdout.read.return_value = b""
+                runpy.run_path(str(tool), run_name="__main__")
+            assert "Mac bench passed." in log.getvalue() and BANNER_PASSED not in log.getvalue()
+            assert start.call_count == 3 and call.call_count == (4 if version == 2 else 5)
+            call.reset_mock()
+            for mode in (("--banner", "--card") if version == 2 else ("--banner",)):
+                try:
+                    legacy(["--run", parent, digest, mode])
+                except ValueError:
+                    continue
+                raise AssertionError("Unsupported legacy launch mode")
+            call.assert_not_called()
+            if version == 4:
+                for mode in ([], ["--pixels"], ["--card"]):
+                    assert legacy(["--run", parent, digest, *mode]) is None
+                    assert call.call_args.args[0][-1] == "--supervised"
+            assert manage("status", parent, digest) == "READY 0/3"
+        return prior, digest
+
+    _, pipes = predecessor(2, RULES["PIPE_FILES"])
+    prior, old = predecessor(4, RULES["CARD_FILES"])
     trial = ["--trial", str(source), expected]
     upgrade = ["--upgrade", parent, old, str(source), expected]
-    legacy = runpy.run_path(str(tool))["check"]
-    # Older installs retain their original synthetic pipe tests. Only
-    # format 4 can prove the publication outcome for a direct launch.
-    with patch.object(subprocess, "run") as call, patch.dict(legacy.__globals__, playback=lambda *a: None):
-        assert legacy([parent, old]) == (False, None)
-        assert call.call_count == 1
-        try:
-            legacy(["--run", parent, old, "--card"])
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("A legacy build was launched directly")
     before = (app / RULES["MARKER"]).stat().st_ino
 
     def unchanged():
@@ -450,6 +546,7 @@ def check_candidate(checker, source, expected, work, stream):
                 assert str(work) not in str(exc) and "passed" not in log.getvalue()
             else:
                 assert status is not None and log.getvalue().splitlines()[-1] == status
+                assert BANNER_PASSED in log.getvalue().splitlines()
 
     with patch.object(subprocess, "run") as launch:
         for bad in (trial[:2], upgrade[:4], [*trial, "--bad"], [*upgrade[:2], expected, *trial[1:]],
@@ -470,6 +567,17 @@ def check_candidate(checker, source, expected, work, stream):
     with patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("synthetic", 60)):
         execute(upgrade)
     unchanged()
+    # A banner timeout occurs after the short secondary routes. There must
+    # be no promotion, permanent strike or success receipt from this trial.
+    replies = [None] * 5 + [subprocess.TimeoutExpired("banner", 12)]
+    with patch.object(subprocess, "Popen") as start, patch.object(subprocess, "run", side_effect=replies):
+        child = start.return_value.__enter__.return_value
+        child.wait.return_value = 0
+        child.stdout.read.return_value = b""
+        execute(upgrade)
+        assert start.call_args.args[0][1:] == ["--banner", "--announce"]
+    unchanged()
+    assert manage("status", parent, old) == "READY 0/3"
     execute([*upgrade, "--backup", str(work / "private-example.zip"), "d" * 64])
     unchanged()
     execute(trial, "TRIAL_PASSED")
@@ -481,6 +589,7 @@ def check_candidate(checker, source, expected, work, stream):
 
     def replace_after_trial(*_args):
         probe.write_bytes(original + b"\n")
+        return True
 
     try:
         with patch.dict(runner.__globals__, exercise=replace_after_trial):
@@ -495,7 +604,7 @@ def check_candidate(checker, source, expected, work, stream):
 
     def switch_while_testing(*_args):
         assert manage("install", parent, expected, str(source)) == "ACTIVE"
-        return "VERIFIED"
+        return True
 
     # Model another successful operator taking over after the initial check.
     # The original trial must never claim or undo the other operator's switch.
@@ -521,6 +630,7 @@ def check_candidate(checker, source, expected, work, stream):
         assert manage("verify", parent, expected) == "VERIFIED"
         assert manage("rollback", parent, old) == "ACTIVE"
     assert manage("remove", parent, expected) == "REMOVED"
+    assert manage("remove", parent, pipes) == "REMOVED"
     assert manage("remove", parent, old) == "REMOVED"
     assert not list(root.iterdir())
     print("Candidate checks passed. Verified trial, refused stale switch, upgraded and rolled back.")
@@ -564,7 +674,13 @@ def check_install(archive, *, stream):
         command("install", "ACTIVE")
         metadata = json.loads((home / "build.json").read_text())
         assert metadata["arch"] == arch and metadata["vehicle"] is False
-        assert metadata["format"] == json.loads((home / "manifest.json").read_text())["format"] == 4
+        assert metadata["format"] == json.loads((home / "manifest.json").read_text())["format"] == 5
+        assert 4096 < (home / "manifest.json").stat().st_size <= 5120
+        for folder, files in (("tools", ("startup_model.py", "banner_evidence.py")),
+                              ("src", ("f15_card_stream.h",)),
+                              ("tests", ("banner_session.cpp", "banner_fixture.hpp"))):
+            for name in files:
+                assert (home / name).read_bytes() == (ROOT / folder / name).read_bytes()
         assert (home / "f15_card.h").read_bytes() == (ROOT / "src" / "f15_card.h").read_bytes()
         for prefix, directory, names in (("F15", "f15", ("LICENSE", "NOTICE")),
                                          ("WAZE", "ftojke", ("LICENSE", "NOTICE", "FONT-LICENSE"))):
@@ -600,6 +716,7 @@ def check_install(archive, *, stream):
         check_candidate(checker, source, expected, work, stream)
         if stream:
             check_sdk(home, work)
+            check_timing_labels(home, work)
             checks = runpy.run_path(str(ROOT / "tests" / "receiver_checks.py"))
             (work / "pipes").mkdir()
             checks["run"](ROOT / "build", work / "pipes", receiver)

@@ -1,4 +1,5 @@
 """Binary contract for the desktop Waze pair tool. All images are generated."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -21,11 +22,11 @@ def header(magic=b"F15W", version=1, flags=7, reserved=0, session=SESSION,
     return HEADER.pack(magic, version, flags, reserved, session, *times)
 
 
-def banner(right=True, split=False):
+def banner(right=True, split=False, *, top=19, underlay=None, cover=None):
     """Draw a high-contrast turn and 100 m label without SDK code or fonts."""
-    buf = bytearray(b"\x80" * FRAME_SIZE)
+    buf = bytearray(underlay if underlay is not None else b"\x80" * FRAME_SIZE)
     buf[:len(MARKER)] = MARKER
-    x, y, width, height = (880, 19, 542, 144) if split else (122, 12, 487, 167)
+    x, y, width, height = (880, top, 542, 144) if split else (122, 12, 487, 167)
     light, dark = b"\xff" * 4, b"\x00\x00\x00\xff"
     ink, bg = (dark, light) if split else (light, dark)
 
@@ -54,7 +55,38 @@ def banner(right=True, split=False):
             radius = (i - (15 if i < 25 else 35))**2 + (j - 14)**2
             if i < 10 or j >= 14 and i % 20 < 10 or j <= 14 and 25 <= radius <= 196:
                 put(249 + i, 46 + j)
+    if cover:
+        left, start, w, h = cover
+        for j in range(start, start + h):
+            put(left, j, bg * w)
     return bytes(buf)
+
+
+def check_dashboard(run, full, expected):
+    covers = ((10, 64, 102, 30),  # Clipped stem
+              (10, 20, 102, 77),  # Hidden arrow
+              (115, 22, 195, 70),  # Hidden distance
+              (114, 25, 30, 65),  # Missing leading digit
+              (200, 34, 12, 50))  # Last zero split into two fragments
+
+    def position(top):
+        for right in (False, True):
+            clean = banner(right, True, top=top)
+            assert run("--pair", data=header() + clean * 2) == expected[right], (top, right)
+            opposite = banner(not right, True, top=top)
+            run("--pair", "--supervised", data=header() + clean + opposite, status=3)
+            # A second card vetoes even the very same turn and distance.
+            for base in full:
+                both = banner(right, True, top=top, underlay=base)
+                run("--pair", "--supervised", data=header() + both * 2, status=3)
+            for cover in covers:
+                partial = banner(right, True, top=top, cover=cover)
+                run("--pair", "--supervised", data=header() + partial * 2, status=3)
+
+    # Each invocation uses a fresh process, its own pipes and synthetic times.
+    # Only the later broken-pipe checks create reports in the test directory.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(position, (5, 19, 37, 55)))
 
 
 def check_png(data, right):
@@ -102,6 +134,31 @@ def broken_pipe(command, work, env, build_id, pair, *extra):
                       "reason": "failure", "tick_ms": "0"}
 
 
+def send_pair(fd, data, reject):
+    try:
+        with os.fdopen(fd, "wb") as pipe:
+            pipe.write(data)
+    except BrokenPipeError:
+        # A bad header can be rejected without reading its two pictures.
+        if not reject:
+            raise
+
+
+def exchange(cmd, data, reject, settings):
+    if not data:
+        return subprocess.run(cmd, input=data, **settings)
+    # communicate(input=...) can write just 512 bytes per poll on macOS.
+    # Keep a real pipe and drain replies while streaming each 6 MB pair.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        reader, writer = os.pipe()
+        with os.fdopen(reader, "rb") as source:
+            sent = pool.submit(send_pair, writer, data, reject)
+            result = subprocess.run(cmd, stdin=source, **settings)
+        # Close our read end before joining, even when the child stops early.
+        sent.result()
+        return result
+
+
 def test(work):
     command = Path(sys.argv[1]).resolve() / "f15-card"
     env = dict(os.environ)
@@ -110,8 +167,8 @@ def test(work):
         env["LLVM_PROFILE_FILE"] = str(profile)
 
     def run(*options, data=b"", status=0):
-        proc = subprocess.run([command, *options], input=data, capture_output=True, timeout=20,
-                              cwd=work, env=env)
+        proc = exchange([command, *options], data, status == 2,
+                        dict(capture_output=True, timeout=20, cwd=work, env=env))
         assert proc.returncode == status, (options, proc.returncode, proc.stderr)
         assert MARKER not in proc.stdout + proc.stderr
         if status == 3:
@@ -145,8 +202,9 @@ def test(work):
     assert run("--pair", "--supervised", data=pair) == demo
     run("--pair", "--supervised", data=pair[:-1], status=2)
     run("--pair", "--supervised", data=header(times=(1, 1, 2, 1)) + right * 2, status=2)
-    assert run("--pair", data=header() + split * 2) == demo
-    check_png(run("--pair", data=header() + left * 2), False)
+    left_png = run("--pair", data=header() + left * 2)
+    check_png(left_png, False)
+    check_dashboard(run, (left, right), {False: left_png, True: demo})
     for first, second in ((right, left), (right, split), (blank, right), (left, blank), (blank, blank)):
         assert not run("--pair", data=header() + first + second)
         run("--pair", "--supervised", data=header() + first + second, status=3)

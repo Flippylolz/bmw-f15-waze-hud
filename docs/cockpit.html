@@ -626,13 +626,27 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
 #turn-example summary .icon{width:17px;height:17px;transform:rotate(180deg)}
 #turn-example[open] summary .icon{transform:rotate(-90deg)}
 #turn-beta{color:var(--soft);font-size:13px;font-weight:450;white-space:nowrap}
-.turn-comparison{display:grid;align-items:center;gap:18px;padding:20px 0 6px;
+.turn-stages{min-width:0;margin:10px 0 0;padding:0;border:0;display:grid;gap:6px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.turn-stages label{display:grid;place-items:center;min-height:44px;background:var(--pane);border:1px solid var(--line);
+  border-radius:4px;font-size:clamp(13px,1.55vw,15px);font-weight:550;cursor:pointer}
+.turn-stages label:hover{border-color:var(--gold);color:var(--ink)}
+.turn-stages input:checked+label{background:var(--selected);color:white;border-color:#ef452e;box-shadow:inset 0 -2px #ff967b}
+.turn-stages input:focus-visible+label{outline:2px solid white;outline-offset:2px}
+.turn-comparison{display:grid;grid-column:1/-1;align-items:center;gap:18px;padding:16px 0 6px;
   grid-template-columns:1fr 30px 1fr minmax(18em,1.7fr)}
 .turn-comparison figure{min-width:0;text-align:center}
 .turn-comparison figcaption{margin-bottom:10px}
 .turn-comparison figure>:last-child{width:100%;height:auto;display:block}
-.turn-comparison img{border-radius:8px}
+.turn-screen{background:#000;border-radius:8px;overflow:hidden}
+.turn-screen img{width:100%;height:auto;display:block}
+.turn-stages input:not(#stage-match):checked~.turn-comparison img{visibility:hidden}
+.turn-comparison :is(.on-first,.on-match,.on-expiry,.on-bmw){display:none}
+#stage-first:checked~.turn-comparison .on-first,#stage-match:checked~.turn-comparison .on-match,
+#stage-expiry:checked~.turn-comparison .on-expiry,#stage-bmw:checked~.turn-comparison .on-bmw{display:block}
+#stage-first:checked~.turn-comparison .second-sheet,#stage-bmw:checked~.turn-comparison .test-sheets{display:none}
+#stage-expiry:checked~.turn-comparison .test-sheets{opacity:.35}
 .turn-comparison>.icon{width:28px;height:28px;color:var(--accent);transform:rotate(180deg)}
+.turn-stages input:not(#stage-match):checked~.turn-comparison>.icon{color:var(--line)}
 .turn-copy{padding-left:12px}
 .turn-copy h2{color:var(--ink);font-size:21px}
 .turn-copy p{margin-top:7px;line-height:1.5}
@@ -643,6 +657,7 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
 @media(max-width:590px){
   #turn-example summary{font-size:14px;gap:8px}
   #turn-beta{font-size:12px}
+  .turn-stages{gap:4px;margin-top:8px}
   .turn-comparison{gap:7px;grid-template-columns:1fr 16px 1fr;padding-top:12px}
   .turn-comparison>.icon{width:18px;height:18px}
   .turn-comparison figcaption{font-size:10px;letter-spacing:.07em;margin-bottom:7px}
@@ -1755,28 +1770,57 @@ button.id6-tile{width:100%;min-width:0;align-self:start;padding:0;gap:1.55%;bord
   </div>
   <details id="turn-example">
     <summary><svg class="icon" aria-hidden="true"><use href="#back"/></svg><span id="turn-example-title"></span><span id="turn-beta"></span></summary>
-    <div class="turn-comparison">
-      <figure>
-        <figcaption class="eyebrow" id="turn-input"></figcaption>
-        <!-- Illustration of the two synthetic inputs. Only the result is the native PNG. -->
-        <svg viewBox="0 0 286 150" aria-hidden="true">
-          <rect x="34" y="13" width="247" height="106" rx="10" fill="#121519" stroke="#525961" stroke-width="2"/>
-          <rect x="5" y="31" width="248" height="106" rx="10" fill="#000" stroke="#8b9097" stroke-width="2"/>
-          <path fill="white" d="M29 109V74H63V63L80 78L63 94V83H38V109Z"/>
-          <text x="94" y="99" fill="white" font-size="46" font-weight="650">100 m</text>
-        </svg>
-      </figure>
-      <svg class="icon" aria-hidden="true"><use href="#back"/></svg>
-      <figure>
-        <figcaption class="eyebrow" id="turn-output"></figcaption>
-        <img id="turn-result" alt="" width="286" height="150" src="data:image/png;base64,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">
-      </figure>
-      <div class="turn-copy">
-        <h2 id="turn-result-text"></h2>
-        <p id="turn-method"></p>
-        <p id="turn-scope"></p>
+    <fieldset class="turn-stages">
+      <legend class="sr-only" id="turn-stages-title"></legend>
+      <input class="sr-only" id="stage-first" type="radio" name="turn-stage" aria-describedby="turn-waiting turn-first-info">
+      <label id="turn-first-label" for="stage-first"></label>
+      <input class="sr-only" id="stage-match" type="radio" name="turn-stage" aria-describedby="turn-result-text turn-method" checked>
+      <label id="turn-match-label" for="stage-match"></label>
+      <input class="sr-only" id="stage-expiry" type="radio" name="turn-stage" aria-describedby="turn-expired turn-expiry-info">
+      <label id="turn-expiry-label" for="stage-expiry"></label>
+      <input class="sr-only" id="stage-bmw" type="radio" name="turn-stage" aria-describedby="turn-factory turn-bmw-info">
+      <label id="turn-bmw-label" for="stage-bmw"></label>
+      <div class="turn-comparison">
+        <figure>
+          <figcaption class="eyebrow">
+            <span class="on-first" id="turn-first-input"></span>
+            <span class="on-match" id="turn-input"></span>
+            <span class="on-expiry" id="turn-expiry-input"></span>
+            <span class="on-bmw" id="turn-bmw-input"></span>
+          </figcaption>
+          <!-- Illustrated inputs. Only the 100 m result is the native Mac PNG. -->
+          <svg viewBox="0 0 286 150" aria-hidden="true">
+            <g class="test-sheets">
+              <rect class="second-sheet" x="34" y="13" width="247" height="106" rx="10" fill="#121519" stroke="#525961" stroke-width="2"/>
+              <rect x="5" y="31" width="248" height="106" rx="10" fill="#000" stroke="#8b9097" stroke-width="2"/>
+              <path fill="white" d="M29 109V74H63V63L80 78L63 94V83H38V109Z"/>
+              <text x="94" y="99" fill="white" font-size="46" font-weight="650">100 m</text>
+            </g>
+            <g class="on-bmw">
+              <rect x="16" y="22" width="254" height="106" rx="10" fill="#121519" stroke="#525961" stroke-width="2"/>
+              <use href="#flag-icon" x="43" y="44" width="62" height="62" fill="none" stroke="white" stroke-width="1.5" color="white"/>
+              <text x="116" y="89" fill="white" font-size="40" font-weight="550">BMW</text>
+            </g>
+          </svg>
+        </figure>
+        <svg class="icon" aria-hidden="true"><use href="#back"/></svg>
+        <figure>
+          <figcaption class="eyebrow" id="turn-output"></figcaption>
+          <div class="turn-screen"><img id="turn-result" alt="" width="286" height="150" src="data:image/png;base64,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"></div>
+        </figure>
+        <div class="turn-copy">
+          <h2 class="on-first" id="turn-waiting"></h2>
+          <p class="on-first" id="turn-first-info"></p>
+          <h2 class="on-match" id="turn-result-text"></h2>
+          <p class="on-match" id="turn-method"></p>
+          <h2 class="on-expiry" id="turn-expired"></h2>
+          <p class="on-expiry" id="turn-expiry-info"></p>
+          <h2 class="on-bmw" id="turn-factory"></h2>
+          <p class="on-bmw" id="turn-bmw-info"></p>
+          <p id="turn-scope"></p>
+        </div>
       </div>
-    </div>
+    </fieldset>
   </details>
 </section>
 <div id="split-area">
@@ -2406,7 +2450,7 @@ const byId = id => document.getElementById(id);
 // The recovery screen never calls the simulator. The first unexpected failure
 // stops the session, even if cleanup or browser storage also fails.
 const reportKey = 'f15.cockpit.recovery.v1';
-const build = '74d83c946282088c';
+const build = 'bc8c95c9e3389384';
 const screens = ['hud','controls','diagnostics','home','startup'];
 const sources = ['startup','event','window','promise'];
 const kinds = ['wasm-unavailable','wasm-load','wasm-trap','type','range','syntax','unexpected'];
@@ -2669,13 +2713,30 @@ function cockpit() {
     'map-tag':['BMW map · Demo route','Карта BMW · Демо-маршрут'],
     'turn-example-title':['Waze banner recognition','Распознавание подсказок Waze'],
     'turn-beta':['Mac beta','Бета для Mac'],
+    'turn-stages-title':['Choose a stage of the Mac simulation','Выберите этап имитации на Mac'],
+    'turn-first-label':['1 frame','1 кадр'],
+    'turn-match-label':['2 frames','2 кадра'],
+    'turn-expiry-label':['+1.2 s','+1,2 с'],
+    'turn-bmw-label':['BMW','BMW'],
+    'turn-first-input':['1 test frame','1 тестовый кадр'],
     'turn-input':['2 test frames','2 тестовых кадра'],
+    'turn-expiry-input':['Last frames','Старые кадры'],
+    'turn-bmw-input':['BMW guidance','Маршрут BMW'],
     'turn-output':['F15 · 6WA','F15 · 6WA'],
+    'turn-waiting':['Waiting for a second frame','Ждём второй кадр'],
+    'turn-first-info':['The Mac sees a right turn in 100 m. One frame alone leaves the Waze display blank.',
+                       'На первом кадре виден поворот направо через 100 м. Пока второго кадра нет, стрелка Waze не появляется.'],
     'turn-result-text':['Turn right in 100 m','Направо через 100 м'],
     'turn-method':['The Mac checks two full-screen or split-screen frames. Both must show the same turn and distance. Only standard left and right turns qualify.',
                    'На Mac программа сверяет два кадра в полноэкранном или разделённом режиме. Поворот и расстояние должны совпасть. Поддерживаются только обычные повороты направо и налево.'],
-    'turn-scope':['This saved example uses synthetic frames. The browser has no connection to CarPlay or the windshield display.',
-                  'Это сохранённый результат на тестовых кадрах. Браузер не подключён к CarPlay и проекционному дисплею.'],
+    'turn-expired':['Turn cleared','Подсказка исчезла'],
+    'turn-expiry-info':['The Mac clears the turn 1,200 ms after the last route observation if no fresh guidance arrives.',
+                        'Если данные не обновляются, стрелка исчезает через 1 200 мс после последней проверки маршрута.'],
+    'turn-factory':['BMW navigation takes over','Управление переходит к BMW'],
+    'turn-bmw-info':['BMW guidance ends the Waze stream immediately. A new Waze session must confirm the turn again.',
+                     'Когда навигация BMW начинает вести по маршруту, сеанс Waze сразу завершается. В новом сеансе нужно снова подтвердить поворот.'],
+    'turn-scope':['Synthetic Mac example. The browser shows a saved result and has no connection to CarPlay or the windshield display.',
+                  'Пример с тестовыми кадрами на Mac. Браузер показывает готовый результат и не подключён к CarPlay или проекционному дисплею.'],
     'language-name':['Menu language','Язык меню'],
     'locale-note':['The BMW menus and Waze banner example support English and Russian. Other feature screens use English.',
                    'Меню BMW и пример распознавания Waze доступны на русском и английском. Остальные функции открываются на английском.']
@@ -3675,7 +3736,7 @@ function cockpit() {
       return;
     }
     if (reader.open || photo.open || options.open || document.activeElement===byId('scenario')
-        || document.activeElement===language) return;
+        || [language,byId('stage-first'),byId('stage-match'),byId('stage-expiry'),byId('stage-bmw')].includes(document.activeElement)) return;
     if (/^[1-8]$/.test(key) && !ask.open && !editing) {
       event.preventDefault();
       if (!event.repeat) recall(Number(key)-1);
@@ -3871,6 +3932,7 @@ function cockpit() {
   byId('scenario').onchange = guard(() => send(9,Number(byId('scenario').value)));
   byId('reset').onclick = guard(() => {
     if (!driver) changeView();
+    byId('stage-match').checked = true;
     favorites = defaults.slice();
     split = 'map';
     order = [0,1,2];

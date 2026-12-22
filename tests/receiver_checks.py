@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import select
 import struct
 import subprocess
@@ -69,15 +70,19 @@ class Sender:
             assert sent > 0
             view = view[sent:]
 
-    def expect(self, data):
+    def take(self, size):
         deadline = time.monotonic() + 5
         actual = bytearray()
-        while len(actual) < len(data):
+        while len(actual) < size:
             fd = self.proc.stdout.fileno()
             assert select.select([fd], [], [], max(0, deadline - time.monotonic()))[0], "no receiver reply"
-            part = os.read(fd, len(data) - len(actual))
-            assert part, ("unexpected EOF", data[:20], len(actual))
+            part = os.read(fd, size - len(actual))
+            assert part, ("unexpected EOF", size, len(actual))
             actual.extend(part)
+        return bytes(actual)
+
+    def expect(self, data):
+        actual = self.take(len(data))
         assert actual == data, (actual[:20], data[:20], len(actual))
 
     def open(self, mode=1):
@@ -97,6 +102,111 @@ class Sender:
         self.write(record(3, 1, body))
 
 
+def banner_record(kind=1, *, flags=7, session=SESSION, route=None, capture=None,
+                  geometry=(1440, 540, 5760), magic=b"F15B", version=1, reserved=0):
+    stamp = now()
+    return struct.pack(">4s4B3QHHI", magic, version, kind, flags, reserved, session,
+                       stamp if route is None else route, stamp if capture is None else capture, *geometry)
+
+
+def finish(kind=2, **options):
+    return banner_record(kind, flags=0, route=0, capture=0, geometry=(0, 0, 0), **options)
+
+
+def check_banners(live):
+    """Require each full picture, each observation and the original deadline."""
+    data = runpy.run_path(str(ROOT / "tests" / "waze_cli.py"))
+    draw = data["banner"]
+    right, dashboard, left = draw(), draw(split=True), draw(False, True)
+    blank = bytes(len(right))
+    count = 286 * 150 * 4
+
+    def picture(sender, image, expect=None, *, age=0):
+        time.sleep(0.003)
+        capture = now()
+        route = capture - age
+        prefix = banner_record(route=route, capture=capture)
+        sender.write(prefix[:13])
+        sender.write(prefix[13:])
+        sender.write(image)
+        if expect is None:
+            sender.expect(b"clear\n")
+        else:
+            sender.expect(b"bitmap\n" + struct.pack(">Q", route+1200))
+            pixels = sender.take(count)
+            assert now() < route+1200 and data["MARKER"] not in pixels
+            assert tuple(pixels[4*(100*286+x)] for x in (51, 128)) == expect
+            assert all(pixels[4*(50*286+x)] == 255 for x in (167, 197, 243))
+        return capture
+
+    # Independent route time controls the deadline, even when pictures
+    # arrive much later. A switch, blank or expiry needs a fresh pair.
+    with live(banner=True, supervised=True) as s:
+        picture(s, right, age=120)
+        picture(s, right, (255, 0), age=120)
+        picture(s, dashboard)
+        picture(s, dashboard, (255, 0))
+        picture(s, left)
+        picture(s, left, (0, 255))
+        picture(s, blank)
+        picture(s, left)
+        last = picture(s, left, (0, 255))
+        # A partial next header cannot freeze the previous turn.
+        s.write(b"F15")
+        s.expect(b"expired\n")
+        assert now() >= last+1200
+        s.write(banner_record()[3:])
+        s.write(left)
+        s.expect(b"clear\n")
+        picture(s, left, (0, 255))
+        s.write(finish(3))
+        s.expect(b"factory\n")
+    for kind, token in enumerate((b"end\n", b"factory\n", b"yield\n", b"revoked\n"), start=2):
+        with live(banner=True, supervised=True, expected=3) as s:
+            s.write(finish(kind))
+            s.expect(token)
+        with live(banner=True) as s:
+            picture(s, right)
+            picture(s, right, (255, 0))
+            s.write(finish(kind))
+            s.expect(token)
+
+    for bad in (dict(session=0), dict(kind=0), dict(kind=6), dict(magic=b"F15W"),
+                dict(version=2), dict(reserved=1), dict(capture=0), dict(route=0),
+                dict(capture=2**64-1), dict(geometry=(288, 150, 1152)),
+                dict(geometry=(1440, 540, 5764)), *(dict(flags=f) for f in (0, 3, 5, 6, 15, 255))):
+        with live(banner=True, reject="input") as s:
+            s.write(banner_record(**bad))
+    with live(banner=True, reject="input") as s:
+        s.write(banner_record(route=now()-1200))
+    with live(banner=True, reject="input") as s:
+        s.write(banner_record(kind=3))  # never accept a payload on a terminal
+    for duplicate in (True, False):
+        with live(banner=True, reject="input") as s:
+            picture(s, left)
+            last = picture(s, left, (0, 255))
+            time.sleep(0.003)
+            # Reject replayed captures and a regressing route immediately.
+            # There is no payload. Waiting for one would emit expired first.
+            s.write(banner_record(capture=last if duplicate else now(),
+                                  route=last if duplicate else last-1))
+    for mismatched in (finish(session=SESSION+1), banner_record(session=SESSION+1)):
+        with live(banner=True, reject="input") as s:
+            picture(s, right)
+            s.write(mismatched)
+    with live(banner=True, reject="input") as s:
+        picture(s, right)
+        picture(s, right, (255, 0))
+        s.write(banner_record() + data["MARKER"])
+        s.proc.stdin.close()
+    with live(banner=True, reject="input") as s:
+        s.write(banner_record(route=now()-800) + b"partial")
+    with live(banner=True, reject="source") as s:
+        picture(s, left)
+        s.expect(b"expired\n")  # no second sample, then retire the idle source
+    print("Visible banners passed. Both layouts, honest clocks, rejection, expiry and four handbacks.")
+
+
 def run(build, work, receiver=None):
     executable = str(receiver or build / "f15-receiver")
     command = [executable, "--stream"]
@@ -105,7 +215,8 @@ def run(build, work, receiver=None):
     info = re.fullmatch(rb"f15-receiver 1 ([0-9a-f]{16}) macOS bench\n", version)
     assert info, version
     build_id = info[1].decode()
-    for args in ([], ["--unknown"], ["--stream", "--pixels"], ["--version", "--announce"],
+    for args in ([], ["--unknown"], ["--banner"], ["--banner", "--supervised"],
+                 ["--stream", "--pixels"], ["--version", "--announce"],
                  ["--stream", "--announce", "other"], ["--stream", "other", "--supervised"]):
         result = subprocess.run([executable, *args], input=b"", capture_output=True, timeout=10, **settings)
         assert result.returncode > 0 and not result.stdout
@@ -137,8 +248,10 @@ def run(build, work, receiver=None):
                 os.close(reader)
 
     @contextmanager
-    def live(*, pixels=False, reject=None, blocked=False, announce=True, supervised=False, expected=0):
+    def live(*, pixels=False, reject=None, blocked=False, announce=True, supervised=False, expected=0, banner=False):
         args = [executable, "--pixels"] if pixels else command
+        if banner:
+            args = [executable, "--banner"]
         if announce:
             args = [*args, "--announce"]
         if supervised:
@@ -147,7 +260,7 @@ def run(build, work, receiver=None):
             try:
                 sender = Sender(proc)
                 if announce:
-                    sender.expect(b"listening 1\n")
+                    sender.expect(b"listening banner 1\n" if banner else b"listening 1\n")
                 yield sender
                 # Keep the writer open unless a test explicitly signals EOF.
                 status = proc.wait(timeout=6)
@@ -170,6 +283,7 @@ def run(build, work, receiver=None):
         if reject and not blocked:
             incident(work, build_id, reject)
 
+    check_banners(live)
     # Original callers still get the plan as the first reply. A startup
     # announcement does not make an already stale route observation fresh.
     with live(announce=False) as s:
