@@ -20,6 +20,12 @@ The target is a BMW X5 F15 with NBT Evo and a 6WA cluster. **No feature has been
 
 > **Before any vehicle work, [record the original My Vehicle list and verify the backup](docs/BACKUPS.md).** Keep a private, dated iDrive backup. Record the active bootmod3 map, slot settings and diagnostic evidence separately. Test the backup and confirm a recovery plan before approving any change.
 
+## Try a Waze turn on your Mac
+
+On macOS 14 or later, run `make -j 4 window-review` and extract the [window review ZIP](docs/WINDOW_REVIEW.md) from `build/`. Open **F15 Window Review** and choose **Try example**. Two generated turns appear and expire. To check the macOS picker without a phone, open **F15 Synthetic Window** and select it in the reviewer. For a live visual check, choose a single CarPlay Simulator window showing Waze at its original 1440 × 540 resolution.
+
+The window reviewer and [banner provider](docs/BANNER_PROVIDER.md) are separate. A window can show a turn even when BMW owns the route. Only a source that independently observes navigation, visibility and priority can use the provider. Neither tool needs ENET.
+
 ## Test existing material privately
 
 These desktop tools work on files you already have. Keep private files outside the checkout and never attach them to public issues. Each guide explains how to interpret incomplete evidence.
@@ -57,7 +63,9 @@ These desktop tools work on files you already have. Keep private files outside t
 | [Nonblocking provider](docs/PROVIDER.md) and [My Vehicle status](docs/MY_VEHICLE.md) | **100% passing · bench** / **Beta · vehicle** | Reads and writes progress independently. The Waze row clears on expiry, takeover or disconnect. A real session owner still needs to supply actual route, screen and picture data. |
 | [Visible Waze banner → F15 symbol](docs/WAZE_F15.md) | **Beta · Mac only** | Two agreeing 1440 × 540 observations in full screen or Dashboard can show an ordinary turn and distance. [Generated cases](docs/WAZE_F15.md#check-dashboard-positions-and-damaged-labels) include all four Dashboard positions. Damaged numbers, overlapping turns and some legible labels stay blank. |
 | [Continuous Waze banner stream](docs/BANNER_STREAM.md) | **100% passing · synthetic Mac tests** / **Beta · recognition** | The Mac reads locally supplied pictures, clears on a layout change or 1.2-second expiry and yields to BMW. It has no connection to the car. [Saved P6 crops](docs/BANNER_EVIDENCE.md) are single-image evidence only. |
-| [Mac installer and rollback](docs/BENCH_INSTALL.md) | **100% passing · bench** | Format 5 trials verify the secondary receiver, banner stream and Waze card before a guarded upgrade. Earlier formats remain available for verification and rollback. The [combined check](docs/BENCH_INSTALL.md#optional-test-on-your-mac) can read a private transfer. |
+| [Waze window review](docs/WINDOW_REVIEW.md) | **Beta · Mac visual check** | System picker for one window, original pixels, two matching pictures and expiry. Tests use synthetic Apple buffers and an offscreen view. A real iPhone session is unverified. |
+| [Banner provider](docs/BANNER_PROVIDER.md) | **100% passing · synthetic Mac tests** / **Beta · live** | An authorized caller can stream padded rows, keep the original timestamps and withdraw an active result on any of four handoffs. No phone or BMW session is supplied. |
+| [Mac installer and rollback](docs/BENCH_INSTALL.md) | **100% passing · bench** | Format 6 adds the banner sender and two offline pages. Trials verify the secondary receiver, banner stream and Waze card before a guarded upgrade. The kit supports rollback to format 5. The [combined check](docs/BENCH_INSTALL.md#optional-test-on-your-mac) can read a private transfer. |
 | [Startup protection](docs/BENCH_INSTALL.md#supervised-starts-and-recovery) | **100% passing · supervised Mac runs** | Three incomplete starts block the next launch. A clean run with a published picture resets the count. No vehicle startup script or boot protection is installed. |
 | [iDrive startup policy](docs/STARTUP_MODEL.md) | **Simulation only · vehicle blocked** | Open the [startup rehearsal](docs/startup.html) locally to try a fourth start, planned restarts and late arrivals on Base and 6WB. The beta.7 guard is absent on both 6WA variants. |
 | [Private backup preflight](docs/PREFLIGHT.md) | **100% passing · offline** | Compare transfer integrity, both framework pairs, saved CarPlay display options and the eight factory menu labels locally. Live screen selection and boot recovery stay unverified. |

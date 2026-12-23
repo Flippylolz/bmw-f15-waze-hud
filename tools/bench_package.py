@@ -27,13 +27,14 @@ def inputs():
         ("build-release", ("f15-receiver", "f15-card", "libf15_carplay.a")),
         ("src", ("f15_carplay_host.h", "f15_rescue.h", "f15_mac_decoder.h",
                  "f15_receiver_reader.h", "f15_receiver_writer.h", "f15_provider.h", "f15_card.h",
-                 "f15_card_stream.h")),
+                 "f15_card_stream.h", "f15_banner_provider.h")),
         ("tools", ("bench_preflight.py", "startup_model.py", "banner_evidence.py")),
         ("tests", ("receiver_check.c", "banner_session.cpp", "banner_fixture.hpp")),
         ("vendor/clusterhud/include", ("clusterhud.h",)),
         ("docs", ("BENCH_INSTALL.md", "CARPLAY_HOST.md", "MAC_DECODER.md", "RECEIVER.md",
                   "PIPE_SDK.md", "PROVIDER.md", "PREFLIGHT.md", "WAZE_F15.md", "cockpit.html",
-                  "STARTUP_MODEL.md", "BANNER_EVIDENCE.md", "BANNER_STREAM.md")),
+                  "STARTUP_MODEL.md", "BANNER_EVIDENCE.md", "BANNER_STREAM.md", "BANNER_PROVIDER.md",
+                  "handover.html", "startup.html")),
         (".", ("SOURCES.md",)),
     ):
         for name in names:
@@ -80,14 +81,19 @@ def assemble():
         require(exe[:8] == struct.pack("<II", 0xfeedfacf, cpu[arch]))
         require(build.encode() in exe)
     require(library.startswith(b"!<arch>\n"))
+    # Refuse a stale SDK or an accidental capture dependency before writing
+    # the ZIP. The installed client checks the real link separately.
+    for symbol in (b"open", b"deadline", b"frame", b"sent", b"read", b"finish", b"abort"):
+        require(b"_f15_banner_provider_" + symbol in library)
     require(("const build = '" + build + "';").encode() in data["cockpit.html"])
     for body in (*programs, library):
-        for marker in (os.fsencode(ROOT), b"/Users/", b"/private/var/", b"__llvm_prf", b"__asan_"):
+        for marker in (os.fsencode(ROOT), b"/Users/", b"/private/var/", b"__llvm_prf", b"__asan_",
+                       b"ScreenCaptureKit", b"f15_window", b"SCShareableContent"):
             require(marker not in body)
     script = read(INSTALLER)
     checker = read(CHECKER)
     origins = read(ROOT / "vendor" / "origins.json")
-    metadata = {"arch": arch, "build": build, "format": 5, "host": "macOS", "minimum": "14.0",
+    metadata = {"arch": arch, "build": build, "format": 6, "host": "macOS", "minimum": "14.0",
                 "vendor_inventory_sha256": sha256(origins).hexdigest(),
                 "checker_sha256": sha256(checker).hexdigest(),
                 "installer_sha256": sha256(script).hexdigest(), "target": "local-bench", "vehicle": False}

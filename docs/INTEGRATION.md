@@ -18,6 +18,10 @@ The [My Vehicle study](MY_VEHICLE.md) covers the N18032I reference, menu evidenc
 
 ## Check the source before touching the car
 
+Start with the [Mac window review](WINDOW_REVIEW.md). It can check whether a visible Waze card produces the expected candidate without connecting to a vehicle. Confirm the full-screen and Dashboard layouts independently. A correct visual match cannot establish who owns guidance. Do not copy a window, guessed priority or locally invented observation into a route session.
+
+For a center screen, the [banner provider](BANNER_PROVIDER.md) handles original padded pictures, partial writes and immediate withdrawal. It requires a distinct authorized caller that knows which app owns navigation, what the screen shows, when the route was observed and when BMW needs the display back. No car connection can supply those facts from a saved software image.
+
 The [provider session](PROVIDER.md) coordinates the [C pipe interfaces](PIPE_SDK.md) for a caller with an independent route observation, screen readback and authorized frame callback. The installed Mac test connects a C99 or C++98 caller to a real receiver process. It sends generated pictures and checks cancellation and handback. An independent display timer must still withdraw an expired picture if the caller stops running.
 
 The [backup check](PREFLIGHT.md) compares saved settings and menu evidence locally. Its center-screen options help size the preview. Only an active session can report the negotiated secondary screen. A successful backup check never supplies a route observation or enables a vehicle install.

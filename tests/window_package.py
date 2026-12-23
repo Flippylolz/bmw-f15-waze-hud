@@ -1,0 +1,94 @@
+"""Check both signed bundles without starting a program or requesting a window."""
+from hashlib import sha256
+from pathlib import Path
+from unittest.mock import patch
+import plistlib
+import runpy
+import subprocess
+import tempfile
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "tools/window_package.py"
+PACK = runpy.run_path(str(SCRIPT))
+
+
+def rejected(operation):
+    try:
+        operation()
+    except ValueError:
+        return
+    raise AssertionError("Unexpected window package accepted")
+
+
+def check():
+    # The first command signs and verifies a round trip through ditto. The
+    # second must produce the same bytes and safely reuse the existing ZIP.
+    runpy.run_path(str(SCRIPT), run_name="__main__")
+    path = PACK["package"]()
+    digest = sha256(path.read_bytes()).hexdigest()
+    assert path.name == "F15-Window-Review-" + digest[:16] + ".zip"
+    with zipfile.ZipFile(path) as archive:
+        assert archive.testzip() is None
+        root = "F15 Window Review/"
+        guide = (ROOT / "docs" / "WINDOW_REVIEW.md").read_bytes()
+        assert archive.read(root + "READ ME.md") == guide
+        executables = []
+        ids = set()
+        for title, name, plist in PACK["APPS"]:
+            prefix = root + title + ".app/Contents/"
+            assert archive.read(prefix + "Info.plist") == (ROOT / "mac" / plist).read_bytes()
+            info = plistlib.loads(archive.read(prefix + "Info.plist"))
+            assert info["CFBundleExecutable"] == name and info["LSMinimumSystemVersion"] == "14.0"
+            ids.add(info["CFBundleIdentifier"])
+            assert archive.read(prefix + "_CodeSignature/CodeResources")
+            assert archive.read(prefix + "Resources/WINDOW_REVIEW.md") == guide
+            binary = prefix + "MacOS/" + name
+            executables.append(binary)
+            assert b"/Users/" not in archive.read(binary)
+            if name == "f15-window":
+                for notice in ("F15-LICENSE", "F15-NOTICE", "WAZE-LICENSE", "WAZE-NOTICE",
+                               "WAZE-FONT-LICENSE", "MAPBOX-NOTICE", "SOURCES.md"):
+                    assert archive.read(prefix + "Resources/" + notice)
+        assert len(ids) == 2
+        assert sorted(f.filename for f in archive.infolist() if f.external_attr >> 16 == 0o100755) == sorted(executables)
+        assert all(f.filename.startswith(root) and ".." not in Path(f.filename).parts for f in archive.infolist())
+
+    state = PACK["assemble"].__globals__
+    with tempfile.TemporaryDirectory(prefix="f15-bad-zip-") as tmp:
+        folder = Path(tmp).resolve()
+        with patch.dict(state, ROOT=folder, assemble=lambda: b"expected"), patch("builtins.print"):
+            test = PACK["package"]()
+            test.write_bytes(b"unexpected")
+            rejected(PACK["package"])
+            assert test.read_bytes() == b"unexpected"
+        alias = folder / "alias"
+        alias.symlink_to(test)
+        rejected(lambda: PACK["checked"](alias))
+    for target, suffix in (("Info.plist", b"bad"), ("f15-window", b"/Users/"),
+                           ("f15-window-fixture", b"__llvm_prf"), ("hudglyphs.h", b"bad")):
+        def altered(file):
+            return suffix if file.name == target else PACK["checked"](file)
+
+        with patch.dict(state, checked=altered):
+            rejected(PACK["assemble"])
+    for command in ("/usr/bin/lipo", "/usr/bin/otool"):
+        def incomplete(program, *args):
+            if program == command and args[0] in ("-archs", "-arch"):
+                return b"x86_64"
+            return PACK["command"](program, *args)
+
+        with patch.dict(state, command=incomplete):
+            rejected(PACK["assemble"])
+    with patch.object(subprocess, "check_output", side_effect=subprocess.CalledProcessError(1, "lipo")):
+        try:
+            runpy.run_path(str(SCRIPT), run_name="__main__")
+        except SystemExit as error:
+            assert "Window package refused" in str(error)
+        else:
+            raise AssertionError("A failed signing command was ignored")
+    print("Window ZIP passed. Both processor families, signatures, notices, permissions and refusal cases.")
+
+
+if __name__ == "__main__":
+    check()

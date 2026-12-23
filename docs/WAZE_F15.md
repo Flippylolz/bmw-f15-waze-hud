@@ -14,7 +14,7 @@ build/f15-card --self-test
 build/f15-card --demo > build/waze-turn.png
 ```
 
-The example shows a **right turn in 100 m**. The self-test makes two synthetic observations, requires a blank after the first, checks the symbol and number after the second and verifies withdrawal on handback. The [format 4 or 5 installer](BENCH_INSTALL.md) repeats that check before approving a candidate. Use the installer’s supervised command for an installed replay.
+The example shows a **right turn in 100 m**. The self-test makes two synthetic observations, requires a blank after the first, checks the symbol and number after the second and verifies withdrawal on handback. The [format 4 through 6 installer](BENCH_INSTALL.md) repeats that check before approving a candidate. Use the installer’s supervised command for an installed replay.
 
 ## How a card is confirmed
 
@@ -37,7 +37,7 @@ The library does not establish that the caller or evidence is trustworthy. Use o
 
 ## Replay two recorded samples
 
-Use the verified format 4 or 5 tools in the extracted kit. The [installer guide](BENCH_INSTALL.md) defines the private parent and reviewed active manifest digest. An input should already have been produced by a trusted local owner with the required evidence. Never fabricate missing observations for a real route.
+Use the verified format 4 through 6 tools in the extracted kit. The [installer guide](BENCH_INSTALL.md) defines the private parent and reviewed active manifest digest. An input should already have been produced by a trusted local owner with the required evidence. Never fabricate missing observations for a real route.
 
 ```sh
 umask 077

@@ -64,7 +64,7 @@ ordinary file into the tool from the repository root.
 python3 -I -B tools/banner_evidence.py < "$HOME/Private/reference.ppm"
 ```
 
-With the authenticated format 5 kit, first set `parent` and `active` as
+With the authenticated format 6 kit, first set `parent` and `active` as
 shown in the [installer guide](BENCH_INSTALL.md#supervised-starts-and-recovery).
 Run the installed copy from the package directory.
 

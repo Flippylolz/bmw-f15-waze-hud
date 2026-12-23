@@ -27,7 +27,7 @@ From the repository root, run the following command with Python 3.
 python3 -I -B tools/startup_model.py base interrupted interrupted interrupted stable
 ```
 
-In the authenticated format 5 kit, set `parent` and `active` as in the
+In the authenticated format 6 kit, set `parent` and `active` as in the
 [installer guide](BENCH_INSTALL.md#supervised-starts-and-recovery). Use the
 installed copy only after verification.
 

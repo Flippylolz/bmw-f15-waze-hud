@@ -8,7 +8,7 @@ A center-screen Waze banner has a [separate SDK](WAZE_F15.md) with a [continuous
 
 ## Try it without a car
 
-Run the [installed self-test](BENCH_INSTALL.md) from a verified format 3, 4 or 5 package. It compiles the bundled `receiver_check.c` against the installed library. The test drives two I420 routes and one H.264 route through the actual Mac receiver. It checks fragmented writes, both deadline bounds, a blank followed by another blank, a silent observation refresh, cancellation and two kinds of takeover. All route and screen observations in that client are synthetic. Never supply them as live evidence.
+Run the [installed self-test](BENCH_INSTALL.md) from a verified format 3 through 6 package. It compiles the bundled `receiver_check.c` against the installed library. The test drives two I420 routes and one H.264 route through the actual Mac receiver. It checks fragmented writes, both deadline bounds, a blank followed by another blank, a silent observation refresh, cancellation and two kinds of takeover. All route and screen observations in that client are synthetic. Never supply them as live evidence.
 
 The cancellation test starts with [native Mac NV12 pictures](MAC_DECODER.md#native-mac-pictures). It checks all 64,800 bytes of each conversion to I420, releases the source buffer and sends the copy through the provider. The competing-display test exercises direct I420 input.
 

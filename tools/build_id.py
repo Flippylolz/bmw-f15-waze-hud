@@ -7,7 +7,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def build_id():
     digest = sha256()
-    files = {ROOT / p for p in ("Makefile", "docs/assets/x5-silver.webp", "docs/assets/f15-waze-turn.png",
+    files = {ROOT / p for p in ("Makefile", "mac/Info.plist", "mac/Fixture.plist",
+                                 "docs/assets/x5-silver.webp", "docs/assets/f15-waze-turn.png",
                                  "vendor/carplay/bar_crop.hpp",
                                  "vendor/carplay/secondary.hpp", "vendor/clusterhud/src/render/f15_6wa.c",
                                  "tests/banner_fixture.hpp", "vendor/f15/src/hudshapes.h",
@@ -16,7 +17,7 @@ def build_id():
     files.update((ROOT / "hmi" / "my-vehicle").glob("*/*.xml"))
     for subtree in ("src", "tools"):
         files.update(p for p in (ROOT / subtree).rglob("*")
-                     if p.suffix in {".c", ".cpp", ".h", ".hpp", ".html"})
+                     if p.suffix in {".c", ".cpp", ".h", ".hpp", ".mm", ".html"})
     for path in sorted(files):
         digest.update(path.relative_to(ROOT).as_posix().encode() + b"\0")
         digest.update(sha256(path.read_bytes()).digest())

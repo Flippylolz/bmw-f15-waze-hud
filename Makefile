@@ -22,14 +22,15 @@ ifeq ($(RELEASE),1)
 endif
 MAC_FRAMEWORKS = -framework VideoToolbox -framework CoreVideo -framework CoreMedia -framework CoreFoundation
 CP_OBJECTS = $(D)/src/f15_carplay_host.o $(D)/$(CH)/src/render/f15_6wa.o \
-    $(D)/src/f15_receiver_reader.o $(D)/src/f15_receiver_writer.o $(D)/src/f15_provider.o $(D)/src/f15_card.o
+    $(D)/src/f15_receiver_reader.o $(D)/src/f15_receiver_writer.o $(D)/src/f15_provider.o \
+    $(D)/src/f15_card.o $(D)/src/f15_banner_provider.o
 BENCH_HUD = $(D)/$(CH)/src/svc/arbiter.o $(D)/$(CH)/src/profile/bmw_f15_6wa.o
 ifeq ($(shell uname -s),Darwin)
   CP_OBJECTS += $(D)/src/f15_mac_decoder.o
 endif
 .PHONY: all test check card check-evidence
 SUITES = controls faults idrive suite host host98 host_rescue deck_view vehicle_dispatch carplay carplay_host carplay_host98 arbiter_compat \
-    receiver_reader receiver_writer provider vehicle_guidance recovery recovery_io \
+    receiver_reader receiver_writer provider banner_provider vehicle_guidance recovery recovery_io visual_review \
     read_banner banner_geometry v6f1 card_distance waze_flow waze_flow_faults waze_card_faults
 all: $(D)/lab $(D)/profiles $(D)/most $(D)/card $(D)/replay $(D)/menu_replay $(D)/f15-card $(addprefix $(D)/,$(SUITES))
 .PHONY: host-lib check-arm
@@ -103,12 +104,13 @@ BUILD_TAGGED = $(D)/tools/receiver.o $(D)/tests/receiver_faults.o $(D)/tools/waz
 $(BUILD_TAGGED): $(D)/f15_build.h
 $(BUILD_TAGGED): COMMON += -include $(D)/f15_build.h
 CARD_OBJECTS = $(D)/src/f15_card.o $(addprefix $(D)/tests/,read_banner.o v6f1.o card_distance.o waze_flow_faults.o banner_geometry.o)
+CARD_OBJECTS += $(D)/src/f15_visual_review.o $(D)/tests/visual_review.o
 # Track the drawing headers even though -MMD omits -isystem dependencies.
 $(CARD_OBJECTS): vendor/ftojke/src/waze_banner.hpp vendor/ftojke/src/waze_font_data.hpp \
     vendor/ftojke/src/kombi_defs.hpp vendor/f15/src/hudshapes.h vendor/f15/src/hudglyphs.h
 # The reader has a local edit. Use -I so Clang emits its coverage counters.
 $(CARD_OBJECTS): COMMON += -ffp-contract=off -Ivendor/ftojke/src -isystem vendor/f15/src
-$(D)/read_banner $(D)/v6f1 $(D)/card_distance $(D)/waze_flow_faults $(D)/banner_geometry: $(D)/%: $(D)/tests/%.o
+$(D)/read_banner $(D)/v6f1 $(D)/card_distance $(D)/waze_flow_faults $(D)/banner_geometry $(D)/visual_review: $(D)/%: $(D)/tests/%.o
 	@$(CXX) $(COMMON) $^ -o $@
 $(D)/tests/banner_positions.o: COMMON += -ffp-contract=off -Ivendor/ftojke/src
 $(D)/waze_flow $(D)/banner_positions: $(D)/%: $(D)/tests/%.o $(D)/libf15_carplay.a
@@ -122,8 +124,15 @@ $(D)/waze_card_faults: $(D)/tests/waze_card_faults.o $(D)/libf15_carplay.a
 	@$(CXX) $(COMMON) $^ -lz -o $@
 $(D)/arbiter_compat: $(D)/tests/arbiter_compat.o $(D)/libf15_carplay.a $(BENCH_HUD)
 	@$(CXX) $(COMMON) $^ -o $@
-$(D)/receiver_reader $(D)/receiver_writer $(D)/provider: $(D)/%: $(D)/tests/%.o $(D)/libf15_carplay.a
+$(D)/receiver_reader $(D)/receiver_writer $(D)/provider $(D)/banner_provider: $(D)/%: $(D)/tests/%.o $(D)/libf15_carplay.a
 	@$(CC) $(COMMON) $^ -o $@
+# Use the C++98 inline definitions shared with the existing Mac SDK. The
+# installed interface and ARM build exercise the same API with plain C99.
+$(D)/src/f15_banner_provider.o $(D)/tests/banner_provider.o: $(D)/%.o: %.c
+	@mkdir -p $(@D)
+	@$(CXX) $(COMMON) -x c++ -std=c++98 -fno-rtti -fno-exceptions -pedantic-errors -MMD -MP -c $< -o $@
+$(D)/banner_owner_session: $(D)/tests/banner_owner_session.o $(D)/libf15_carplay.a
+	@$(CXX) $(COMMON) $^ -o $@
 $(D)/f15-receiver: $(D)/tools/receiver.o $(D)/libf15_carplay.a $(D)/src/f15_recovery_file.o $(BENCH_HUD)
 	@$(CXX) $(COMMON) $^ $(MAC_FRAMEWORKS) -o $@
 $(D)/mac_decoder: $(D)/tests/mac_decoder.o
@@ -131,8 +140,42 @@ $(D)/mac_decoder: $(D)/tests/mac_decoder.o
 $(D)/receiver_faults: $(D)/tests/receiver_faults.o $(D)/libf15_carplay.a $(D)/src/f15_recovery_file.o $(BENCH_HUD)
 	@$(CXX) $(COMMON) $^ $(MAC_FRAMEWORKS) -o $@
 receiver: $(D)/f15-receiver
-receiver-test: receiver $(D)/receiver_faults $(D)/mac_decoder $(D)/card $(D)/replay
+receiver-test: receiver $(D)/receiver_faults $(D)/mac_decoder $(D)/card $(D)/replay $(D)/banner_owner_session
 	@python3 -I -B tests/run.py $(D) --receiver
+	@python3 -I -B tests/banner_owner_session.py $(D)
+
+# The Mac window is visual-only. It links no receiver, vehicle interface or
+# route owner. The kit for an authorized source contains no window capture.
+WINDOW_FLAGS = -fobjc-arc -fblocks -mmacosx-version-min=14.0
+WINDOW_FRAMEWORKS = -framework ScreenCaptureKit -framework CoreGraphics -framework AppKit \
+    -framework Foundation -framework CoreMedia -framework CoreVideo -framework CoreFoundation
+WINDOW_OBJECTS = $(D)/src/f15_visual_review.o $(D)/src/f15_window_source.o $(D)/src/f15_window_sample.o
+$(D)/src/f15_visual_review.o: COMMON += -mmacosx-version-min=14.0
+$(D)/%.o: %.mm
+	@mkdir -p $(@D)
+	@$(CXX) $(COMMON) $(WINDOW_FLAGS) -std=c++14 -MMD -MP -c $< -o $@
+$(D)/window_sample: $(D)/tests/window_sample.o
+$(D)/window_source: $(D)/tests/window_source.o $(D)/src/f15_window_source.o
+$(D)/window_app: $(D)/tests/window_app.o $(D)/tools/window_view.o $(WINDOW_OBJECTS)
+$(D)/f15-window: $(D)/tools/window.o $(D)/tools/window_view.o $(WINDOW_OBJECTS)
+$(D)/window_fixture: $(D)/tests/window_fixture.o $(D)/src/f15_visual_review.o
+$(D)/f15-window-fixture: $(D)/tools/window_fixture.o
+$(D)/window_fixture $(D)/f15-window-fixture:
+	@$(CXX) $(COMMON) $(WINDOW_FLAGS) $^ -framework AppKit -framework Foundation \
+	    -framework CoreGraphics -framework CoreFoundation -o $@
+$(D)/window_sample $(D)/window_source $(D)/window_app $(D)/f15-window:
+	@$(CXX) $(COMMON) $(WINDOW_FLAGS) $^ $(WINDOW_FRAMEWORKS) -o $@
+.PHONY: window-binaries window-review window-test
+window-binaries:
+	@$(MAKE) -B D=build-window_arm64 RELEASE=1 COV=0 SAN=0 CXX="clang++ -arch arm64" \
+	    build-window_arm64/f15-window build-window_arm64/f15-window-fixture
+	@$(MAKE) -B D=build-window_x86_64 RELEASE=1 COV=0 SAN=0 CXX="clang++ -arch x86_64" \
+	    build-window_x86_64/f15-window build-window_x86_64/f15-window-fixture
+window-review: window-binaries
+	@python3 -I -B tools/window_package.py
+window-test: $(D)/window_sample $(D)/window_source $(D)/window_app $(D)/f15-window \
+	     $(D)/window_fixture $(D)/f15-window-fixture
+	@python3 -I -B tests/run.py $(D) --window
 .PHONY: bench-release bench-package
 bench-release:
 	@$(MAKE) -B D=build-release RELEASE=1 COV=0 SAN=0 receiver build-release/f15-card
@@ -193,9 +236,10 @@ ci: ci-macos preview-browser
 ci-macos:
 	@$(MAKE) check-arm
 	@$(MAKE) check-arm-link
-	@$(MAKE) -j 4 D=build-memory SAN=1 verify receiver
+	@$(MAKE) -j 4 D=build-memory SAN=1 verify receiver window-test
 	@$(MAKE) -j 4 D=build-memory SAN=1 receiver-test
-	@$(MAKE) -j 4 video bench-package
+	@$(MAKE) -j 4 video bench-package window-test
+	@$(MAKE) -j 4 window-review
 	@$(MAKE) -j 4 receiver-test
 	@python3 -I -B tests/bench_package.py --stream
 	@python3 -I -B tests/banner_cadence.py
@@ -227,6 +271,7 @@ check-arm-link:
 	@$(CP_LINUX_LINK) tests/receiver_reader.c src/f15_receiver_reader.c -o $(D)/reader-arm-linux
 	@$(CP_LINUX_LINK) tests/receiver_writer.c src/f15_receiver_writer.c -o $(D)/writer-arm-linux
 	@$(CP_LINUX_LINK) tests/provider.c src/f15_provider.c src/f15_receiver_reader.c src/f15_receiver_writer.c -o $(D)/provider-arm-linux
+	@$(CP_LINUX_LINK) tests/banner_provider.c src/f15_banner_provider.c src/f15_receiver_reader.c -o $(D)/banner-provider-arm-linux
 	@$(ZIG) c++ $(CP_LINUX_FLAGS) -std=c++14 -fno-rtti -fno-exceptions \
 	    -c src/f15_host.cpp -o $(D)/vehicle-linux-host.o
 	@$(ZIG) c++ $(CP_LINUX_FLAGS) -std=c++98 -fno-rtti -fno-exceptions \
@@ -244,10 +289,10 @@ check-arm-run: check-arm-link
 	  dir=$$(mktemp -d "$(D)/arm-tests.XXXXXXXX"); \
 	  trap 'for f in "$$dir"/*-arm-linux; do test ! -f "$$f" || unlink "$$f"; done; rmdir "$$dir"' EXIT; \
 	  cp $(D)/carplay-arm-linux $(D)/carplay98-arm-linux $(D)/arbiter-arm-linux "$$dir/"; \
-	  cp $(D)/reader-arm-linux $(D)/writer-arm-linux $(D)/provider-arm-linux $(D)/vehicle-arm-linux "$$dir/"; \
+	  cp $(D)/reader-arm-linux $(D)/writer-arm-linux $(D)/provider-arm-linux $(D)/banner-provider-arm-linux $(D)/vehicle-arm-linux "$$dir/"; \
 	  printf '%s\n' 'FROM scratch' 'COPY *-arm-linux /' 'USER 65534:65534' \
 	    'RUN ["/carplay-arm-linux"]' 'RUN ["/carplay98-arm-linux"]' 'RUN ["/arbiter-arm-linux"]' \
-	    'RUN ["/reader-arm-linux"]' 'RUN ["/writer-arm-linux"]' 'RUN ["/provider-arm-linux"]' 'RUN ["/vehicle-arm-linux"]' | \
+	    'RUN ["/reader-arm-linux"]' 'RUN ["/writer-arm-linux"]' 'RUN ["/provider-arm-linux"]' 'RUN ["/banner-provider-arm-linux"]' 'RUN ["/vehicle-arm-linux"]' | \
 	    docker --context "$$context" buildx build --builder "$$context" --no-cache --network=none \
 	      --progress=plain --platform=linux/arm/v7 --output=type=cacheonly -f - "$$dir"
 $(D)/cockpit.wasm: tools/cockpit.cpp tools/cockpit_menu.hpp src/f15_vehicle_entry.hpp src/f15_vehicle_routes.h \

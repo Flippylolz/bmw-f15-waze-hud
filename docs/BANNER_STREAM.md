@@ -10,7 +10,7 @@ Our Mac code uses the [reviewed reader and F15 artwork](../SOURCES.md) for ordin
 
 | Available input | What to use |
 | --- | --- |
-| Continuous full 1440 × 540 BGRX pictures with original observations | The format 5 stream below |
+| Continuous full 1440 × 540 BGRX pictures with original observations | The stream below with the [format 6 sender](BANNER_PROVIDER.md) |
 | Two independently recorded complete observations | The [offline pair replay](WAZE_F15.md#replay-two-recorded-samples) |
 | One reference picture or a saved RC7 crop | The [P6 inspector](BANNER_EVIDENCE.md) for structure only |
 | Confirmed 288 × 150 secondary navigation pictures | The [secondary provider](PROVIDER.md) |
@@ -20,7 +20,7 @@ Never enlarge a crop, synthesize a second timestamp or switch sources within a s
 
 ## Run the synthetic test
 
-After [verifying the kit](BENCH_INSTALL.md), run the short test with the private parent and the active format 5 manifest digest. The test compiles a local C++ client and uses only generated inputs.
+After [verifying the kit](BENCH_INSTALL.md), run the short test with the private parent and the active format 6 manifest digest. The test compiles a local C++ client and uses only generated inputs.
 
 ```sh
 python3 -I -B bench_check.py "$parent" "$active"

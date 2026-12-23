@@ -21,10 +21,11 @@ CARD_FILES = PROVIDER_FILES + (
     "f15_card.h", "WAZE_F15.md", "WAZE-LICENSE", "WAZE-FONT-LICENSE", "WAZE-NOTICE",
     "F15-LICENSE", "F15-NOTICE", "f15-card",
 )
-FILES = CARD_FILES + (
+STREAM_FILES = CARD_FILES + (
     "f15_card_stream.h", "banner_session.cpp", "banner_fixture.hpp", "startup_model.py",
     "banner_evidence.py", "STARTUP_MODEL.md", "BANNER_EVIDENCE.md", "BANNER_STREAM.md",
 )
+FILES = STREAM_FILES + ("f15_banner_provider.h", "BANNER_PROVIDER.md", "handover.html", "startup.html")
 APP = "f15-carplay-bench"
 MARKER = "current"
 MAX_STARTS = 3
@@ -52,8 +53,14 @@ def schema(names):
         return 3, PROVIDER_FILES
     if names == set(CARD_FILES):
         return 4, CARD_FILES
+    if names == set(STREAM_FILES):
+        return 5, STREAM_FILES
     require(names == set(FILES))
-    return 5, FILES
+    return 6, FILES
+
+
+def manifest_limit(version):
+    return 5120 if version >= 5 else 4096
 
 
 def manifest(data):
@@ -66,7 +73,9 @@ def manifest(data):
         records[name] = {"bytes": len(body), "sha256": hashlib.sha256(body).hexdigest()}
     require(sum(len(value) for value in data.values()) <= MAX_BUNDLE)
     result = json.dumps({"format": version, "files": records}, sort_keys=True, separators=(",", ":"))
-    return (result + "\n").encode("ascii")
+    record = (result + "\n").encode("ascii")
+    require(len(record) <= manifest_limit(version))
+    return record
 
 
 def stamp(info):
@@ -149,7 +158,7 @@ def payload(fd, expected, installed=True):
     names = inventory(fd, len(FILES) + 1)
     require(MANIFEST in names)
     version, files = schema(names - {MANIFEST})
-    record = read(fd, MANIFEST, 5120 if version == 5 else 4096, installed)
+    record = read(fd, MANIFEST, manifest_limit(version), installed)
     require(hashlib.sha256(record).hexdigest() == expected)
     data = {}
     remaining = MAX_BUNDLE

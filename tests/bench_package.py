@@ -42,10 +42,14 @@ def check_script():
     # No modified native data or stale cockpit can pass through the packager.
     for target, suffix in (("cockpit.html", b""), ("f15-receiver", b"__asan_"),
                            ("f15-card", b""), ("f15-card", b"__llvm_prf"),
+                           ("f15-receiver", b"ScreenCaptureKit"), ("f15-card", b"SCShareableContent"),
+                           ("libf15_carplay.a", b"f15_window"), ("libf15_carplay.a", None),
                            ("libf15_carplay.a", b"/private/var/"), (archive.name, b"other")):
         def altered(file):
             body = original(file)
             if file.name == target:
+                if suffix is None:
+                    return body.replace(b"_f15_banner_provider_finish", b"_stale")
                 return body + suffix if suffix else b"old"
             return body
 
@@ -60,22 +64,18 @@ def check_script():
 
 def check_sdk(home, work):
     # Compile fresh consumers using only the verified flat header inventory.
+    # The provider tests exercise the real archive in each dialect without
+    # including a recognizer, a renderer or private C++ types.
     for cxx in (False, True):
         caller = work / "caller.o"
         language = ["c++", "-x", "c++", "-std=c++98"] if cxx else ["cc", "-std=c99"]
-        subprocess.run([*language, "-Wall", "-Wextra", "-Werror", "-pedantic-errors", "-I", str(home),
-                        "-c", str(ROOT / "tests" / "carplay_host.c"), "-o", str(caller)], cwd=work, check=True)
         executable = work / "client"
-        subprocess.run(["c++", str(caller), str(home / "libf15_carplay.a"), "-o", str(executable)],
-                       cwd=work, check=True)
-        subprocess.run([str(executable)], cwd=work, check=True)
-        # A separate C99 or C++98 caller can consume the banner SDK without
-        # including a recognizer, a renderer or any private C++ types.
-        subprocess.run([*language, "-Wall", "-Wextra", "-Werror", "-pedantic-errors", "-I", str(home),
-                        "-c", str(ROOT / "tests" / "card_caller.c"), "-o", str(caller)], cwd=work, check=True)
-        subprocess.run(["c++", str(caller), str(home / "libf15_carplay.a"), "-o", str(executable)],
-                       cwd=work, check=True)
-        subprocess.run([str(executable)], cwd=work, check=True)
+        for source in ("carplay_host.c", "card_caller.c", "banner_provider.c"):
+            subprocess.run([*language, "-Wall", "-Wextra", "-Werror", "-pedantic-errors", "-I", str(home),
+                            "-c", str(ROOT / "tests" / source), "-o", str(caller)], cwd=work, check=True)
+            subprocess.run(["c++", str(caller), str(home / "libf15_carplay.a"), "-o", str(executable)],
+                           cwd=work, check=True)
+            subprocess.run([str(executable)], cwd=work, check=True)
 
 
 def check_timing_labels(home, work):
@@ -409,7 +409,8 @@ def check_runner(target, expected, checker, home, work, stream):
         compiler = launch.call_args_list[1].args[0]
         assert compiler[:3] == ["/usr/bin/c++", "-std=c++14", str(home / "banner_session.cpp")]
         assert compiler[3] == str(home / "libf15_carplay.a")
-        assert compiler[4:-1] == launch.call_args_list[0].args[0][6:-1]
+        assert compiler[4:7] == ["-include", str(home / "f15_banner_provider.h"), "-Wl,-u,_f15_banner_provider_open"]
+        assert compiler[7:-1] == launch.call_args_list[0].args[0][6:-1]
         assert all("pass_fds" not in c.kwargs for c in launch.call_args_list[:2])
         assert all(str(sample) not in str(c) and digest not in str(c)
                    for c in start.call_args_list + launch.call_args_list)
@@ -508,25 +509,32 @@ def check_candidate(checker, source, expected, work, stream):
                 child.wait.return_value = 0
                 child.stdout.read.return_value = b""
                 runpy.run_path(str(tool), run_name="__main__")
-            assert "Mac bench passed." in log.getvalue() and BANNER_PASSED not in log.getvalue()
-            assert start.call_count == 3 and call.call_count == (4 if version == 2 else 5)
+            assert "Mac bench passed." in log.getvalue()
+            assert (BANNER_PASSED in log.getvalue()) == (version == 5)
+            assert start.call_count == (4 if version == 5 else 3)
+            assert call.call_count == {2: 4, 4: 5, 5: 7}[version]
+            assert all("f15_banner_provider" not in str(c) for c in call.call_args_list)
             call.reset_mock()
-            for mode in (("--banner", "--card") if version == 2 else ("--banner",)):
+            for mode in {2: ("--banner", "--card"), 4: ("--banner",), 5: ()}[version]:
                 try:
                     legacy(["--run", parent, digest, mode])
                 except ValueError:
                     continue
                 raise AssertionError("Unsupported legacy launch mode")
             call.assert_not_called()
-            if version == 4:
-                for mode in ([], ["--pixels"], ["--card"]):
+            if version >= 4:
+                modes = [[], ["--pixels"], ["--card"]]
+                if version == 5:
+                    modes.append(["--banner"])
+                for mode in modes:
                     assert legacy(["--run", parent, digest, *mode]) is None
                     assert call.call_args.args[0][-1] == "--supervised"
             assert manage("status", parent, digest) == "READY 0/3"
         return prior, digest
 
     _, pipes = predecessor(2, RULES["PIPE_FILES"])
-    prior, old = predecessor(4, RULES["CARD_FILES"])
+    prior, card = predecessor(4, RULES["CARD_FILES"])
+    prior_stream, old = predecessor(5, RULES["STREAM_FILES"])
     trial = ["--trial", str(source), expected]
     upgrade = ["--upgrade", parent, old, str(source), expected]
     before = (app / RULES["MARKER"]).stat().st_ino
@@ -551,7 +559,7 @@ def check_candidate(checker, source, expected, work, stream):
     with patch.object(subprocess, "run") as launch:
         for bad in (trial[:2], upgrade[:4], [*trial, "--bad"], [*upgrade[:2], expected, *trial[1:]],
                     [*upgrade[:2], "3" * 64, *trial[1:]], [*upgrade[:-1], "4" * 64],
-                    ["--trial", str(prior), old]):
+                    ["--trial", str(prior), card], ["--trial", str(prior_stream), old]):
             execute(bad)
             unchanged()
         with patch.object(platform, "machine", return_value="unknown"):
@@ -622,15 +630,20 @@ def check_candidate(checker, source, expected, work, stream):
     assert manage("rollback", parent, old) == "ACTIVE"
     assert manage("verify", parent, old) == "VERIFIED"
     if stream:
-        # Also run the distributed script with a relative source directory.
+        # Also exercise a direct upgrade from format 4 using the distributed
+        # script with a relative source directory. Retain both predecessors.
+        assert manage("rollback", parent, card) == "ACTIVE"
         completed = subprocess.run([sys.executable, "-I", "-B", str(checker), "--upgrade", parent,
-                                    old, "payload", expected], cwd=checker.parent, text=True,
+                                    card, "payload", expected], cwd=checker.parent, text=True,
                                    capture_output=True, timeout=100, check=True)
         assert completed.stdout.splitlines()[-1] == "UPGRADE_ACTIVE" and not completed.stderr
         assert manage("verify", parent, expected) == "VERIFIED"
+        assert manage("rollback", parent, card) == "ACTIVE"
+        assert manage("verify", parent, card) == "VERIFIED"
         assert manage("rollback", parent, old) == "ACTIVE"
     assert manage("remove", parent, expected) == "REMOVED"
     assert manage("remove", parent, pipes) == "REMOVED"
+    assert manage("remove", parent, card) == "REMOVED"
     assert manage("remove", parent, old) == "REMOVED"
     assert not list(root.iterdir())
     print("Candidate checks passed. Verified trial, refused stale switch, upgraded and rolled back.")
@@ -674,10 +687,17 @@ def check_install(archive, *, stream):
         command("install", "ACTIVE")
         metadata = json.loads((home / "build.json").read_text())
         assert metadata["arch"] == arch and metadata["vehicle"] is False
-        assert metadata["format"] == json.loads((home / "manifest.json").read_text())["format"] == 5
+        assert metadata["format"] == json.loads((home / "manifest.json").read_text())["format"] == 6
         assert 4096 < (home / "manifest.json").stat().st_size <= 5120
+        # A missing local link would otherwise fall back to the online repo.
+        guide = (home / "BENCH_INSTALL.md").read_text()
+        assert all(f"]({name})" in guide for name in ("BANNER_PROVIDER.md", "handover.html", "startup.html"))
+        assert "](f15_banner_provider.h)" in (home / "BANNER_PROVIDER.md").read_text()
+        assert len(RULES["FILES"]) == 46
+        assert {file.name for file in home.iterdir() if file.stat().st_mode & 0o111} == {"f15-receiver", "f15-card"}
         for folder, files in (("tools", ("startup_model.py", "banner_evidence.py")),
-                              ("src", ("f15_card_stream.h",)),
+                              ("src", ("f15_card_stream.h", "f15_banner_provider.h")),
+                              ("docs", ("handover.html", "startup.html")),
                               ("tests", ("banner_session.cpp", "banner_fixture.hpp"))):
             for name in files:
                 assert (home / name).read_bytes() == (ROOT / folder / name).read_bytes()

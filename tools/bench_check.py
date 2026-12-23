@@ -106,9 +106,16 @@ def exercise(install, parent, expected, backup, stream):
         compile_client(["/usr/bin/cc", "-std=c99", "-DF15_TEST_COREVIDEO", str(test), library, "-lc++"], caller)
         banner = where / "banner_session.cpp"
         banner_client = folder / "banner-session"
-        check_banner = json.loads((where / "manifest.json").read_bytes())["format"] == 5
-        if check_banner:
-            compile_client(["/usr/bin/c++", "-std=c++14", str(banner), library], banner_client)
+        version = json.loads((where / "manifest.json").read_bytes())["format"]
+        if version >= 5:
+            # The format 5 client uses the low-level wire protocol. For 6,
+            # also compile the installed header and require the sender symbol
+            # at link time. A stale archive must fail before reserving a start.
+            command = ["/usr/bin/c++", "-std=c++14", str(banner), library]
+            if version == 6:
+                command.extend(["-include", str(where / "f15_banner_provider.h"),
+                                "-Wl,-u,_f15_banner_provider_open"])
+            compile_client(command, banner_client)
         with install["supervised_start"](parent, expected) as healthy:
             settings["pass_fds"] = (healthy.lock_fd,)
             for terminal in ("end", "factory", "yield"):
@@ -116,7 +123,7 @@ def exercise(install, parent, expected, backup, stream):
             if stream:
                 for terminal in ("end", "factory"):
                     playback(where / "f15-receiver", caller, terminal, settings, stream=True)
-            if check_banner:
+            if version >= 5:
                 playback(where / "f15-receiver", banner_client, "banner", settings)
             if (where / "f15-card").is_file():
                 proof = subprocess.run([str(where / "f15-card"), "--self-test"], stdin=subprocess.DEVNULL,
@@ -125,7 +132,7 @@ def exercise(install, parent, expected, backup, stream):
                 require(proof.stdout == b"F15 card passed.\n")
             healthy()
     require(verify("verify", parent, expected) == "VERIFIED")
-    return check_banner
+    return version >= 5
 
 
 def launch(install, args):
@@ -137,8 +144,8 @@ def launch(install, args):
     require(choice in ([], ["--pixels"], ["--card"], ["--banner"]))
     require(install["manage"]("status", parent, expected).startswith("READY "))
     where = Path.cwd() / parent / install["APP"] / expected
-    # Formats 4 and 5 support a neutral no-picture return. Only 5 can
-    # consume a banner stream. Reject incompatible choices before reserving.
+    # Format 4 added a neutral no-picture return and 5 added the banner
+    # stream. Reject incompatible choices before reserving a start.
     require((where / "f15-card").is_file())
     if choice == ["--banner"]:
         require((where / "f15_card_stream.h").is_file())
@@ -188,7 +195,7 @@ def check(args):
         require(manage("install", stage, expected, source) == "ACTIVE")
         folder = Path(stage) / install["APP"] / expected
         meta = json.loads((folder / "build.json").read_bytes())
-        require(meta["format"] == json.loads((folder / "manifest.json").read_bytes())["format"] == 5)
+        require(meta["format"] == json.loads((folder / "manifest.json").read_bytes())["format"] == 6)
         require(meta["arch"] == platform.machine())
         require(meta["target"] == "local-bench" and meta["vehicle"] is False)
         require(meta["installer_sha256"] == sha256(script.read_bytes()).hexdigest())

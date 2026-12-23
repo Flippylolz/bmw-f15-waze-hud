@@ -1,5 +1,12 @@
 # Change log
 
+## Waze window review and live input on the Mac · 2026-12-23
+
+- Added the [Mac reviewer](docs/WINDOW_REVIEW.md) for a single window chosen with the macOS picker. Two generated turns are available without sharing a window. A separate synthetic window exercises the picker without a phone. Both apps support Apple silicon and Intel. The preview has no vehicle output.
+- Added the [banner sender](docs/BANNER_PROVIDER.md) for an application with independent guidance and priority observations. Tested partial transfers, missing replies, expiry and immediate withdrawal against the local receiver.
+- Added the sender, handover worksheet and startup rehearsal to [Mac kit format 6](docs/BENCH_INSTALL.md). The window picker stays separate. The kit can upgrade from and roll back to format 5.
+- The [phone and vehicle checklist](docs/INTEGRATION.md) still requires live Waze evidence, supported display control and a verified recovery path. No iDrive update is included.
+
 ## Continuous Waze input on the Mac · 2026-12-22
 
 - Added a [private stream](docs/BANNER_STREAM.md) for original 1440 × 540 BGRX pictures. It requires two agreeing observations, expires stale guidance and closes on cancellation, BMW priority, competing guidance or loss of permission.

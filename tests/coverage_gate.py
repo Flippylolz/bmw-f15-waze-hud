@@ -23,7 +23,8 @@ BINS = ("lab", "most", "profiles", "card", "fixturegen", "card_faults", "fixture
         "carplay_host", "carplay_host98", "arbiter_compat", "receiver_reader", "receiver_writer",
         "provider", "vehicle_guidance", "mac_decoder", "f15-receiver", "receiver_faults",
         "read_banner", "banner_geometry", "v6f1", "card_distance", "waze_flow", "waze_flow_faults",
-        "waze_card_faults", "f15-card")
+        "waze_card_faults", "f15-card", "banner_provider", "banner_owner_session",
+        "visual_review", "window_sample", "window_source", "window_app", "window_fixture")
 
 
 def require(ok, message):
@@ -168,7 +169,8 @@ def measured_python():
     execute("audit.py")
     execute("build_id.py")
     for suite in ("upstream.py", "refresh_pr.py", "scan_cases.py", "route_check.py", "backup_check.py",
-                  "bench_install.py", "bench_preflight.py", "bench_package.py", "menu_descriptors.py", "menu_profile.py",
+                  "bench_install.py", "bench_preflight.py", "bench_package.py", "window_package.py",
+                  "menu_descriptors.py", "menu_profile.py",
                   "startup_model.py", "banner_evidence.py"):
         runpy.run_path(str((Path("tests") / suite).resolve()), run_name="__main__")
     execute("preview.py", error="Run make preview")
@@ -278,7 +280,7 @@ def run():
     original = Path.cwd()
     with tempfile.TemporaryDirectory(prefix="f15-coverage-") as tmp:
         stage = Path(tmp).resolve()
-        for directory in ("src","tools","tests","docs","hmi","patches","fixtures","vendor"):
+        for directory in ("src","tools","tests","docs","hmi","mac","patches","fixtures","vendor"):
             shutil.copytree(ROOT / directory, stage / directory,
                             ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
         for file in ("Makefile", "SOURCES.md"):
@@ -294,7 +296,8 @@ def run():
                 env.pop(name, None)
             command("make", "-j", "4", "CC=clang", "CXX=clang++", "D=build", "COV=1",
                     "SAN=0", "verify", "build/fixturegen", "build/card_faults", "build/fixture_faults",
-                    "build/replay_faults", "build/cockpit.wasm", "receiver", "bench-release", env=env)
+                    "build/replay_faults", "build/cockpit.wasm", "receiver", "window-test", "bench-release",
+                    "window-binaries", env=env)
             # Run the live deadline checks without competing with other suites.
             command("make", "-j", "4", "CC=clang", "CXX=clang++", "D=build", "COV=1",
                     "SAN=0", "receiver-test", env=env)
@@ -309,7 +312,8 @@ def run():
             members = command("ar", "-t", str(archive), capture=True).splitlines()
             require([m for m in members if not m.startswith("__.SYMDEF")] ==
                     ["f15_carplay_host.o", "f15_6wa.o", "f15_receiver_reader.o",
-                     "f15_receiver_writer.o", "f15_provider.o", "f15_card.o", "f15_mac_decoder.o"], "unexpected SDK member")
+                     "f15_receiver_writer.o", "f15_provider.o", "f15_card.o", "f15_banner_provider.o",
+                     "f15_mac_decoder.o"], "unexpected SDK member")
             redraw = stage / "build" / "redraw"
             (redraw / "fixtures").mkdir(parents=True)
             command(str(stage / "build" / "fixturegen"), cwd=redraw,

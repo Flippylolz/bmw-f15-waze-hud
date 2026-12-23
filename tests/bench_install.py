@@ -42,17 +42,18 @@ def sha(body):
     return hashlib.sha256(body).hexdigest()
 
 
-def package(folder, rev, version=5):
+def package(folder, rev, version=6):
     source = folder / rev
     source.mkdir(mode=0o700)
     inventory = {1: CODE["LEGACY_FILES"], 2: CODE["PIPE_FILES"],
-                 3: CODE["PROVIDER_FILES"], 4: CODE["CARD_FILES"], 5: CODE["FILES"]}[version]
+                 3: CODE["PROVIDER_FILES"], 4: CODE["CARD_FILES"],
+                 5: CODE["STREAM_FILES"], 6: CODE["FILES"]}[version]
     data = {name: (rev + "\0" + name).encode("ascii") for name in inventory}
     files = {k: {"bytes": len(v), "sha256": sha(v)} for k, v in data.items()}
     manifest = json.dumps({"format": version, "files": files}, sort_keys=True, separators=(",", ":"))
     record = (manifest + "\n").encode("ascii")
     assert CODE["manifest"](data) == record
-    assert (4096 < len(record) <= 5120) if version == 5 else len(record) <= 4096
+    assert (4096 < len(record) <= 5120) if version >= 5 else len(record) <= 4096
     for name, body in {**data, "manifest.json": record}.items():
         (source / name).write_bytes(body)
     return source, sha(record)
@@ -542,7 +543,7 @@ def bad_source(parent, app, source, digest):
     manifest = source / "manifest.json"
     original = manifest.read_bytes()
     for bad in (b"", b"x" * 5121, original + b"\n", original.replace(b'"bytes":', b'"bytes":0,"bytes":'),
-                original.replace(b'"format":5', b'"format":4'), original.replace(b"LICENSE", b"../name")):
+                original.replace(b'"format":6', b'"format":5'), original.replace(b"LICENSE", b"../name")):
         assert bad != original
         manifest.write_bytes(bad)
         check("install", parent, source, sha(bad))
@@ -776,7 +777,8 @@ def previous_builds(base, parent, app, newer):
     pipes = package(base, "pipes", version=2)
     provider = package(base, "provider", version=3)
     card = package(base, "card", version=4)
-    builds = (legacy, pipes, provider, card, newer)
+    stream = package(base, "stream", version=5)
+    builds = (legacy, pipes, provider, card, stream, newer)
     for build in builds:
         check("install", parent, *build, expect="ACTIVE")
     for _, digest in builds:
@@ -792,6 +794,7 @@ def previous_builds(base, parent, app, newer):
          "F15-LICENSE", "F15-NOTICE", "f15-card"),
         ("f15_card_stream.h", "banner_session.cpp", "banner_fixture.hpp", "startup_model.py",
          "banner_evidence.py", "STARTUP_MODEL.md", "BANNER_EVIDENCE.md", "BANNER_STREAM.md"),
+        ("f15_banner_provider.h", "BANNER_PROVIDER.md", "handover.html", "startup.html"),
     ), 1):
         older, _ = builds[rev - 1]
         updated, _ = builds[rev]
@@ -811,12 +814,42 @@ def previous_builds(base, parent, app, newer):
         check("install", parent, older, sha(changed))
         (older / "manifest.json").write_bytes(record)
         assert snapshot(parent) == baseline
+    # Verify a retained sender's extra files even when an older version is active.
+    check("rollback", parent, stream[1], expect="ACTIVE")
+    for name in set(CODE["FILES"]) - set(CODE["STREAM_FILES"]):
+        extra = app / newer[1] / name
+        body = extra.read_bytes()
+        extra.write_bytes(body + b"bad")
+        check("verify", parent, stream[1])
+        check("rollback", parent, newer[1])
+        assert (app / "current").read_text() == stream[1] + "\n"
+        extra.write_bytes(body)
+    check("rollback", parent, newer[1], expect="ACTIVE")
     for _, digest in builds:
         check("remove", parent, digest, expect="REMOVED")
     assert not app.exists()
 
 
+def manifest_bounds():
+    # At most 13 of these 46 byte counts can need seven digits when all
+    # others need six. Even at that boundary, keep the format 5 read cap.
+    large, medium = b"x" * 1_000_000, b"x" * 100_000
+    data = {name: large if i < 13 else medium for i, name in enumerate(CODE["FILES"])}
+    assert len(data) == 46 and sum(map(len, data.values())) <= CODE["MAX_BUNDLE"]
+    record = CODE["manifest"](data)
+    assert 5100 < len(record) <= 5120
+    for version in range(1, 7):
+        assert CODE["manifest_limit"](version) == (5120 if version >= 5 else 4096)
+    with patch.dict(SCOPE, manifest_limit=lambda version: len(record) - 1):
+        try:
+            CODE["manifest"](data)
+        except ValueError:
+            return
+        raise AssertionError("Installer produced a manifest beyond its read limit")
+
+
 if __name__ == "__main__":
+    manifest_bounds()
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp).resolve()
         parent = base / "private"
@@ -826,7 +859,9 @@ if __name__ == "__main__":
         first, second, third = (package(base, name) for name in ("alpha", "beta", "gamma"))
         originals = [snapshot(root) for root, _ in (first, second, third)]
         guarded_install(base, parent, app, first, second)
-        managed_starts(parent, app, package(base, "guard-card", version=4), second)
+        guarded_stream = package(base, "guard-stream", version=5)
+        managed_starts(parent, app, package(base, "guard-card", version=4), guarded_stream)
+        managed_starts(parent, app, guarded_stream, second)
         staged_starts(parent, app, first, second)
         no_image_starts(parent, app, first)
         interrupted_starts(parent, app, first)

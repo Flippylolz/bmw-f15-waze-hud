@@ -67,3 +67,13 @@ The second issue attachment was inspected as data. Its archive SHA-256 was `cf3c
 [Hauteknits’ F15 notes](https://github.com/Hauteknits/BMW-iDrive6-CarPlay-HUD/blob/d04aaa4d78ced944ed0b40117de3a3e63947f638/f15/NOTES.md) document a separate experiment in F-series guidance.
 
 The [iDriveDeck prerelease installer-v0.7.20](https://github.com/inotbarnacle/iDriveDeck/tree/ce31e123ec4a20b44a8579f2da3d5a0af8463de1) defines the application, action and text-model numbers used by our [menu adapter](docs/IDRIVE.md). Its [EngineCodes output](https://github.com/inotbarnacle/iDriveDeck/blob/ce31e123ec4a20b44a8579f2da3d5a0af8463de1/source/native/src/workers/engine_codes_worker.c#L127-L147) defines the read-only text import. The controllers, adapter, [C interface](docs/NATIVE_HOST.md), parser and browser simulator were implemented here. Neither project supplies a runtime dependency. Our [My Vehicle XML](docs/MY_VEHICLE.md), [route generator](tools/menu_descriptors.py), display callbacks and synthetic dispatcher tests were authored here. The optional [profile comparison](docs/MENU_PROFILE.md) uses the two published N18032I digests as factual reference data. We distribute no iDriveDeck source, manifests, executables or proprietary framework files. Changes to these reference contracts need separate review and are outside the three vendored release channels.
+
+## Mapbox drawing notice for binary packages
+
+Copyright (c) 2014-2020, Mapbox
+Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted,
+provided that the above copyright notice and this permission notice appear in all copies.
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR
+CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT,
+NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.

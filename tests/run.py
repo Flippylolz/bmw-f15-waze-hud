@@ -47,9 +47,30 @@ def run():
         raise RuntimeError("The included synthetic input frames have changed.")
     suites = ("controls", "faults", "idrive", "suite", "host", "host98", "host_rescue",
               "deck_view", "vehicle_dispatch", "carplay", "carplay_host", "carplay_host98", "arbiter_compat",
-              "receiver_reader", "receiver_writer", "provider", "vehicle_guidance", "recovery", "recovery_io",
+              "receiver_reader", "receiver_writer", "provider", "banner_provider", "vehicle_guidance",
+              "recovery", "recovery_io", "visual_review",
               "read_banner", "banner_geometry", "v6f1", "card_distance", "waze_flow", "waze_flow_faults",
               "waze_card_faults")
+    if sys.argv[2:] == ["--window"]:
+        # Exercise only test doubles and generated video. Never ask a CI machine
+        # for a window. The actual program is inspected without launching it.
+        for app in (build / "f15-window", build / "f15-window-fixture"):
+            check_imports(app)
+            symbols = subprocess.check_output(["nm", "-g", str(app)], text=True)
+            for token in ("f15_provider_", "f15_banner_provider_", "f15_cp_", "f15_card_",
+                          "f15_rx_", "f15_read_", "f15_host_", "SCShareableContent", "AVCaptureDevice"):
+                if token in symbols:
+                    raise RuntimeError(f"Unexpected link in {app.name}: {token}")
+            frameworks = subprocess.check_output(["otool", "-L", str(app)], text=True)
+            if ("ScreenCaptureKit" in frameworks) != (app.name == "f15-window"):
+                raise RuntimeError(f"Incorrect window sharing dependency in {app.name}")
+        with tempfile.TemporaryDirectory(dir=build, prefix="window-tests-") as tmp:
+            for name in ("window_sample", "window_source", "window_app", "window_fixture"):
+                check_imports(build / name)
+                if "LLVM_PROFILE_FILE" in env:
+                    env["LLVM_PROFILE_FILE"] = str(profiles / (name + "-%m-%p.profraw"))
+                subprocess.run([str(build / name)], check=True, env=env, cwd=tmp, timeout=60)
+        return
     if sys.argv[2:] == ["--receiver"]:
         with tempfile.TemporaryDirectory(dir=build, prefix="pipe-suite-") as tmp:
             for exe in ("mac_decoder", "receiver_faults", "f15-receiver"):

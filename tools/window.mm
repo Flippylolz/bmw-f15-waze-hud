@@ -1,0 +1,341 @@
+// Standalone macOS review. A window is never a route observation. This
+// process only links a visual reader and the Apple window and UI frameworks.
+#import "window_view.h"
+#import "f15_window_source.h"
+#include "banner_fixture.hpp"
+#include <algorithm>
+#include <cstring>
+
+namespace {
+using Clock = uint64_t (*)(void);
+
+bool offset(NSString *text, uint32_t &out) {
+    if (!text.length || text.length > 4) return false;
+    out = 0;
+    for (NSUInteger i = 0; i < text.length; ++i) {
+        const unichar c = [text characterAtIndex:i];
+        if (c < '0' || c > '9') return false;
+        out = 10 * out + c - '0';
+    }
+    return true;
+}
+
+void menu() {
+    NSMenu *bar = [NSMenu new];
+    NSMenuItem *app = [bar addItemWithTitle:@"" action:nullptr keyEquivalent:@""];
+    app.submenu = [NSMenu new];
+    [app.submenu addItemWithTitle:@"Quit F15 Window Review" action:@selector(terminate:) keyEquivalent:@"q"];
+    NSMenuItem *edit = [bar addItemWithTitle:@"Edit" action:nullptr keyEquivalent:@""];
+    edit.submenu = [[NSMenu alloc] initWithTitle:@"Edit"];
+    [edit.submenu addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
+    [edit.submenu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
+    [edit.submenu addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
+    [edit.submenu addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
+    NSApp.mainMenu = bar;
+}
+} // namespace
+
+@interface F15ReviewController : NSWindowController <NSApplicationDelegate, NSWindowDelegate, NSTextFieldDelegate>
+@property(readonly) F15ReviewPanel *panel;
+- (instancetype)initWithClock:(Clock)clock sourceClass:(Class)sourceClass;
+@end
+
+@implementation F15ReviewController {
+    Clock _now;
+    Class _sourceClass;
+    F15WindowSource *_source;
+    NSTimer *_timer;
+    uint64_t _generation, _acceptedAfter, _expires, _demoStart;
+    NSInteger _demoStep;
+    uint64_t _lastSample;
+    NSUInteger _checked, _full, _dashboard, _expired;
+    f15_visual_review _review;
+    f15_window_spec _spec;
+    BOOL _accepted;
+    uint8_t _pixels[F15_WINDOW_BYTES];
+}
+
+- (instancetype)initWithClock:(Clock)clock sourceClass:(Class)sourceClass {
+    F15ReviewPanel *panel = [F15ReviewPanel new];
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:panel.frame
+        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable
+        backing:NSBackingStoreBuffered defer:NO];
+    self = [super initWithWindow:window];
+    _panel = panel;
+    _sourceClass = sourceClass;
+    _now = clock;
+    window.releasedWhenClosed = NO;
+    window.appearance = panel.appearance;
+    window.title = @"F15 Window Review";
+    window.contentView = panel;
+    window.delegate = self;
+    window.restorable = NO;
+    [window center];
+    for (NSButton *button in @[panel.choose, panel.stop, panel.example, panel.apply]) button.target = self;
+    panel.choose.action = @selector(choose:);
+    panel.example.action = @selector(example:);
+    panel.stop.action = @selector(stop:);
+    panel.apply.action = @selector(apply:);
+    panel.left.delegate = panel.top.delegate = self;
+    panel.left.target = panel.top.target = self;
+    panel.left.action = panel.top.action = @selector(apply:);
+    [self detach];
+    [_panel message:@"Ready to review" detail:@"Try two example turns or choose a window showing Waze in CarPlay Simulator."];
+    return self;
+}
+
+- (void)applicationDidFinishLaunching:(NSNotification *)notification {
+    menu();
+    NSNotificationCenter *workspace = NSWorkspace.sharedWorkspace.notificationCenter;
+    for (NSString *name in @[NSWorkspaceWillSleepNotification, NSWorkspaceScreensDidSleepNotification,
+                              NSWorkspaceSessionDidResignActiveNotification])
+        [workspace addObserver:self selector:@selector(stop:) name:name object:nil];
+    [self showWindow:nil];
+}
+
+- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app { return YES; }
+- (void)windowWillMiniaturize:(NSNotification *)notification { [self stop:nil]; }
+- (void)applicationWillHide:(NSNotification *)notification { [self stop:nil]; }
+- (void)windowWillClose:(NSNotification *)notification { [self detach]; }
+- (void)applicationWillTerminate:(NSNotification *)notification {
+    [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
+    [self detach];
+}
+
+- (void)resetReader {
+    _expires = 0;
+    f15_visual_reset(&_review);
+    std::memset(_pixels, 0, sizeof _pixels);
+}
+
+- (void)detach {
+    ++_generation;
+    [_timer invalidate];
+    _timer = nil;
+    [_source stop];
+    _source = nil;
+    _demoStart = _acceptedAfter = 0;
+    _spec = {};
+    _accepted = NO;
+    [self resetReader];
+    [_panel source:@"Stopped" active:NO];
+    [_panel area:_spec adjustable:NO];
+    [_panel message:@"Review stopped" detail:@"The preview has cleared. Start a new review to examine another window."];
+}
+
+- (void)stop:(id)sender { [self detach]; }
+
+- (void)totals {
+    [_panel checked:_checked full:_full dashboard:_dashboard expired:_expired];
+}
+
+- (void)begin:(NSString *)label {
+    [self detach];
+    _checked = _full = _dashboard = _expired = _lastSample = 0;
+    [self totals];
+    [_panel source:label active:YES];
+    _timer = [NSTimer timerWithTimeInterval:0.05 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
+    [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
+}
+
+- (void)choose:(id)sender {
+    [self begin:@"Choosing a window"];
+    [_panel message:@"Choose one window" detail:@"Select CarPlay Simulator in the macOS picker. You can stop sharing at any time."];
+    _source = [_sourceClass new];
+    const uint64_t session = _generation;
+    __weak F15ReviewController *owner = self;
+    [_source pickExcludingWindow:self.window.windowNumber
+        ready:^(uint32_t w, uint32_t h, double scale) {
+            F15ReviewController *target = owner;
+            if (target && session == target->_generation)
+                [target ready:w height:h scale:scale];
+        } frame:^(CMSampleBufferRef sample) {
+            F15ReviewController *target = owner;
+            if (target && session == target->_generation)
+                [target receive:sample];
+        } ended:^(F15WindowEnd reason) {
+            F15ReviewController *target = owner;
+            if (target && session == target->_generation) [target ended:reason];
+        }];
+}
+
+- (void)ended:(F15WindowEnd)reason {
+    [self detach];
+    switch (reason) {
+        case F15WindowCancelled:
+            [_panel message:@"No window selected" detail:@"Sharing was cancelled. Try the example without sharing anything."];
+            break;
+        case F15WindowUnsupported:
+            [_panel message:@"Unsupported window" detail:@"Choose one simulator window up to 4096 × 2160 pixels."];
+            break;
+        case F15WindowFailed:
+            [_panel message:@"Sharing unavailable" detail:@"macOS could not start a window stream. Check the simulator and try again."];
+            break;
+        default: // Revoked or an unknown end reason. Forget the session.
+            [_panel message:@"Sharing ended" detail:@"The selection or access changed. Choose the window again to resume."];
+            break;
+    }
+}
+
+- (void)controlTextDidChange:(NSNotification *)notification {
+    if (!_panel.apply.enabled) return;
+    _accepted = NO;
+    [self resetReader];
+    [_panel message:@"Area changed" detail:@"Review is paused. Apply the new offsets to begin with two fresh pictures."];
+}
+
+- (void)apply:(id)sender {
+    if (!_panel.apply.enabled) return;
+    f15_window_spec area = _spec;
+    [self resetReader];
+    _accepted = NO;
+    if (!offset(_panel.left.stringValue, area.x) || !offset(_panel.top.stringValue, area.y) ||
+        !f15_window_crop_fits(&area)) {
+        [_panel message:@"Area outside window" detail:@"Enter whole numbers that leave 1440 × 540 pixels inside the selected window."];
+        return;
+    }
+    _accepted = YES;
+    _acceptedAfter = _now();
+    _spec = area;
+    [_panel area:_spec adjustable:YES];
+    [_panel message:@"Area applied" detail:@"Waiting for new pictures. Keep the Waze card visible in the selected area."];
+}
+
+// A title bar is common. Do not silently resize the window or infer an image
+// origin from its size. Confirm an explicit crop before inspecting any pixels.
+- (void)ready:(uint32_t)w height:(uint32_t)h scale:(double)scale {
+    _spec = {w,h,scale,0,0};
+    if (!f15_window_crop_fits(&_spec)) {
+        [self detach];
+        [_panel message:@"Window too small" detail:[NSString stringWithFormat:
+            @"This window is %@. The reader needs a native 1440 × 540 CarPlay image.", F15Dimensions(w,h)]];
+        return;
+    }
+    [_panel source:@"Sharing one window" active:YES];
+    _accepted = w == F15_WINDOW_WIDTH && h == F15_WINDOW_HEIGHT;
+    _acceptedAfter = _now();
+    [_panel area:_spec adjustable:!_accepted];
+    if (_accepted) [_panel message:@"Waiting for pictures" detail:@"Keep the selected window visible. Two fresh pictures are needed."];
+    else [_panel message:@"Set the image area" detail:@"Exclude the toolbar and borders. Apply the offsets before checking a turn."];
+}
+
+- (void)receive:(CMSampleBufferRef)sample {
+    f15_window_spec request = _spec;
+    // Force a bounds-only check while editing. The sample adapter copies no
+    // input in this state and can still signal a stopped or resized stream.
+    if (!_accepted) request.x = _spec.width;
+    const auto frame = f15_window_sample(sample, &request, _pixels, sizeof _pixels);
+    switch (frame.status) {
+        case F15_WINDOW_FRAME:
+            if (frame.captured_ms > _acceptedAfter)
+                [self inspect:_pixels time:frame.captured_ms];
+            std::memset(_pixels, 0, sizeof _pixels);
+            return;
+        case F15_WINDOW_CROP:
+        case F15_WINDOW_IDLE:
+            [self expire];
+            return;
+        case F15_WINDOW_WAIT:
+            // A restarted producer may deliver queued samples from before
+            // this boundary. Do not let them confirm the previous turn.
+            _acceptedAfter = std::max(_acceptedAfter, _now());
+            [self resetReader];
+            if (_accepted) [_panel message:@"Waiting for pictures" detail:@"Keep the CarPlay window visible while sharing starts."];
+            return;
+        case F15_WINDOW_RESIZED:
+            [self detach];
+            [_panel message:@"Window size changed" detail:@"Scaling or resizing can change a distance. Start again at the original size."];
+            return;
+        case F15_WINDOW_LOST:
+            [self ended:F15WindowRevoked];
+            return;
+        default:
+            [self detach];
+            [_panel message:@"Picture unavailable" detail:@"The window did not provide a complete, timed image in the expected format."];
+            return;
+    }
+}
+
+- (void)display:(f15_visual_result)result {
+    if (result.status == F15_VISUAL_ERROR || result.status == F15_VISUAL_INVALID)
+        [self detach];
+    if (result.status == F15_VISUAL_EXPIRED) {
+        ++_expired;
+        [self totals];
+    }
+    _expires = result.expires_ms;
+    [_panel show:result];
+}
+
+- (void)inspect:(const uint8_t *)image time:(uint64_t)time {
+    // A slow recognition pass must not make an old window picture current.
+    const uint64_t session = _generation;
+    [self expire];
+    if (session != _generation) return;
+    f15_visual_push(&_review, _now(), time, image, F15_WINDOW_BYTES);
+    const auto result = f15_visual_tick(&_review, _now());
+    [self display:result];
+    if (session != _generation) return;
+    if (time > _lastSample) {
+        _lastSample = time;
+        ++_checked;
+        if (result.status == F15_VISUAL_READY) {
+            if (result.layout == F15_VISUAL_FULL) ++_full;
+            else ++_dashboard;
+        }
+        [self totals];
+    }
+    [self expire];
+}
+
+- (void)expire {
+    if (_expires) {
+        const auto result = f15_visual_tick(&_review, _now());
+        if (!result.expires_ms) [self display:result];
+    }
+}
+
+- (void)example:(id)sender {
+    [self begin:@"Synthetic example"];
+    _demoStart = _now();
+    if (!_demoStart) {
+        [self detach];
+        [_panel message:@"Clock unavailable" detail:@"The Mac could not supply a display clock. Start a new example to retry."];
+        return;
+    }
+    _demoStep = -1;
+    [_panel area:{F15_WINDOW_WIDTH, F15_WINDOW_HEIGHT, 1, 0, 0} adjustable:NO];
+    [self tick:nil];
+}
+
+- (void)tick:(NSTimer *)timer {
+    [self expire];
+    if (!_demoStart) return;
+    // Feed the same visual reader as a window. Each 4 s segment gives
+    // five observations, then a pause long enough to show expiry.
+    const uint64_t elapsed = _now() - _demoStart;
+    if (elapsed >= 8000) {
+        [self detach];
+        [_panel message:@"Example complete" detail:@"Two simulated turns and two gaps. Choose a window to check the real layout."];
+        return;
+    }
+    const NSInteger step = NSInteger(elapsed / 500);
+    if (step == _demoStep || step % 8 >= 5) return;
+    _demoStep = step;
+    const bool first = step < 8;
+    auto sample = f15card_test::Banner(first, !first);
+    [self inspect:sample.data() time:_demoStart + step*500];
+}
+@end
+
+int main() {
+    @autoreleasepool {
+        NSApplication *app = NSApplication.sharedApplication;
+        F15ReviewController *controller = [[F15ReviewController alloc]
+            initWithClock:f15_window_now_ms sourceClass:F15WindowSource.class];
+        app.delegate = controller;
+        [app run];
+        [controller close];
+    }
+    return 0;
+}
