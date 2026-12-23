@@ -255,8 +255,10 @@ def measured_preview():
             continue
         raise SystemExit("Untrusted or incomplete preview script accepted")
     measure_script("preview", page)
+    measure_script("startup", Path("docs/startup.html").read_text(encoding="utf-8"))
     command("node", "tests/wasm.cjs")
     measure_script("cockpit", Path("docs/cockpit.html").read_text(encoding="utf-8"))
+    measure_script("handover", Path("docs/handover.html").read_text(encoding="utf-8"))
 
 
 def measure_script(name, page):
@@ -323,6 +325,7 @@ def run():
                                  env=dict(env, LLVM_PROFILE_FILE=str(p / (binary + "-%m-%p.profraw"))))
                 print(output.strip().splitlines()[-1])
             measured_python()
+            command("node", "--test", "tests/browser_exit.test.cjs")
             measured_preview()
             measured_native()
             print("100% coverage gate passed. No missing files or missed executable lines.")

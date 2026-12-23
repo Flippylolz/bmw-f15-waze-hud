@@ -17,7 +17,7 @@ LEFT = b"P6\n# crop 110 0 1440 540\n560 280\n255\n"
 RIGHT = b"P6\n# crop 876 0 1440 540\n564 280\n255\n"
 
 
-def check(stream, expected=None, *, args=(), cli=False):
+def run(stream, args, cli):
     out, err = io.StringIO(), io.StringIO()
     with redirect_stdout(out), redirect_stderr(err), \
             patch.object(sys, "argv", [str(TOOL), *args]), \
@@ -29,9 +29,13 @@ def check(stream, expected=None, *, args=(), cli=False):
                 code = error.code
         else:
             code = MAIN()
-    assert code == (0 if expected else 2)
+    assert not err.getvalue()
+    return code, out.getvalue()
+
+
+def check(stream, expected=None, *, args=(), cli=False):
     prefix = f"SINGLE_IMAGE_ONLY {expected}" if expected else "INVALID"
-    assert out.getvalue() == f"{prefix} {LIMITS}" and not err.getvalue()
+    assert run(stream, args, cli) == (0 if expected else 2, f"{prefix} {LIMITS}")
 
 
 def references(path):
@@ -116,10 +120,129 @@ def unsafe(path):
             check(SimpleNamespace(fileno=stream.fileno, read=read))
 
 
+def pair(stream, code=0, *, reason="", flags="declared", first="fresh", second="fresh",
+         route="advanced", capture="advanced", window="open", pixels="identical", cli=False):
+    if code == 2:
+        detail = f"reason={reason} " if reason else ""
+        expected = f"INVALID {detail}{LIMITS}"
+    else:
+        status = "PAIR_TIMING_ONLY" if code == 0 else "PAIR_BLOCKED"
+        expected = (f"{status} flags={flags} first={first} second={second} "
+                    f"route={route} capture={capture} window={window} "
+                    f"pixels={pixels if code == 0 else 'skipped'} "
+                    "evidence=unverified handover=unverified guidance=withheld\n")
+    result = run(stream, ("--pair",), cli)
+    assert result == (code, expected), (result, expected)
+
+
+def pairs(path):
+    # Use the independent binary CLI fixtures. Only the unused channel differs.
+    fixtures = runpy.run_path(str(Path(__file__).with_name("waze_cli.py")))
+    header, size = fixtures["header"], fixtures["FRAME_SIZE"]
+    first = b"\x03\x02\x01\x00" * (size // 4)
+    second = b"\x03\x02\x01\xff" * (size // 4)
+    sample = header() + first + second
+    for data in (b"", header(), sample[:-1], sample + b"\x00"):
+        path.write_bytes(data)
+        with path.open("rb") as stream:
+            pair(stream, 2, reason="pair-size")
+    path.write_bytes(sample)
+    with path.open("rb") as stream:
+        pair(stream, cli=True)
+        stream.seek(1)
+        pair(stream, 2)
+    assert path.read_bytes() == sample
+    # Differences in any B, G or R count, including the final short block.
+    for offset in (0, 65536 + 1, size - 2):
+        with path.open("r+b") as output:
+            output.seek(48 + size + offset)
+            output.write(b"\x04")
+        with path.open("rb") as stream:
+            pair(stream, pixels="different")
+            assert stream.tell() == len(sample)
+        with path.open("r+b") as output:
+            output.seek(48 + size + offset)
+            output.write(second[offset:offset+1])
+
+    def example(prefix, code, **expected):
+        with path.open("r+b") as output:
+            output.write(prefix)
+        before = path.stat()
+        with path.open("rb") as stream:
+            pair(stream, code, **expected)
+        assert path.stat().st_mtime_ns == before.st_mtime_ns
+
+    for prefix in (header(magic=b"F15B"), header(version=2), header(reserved=1),
+                   header(session=0), header(flags=8), header(flags=255)):
+        example(prefix, 2, reason="pair-header")
+    for bits, names in enumerate(("waze+visibility+permission", "visibility+permission",
+                                  "waze+permission", "permission", "waze+visibility",
+                                  "visibility", "waze")):
+        example(header(flags=bits), 1, flags="missing-" + names)
+
+    limit = (1 << 64) - 1
+    example(header(times=(1, 1, 1, 1200)), 0, route="repeated")
+    example(header(times=(9, 1100, 10, 1208)), 0)
+    example(header(times=(2**32-1, 2**32, 2**32+1, 2**32+2)), 0)
+    example(header(times=(limit-1201, limit-1201, limit-1200, limit-2)), 0)
+    # Individual clocks can be fresh, yet outside the common window.
+    example(header(times=(9, 1100, 11, 1209)), 1, window="expired", cli=True)
+    example(header(times=(1, 1, 1501, 1501)), 1, window="expired")
+    for times, changes in (
+        ((0, 1, 2, 2), dict(first="missing")),
+        ((1, 0, 2, 2), dict(first="missing")),
+        ((1, 1, 0, 2), dict(second="missing", route="regressed")),
+        ((1, 1, 2, 0), dict(second="missing", capture="regressed")),
+        ((2, 1, 3, 3), dict(first="future-route")),
+        ((1, 1, 3, 2), dict(second="future-route")),
+        ((2, 2, 1, 3), dict(route="regressed")),
+        ((1, 2, 2, 2), dict(capture="repeated")),
+        ((1, 3, 2, 2), dict(capture="regressed")),
+        ((1, 1201, 1202, 1202), dict(first="expired")),
+        ((1, 1, 2, 1202), dict(second="expired")),
+        ((1, 1, limit-1199, limit), dict(second="overflow")),
+    ):
+        example(header(times=times), 1, window="blocked", **changes)
+
+    # A missing declaration skips image comparison. Truncation, a late append
+    # or a same-size modification invalidates the whole summary.
+    for failure in ("permission", "seek", "short", "late-short", "extra", "modified"):
+        with path.open("r+b") as output:
+            output.write(header(flags=3 if failure == "permission" else 7))
+        with path.open("rb") as stream:
+            def read(count):
+                assert 0 < count <= 65536
+                block = stream.read(count)
+                if failure == "permission":
+                    assert count in (48, 1)
+                if failure == "short" and count == 65536:
+                    return block[:-1]
+                if failure == "late-short" and stream.tell() == len(sample) and count > 1:
+                    return None
+                if failure == "extra" and count == 1:
+                    return b"x"
+                if failure == "modified" and count == 1:
+                    info = path.stat()
+                    os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns - 1_000_000_000))
+                return block
+
+            def seek(offset):
+                if failure == "seek":
+                    raise OSError("private-marker")
+                return stream.seek(offset)
+
+            wrapped = SimpleNamespace(fileno=stream.fileno, read=read, tell=stream.tell, seek=seek)
+            if failure == "permission":
+                pair(wrapped, 1, flags="missing-permission")
+            else:
+                pair(wrapped, 2)
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         file = Path(tmp) / "private-marker.ppm"
         references(file)
         unsafe(file)
+        pairs(file)
         assert list(file.parent.iterdir()) == [file]
-    print("Verified single-image P6 references and rejected malformed or changing input.")
+    print("Verified single P6 images, F15W timing and BGR comparisons. Rejected malformed or changing input.")

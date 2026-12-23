@@ -4,6 +4,21 @@
 
 The [desktop model](../tools/startup_model.py) compares synthetic events against the standard guidance-only startup policy. It never connects to a vehicle, reads a backup, changes an installation or waits on a real clock. Each invocation starts fresh. **No result establishes that an installation is safe or recoverable.** The [backup and recovery requirements](BACKUPS.md) still apply.
 
+## Explore without a terminal
+
+Open [startup.html](startup.html) in a browser from your local checkout. The self-contained
+page starts with a **Base** example. It has no connection to the car or the Mac supervisor.
+The history lives only in the open page.
+
+1. Select **Three interruptions**. Start four suppresses optional guidance even though its interface stabilizes. Use **Undo** to see why start three is still pending.
+2. Select **Planned restart** to see the same unresolved starts followed by an intentional restart. **Late arrival** compares two runs just ten seconds apart. **Second streak** shows the next warning.
+3. Use **Reset** and **Add event** to build a custom sequence of up to 32 events. Expand **Repeat this sequence** to get the corresponding command for the Python model.
+4. Choose **6WA** or **Unknown**. The simulation and command disappear because this policy cannot establish protection on either profile. Returning to a supported example restores the previous scenario.
+
+The [browser tests](../tests/startup.test.cjs) compare every four-event sequence and every
+eight-start sequence of stable and interrupted runs with the Python model. These comparisons
+establish agreement between the two simulators only.
+
 ## Try a fourth start
 
 From the repository root, run the following command with Python 3.

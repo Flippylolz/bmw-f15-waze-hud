@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Startup rehearsal · BMW X5 F15</title>
+<style>
+* { box-sizing:border-box }
+:root { color-scheme:dark; font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  background:#101318; color:#f0f3f5; --line:#39424d; --sub:#bbc5ce; --ice:#98d5fe; --amber:#ffcc87 }
+body { margin:0; background:radial-gradient(ellipse at 70% 0%,#1e2b38 0%,transparent 60%); min-height:100vh }
+main { max-width:1080px; margin:auto; padding:clamp(16px,4vw,48px) }
+header, .bar, .choose, .entry { display:flex; flex-wrap:wrap; gap:12px; align-items:center }
+header, .bar { justify-content:space-between }
+header { border-bottom:1px solid #687481; padding-bottom:20px; margin-bottom:18px }
+h1,h2,p { margin:0 }
+h1 { font-size:clamp(1.7rem,5vw,2.4rem); font-weight:550; letter-spacing:-.03em }
+h2 { font-weight:550; font-size:1.35rem }
+.kicker, .counter { text-transform:uppercase; font-weight:600; font-size:.75rem; letter-spacing:.11em; color:var(--sub) }
+.kicker { padding-left:10px; border-left:3px solid #ff463d }
+.sub, small, summary { color:var(--sub) }
+.sub, small { font-size:.91rem }
+.sub { max-width:80ch; margin:4px 0 }
+small { display:block }
+button, select { font:inherit; font-weight:500; color:inherit; background:#252d37; border:1px solid #667280;
+  border-radius:4px; min-height:44px; padding:8px 13px; cursor:pointer; max-width:100% }
+select { padding-right:8px }
+button:hover:enabled, select:hover { background:#39475a }
+button:disabled, select:disabled { opacity:.5; cursor:default }
+button:focus-visible, select:focus-visible, summary:focus-visible { outline:3px solid var(--ice); outline-offset:3px }
+button.primary { background:linear-gradient(#ad2723,#7b0b0c); border-color:#ff665d }
+button.primary:enabled:hover { background:#ab1919 }
+label { display:grid; gap:5px; max-width:100% }
+.intro { margin-bottom:18px }
+.choose { gap:8px; margin:8px 0 20px }
+.choose button { font-size:.93rem }
+.panel { background:#191f27; box-shadow:0 10px 24px #0002; border-block:1px solid #4d5966; padding:18px 22px }
+.panel h2 { color:var(--ice) }
+.panel.warning h2, #unavailable h2, .warn { color:var(--amber) }
+.counter { white-space:nowrap; font-variant-numeric:tabular-nums }
+.rail { display:flex; gap:4px; margin:16px 0 4px }
+.rail i { height:6px; flex:1; background:var(--ice) }
+.rail i.miss { background:var(--amber) }
+.rail i.info { background:#8997a4 }
+ol { padding:0; list-style:none; margin:14px 0 }
+li { display:grid; grid-template-columns:1.1fr 1.15fr .8fr .95fr; align-items:center; gap:9px 16px;
+  padding:12px 0; border-top:1px solid var(--line); font-variant-numeric:tabular-nums }
+li strong { font-weight:550 }
+li span { display:block; font-size:.94rem }
+.ok { color:var(--ice) }
+.mark { grid-column:2/-1; color:var(--sub) }
+.ticks { display:flex; gap:3px; margin:0 0 5px }
+.ticks i { flex:1; background:#46505d; height:10px }
+.ticks i.lit { background:var(--ice) }
+.ticks i.miss { background:var(--amber) }
+.entry { gap:8px; align-items:end }
+.entry label { flex:1 1 235px }
+details { margin-top:18px; border-top:1px solid var(--line); padding-top:14px }
+summary { cursor:pointer; padding:4px 0; font-size:.95rem }
+code { display:block; margin-top:8px; background:#0b0f14; padding:12px; overflow-wrap:anywhere; user-select:all }
+footer { margin-top:20px; max-width:85ch; font-size:.88rem; color:var(--sub) }
+[hidden] { display:none !important }
+@media(max-width:720px) {
+  li { grid-template-columns:1fr 1fr; gap:10px; padding:15px 0 }
+  .mark { grid-column:1/-1 }
+  .panel { padding:14px }
+  .entry label { flex-basis:100% }
+  .entry button { flex:auto }
+  .choose button { flex:1 1 40%; padding:8px 5px }
+}
+@media(max-width:380px) {
+  .entry button { font-size:.9rem; padding:8px }
+  li { grid-template-columns:1fr }
+}
+@media print {
+  :root, body, .panel, code { color:black; background:white; box-shadow:none }
+  main * { color:black !important }
+  header, li { break-inside:avoid }
+  .entry, .choose, .rail, .ticks, details, .example { display:none }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><p class="kicker">X5 F15 · Offline simulation</p><h1>Startup rehearsal</h1></div>
+    <label><span class="counter">Example cluster</span>
+      <select id="profile">
+        <option value="base">Base</option>
+        <option value="base_hud">Base with HUD</option>
+        <option value="6wb">6WB</option>
+        <option value="6wb_hud">6WB with HUD</option>
+        <option value="hud_only">6WB · HUD only</option>
+        <option value="6wa">6WA with HUD</option>
+        <option value="6wa_nohud">6WA without HUD</option>
+        <option value="unknown">Unknown</option>
+      </select>
+    </label>
+  </header>
+  <div class="intro">
+    <p>Explore the beta.7 startup policy for optional guidance. The cluster above is an example.</p>
+    <p class="sub">No connection to a vehicle. This rehearsal cannot protect, install or recover iDrive.</p>
+  </div>
+  <noscript>Enable JavaScript locally to run a rehearsal.</noscript>
+  <section id="unavailable" class="panel" role="status" hidden>
+    <h2 id="reason"></h2>
+    <p id="limit" class="sub"></p>
+    <p>Vehicle installation remains blocked. Select a Base or 6WB example to explore the reference policy.</p>
+  </section>
+  <section id="simulator" hidden>
+    <div class="example counter">Load an example</div>
+    <div class="choose">
+      <button id="fails">Three interruptions</button><button id="restart">Planned restart</button>
+      <button id="edge">Late arrival</button><button id="again">Second streak</button>
+    </div>
+    <section class="panel" id="panel" aria-live="polite" aria-atomic="true">
+      <div class="bar"><h2 id="outcome"></h2><span id="counter" class="counter"></span></div>
+      <p class="sub" id="why"></p>
+      <div class="rail" id="track" aria-hidden="true"></div>
+    </section>
+    <ol id="timeline" aria-label="Startup history"></ol>
+    <div class="entry">
+      <label><span class="counter">Next event</span>
+        <select id="event">
+          <option value="interrupted">Interrupted at 110 s</option>
+          <option value="stable">Stable at 120 s</option>
+          <option value="absent">No UI observed</option>
+          <option value="changing">Changing UI identity</option>
+          <option value="late">First seen at 770 s</option>
+          <option value="too-late">First seen at 780 s</option>
+          <option value="planned">Plan a restart</option>
+          <option value="running">UI already running</option>
+        </select>
+      </label>
+      <button id="add" class="primary">Add event</button>
+      <button id="undo">Undo</button><button id="reset">Reset</button>
+    </div>
+    <details id="replay">
+      <summary>Repeat this sequence in a source checkout</summary>
+      <code id="command"></code>
+    </details>
+  </section>
+  <footer>
+    <p>Each start counts the previous unresolved start. The model needs 13 consecutive observations of the same interface, 10 seconds apart. The last poll is at 890 seconds. A stable identity alone cannot prove a responsive screen.</p>
+    <p class="sub">The separate Mac supervisor counts incomplete runs. This page never reads or changes its history.</p>
+  </footer>
+</main>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const make = (name, label = '', style = '') => {
+  const node = document.createElement(name);
+  node.textContent = label;
+  node.className = style;
+  return node;
+};
+// [event label, longest run of identical samples, observation time in seconds]
+const samples = {
+  stable: ['Stable', 13, 120], interrupted: ['Interrupted', 12, 110],
+  absent: ['No interface', 0, 890], changing: ['Changing UI', 1, 890],
+  late: ['Late arrival', 13, 890], 'too-late': ['Too late', 12, 890]
+};
+const three = ['interrupted', 'interrupted', 'interrupted'];
+const examples = {
+  fails: [...three, 'stable'],
+  restart: [...three, 'planned', 'running', 'stable'],
+  edge: ['late', 'too-late', 'stable'],
+  again: [...three, ...three, 'stable']
+};
+let historyEvents = examples.fails.slice();
+const profile = byId('profile');
+const timeline = byId('timeline');
+const track = byId('track');
+
+function render() {
+  const allowed = ['base', 'base_hud', '6wb', '6wb_hud', 'hud_only'].includes(profile.value);
+  byId('unavailable').hidden = allowed;
+  byId('simulator').hidden = !allowed;
+  timeline.replaceChildren();
+  track.replaceChildren();
+  byId('command').textContent = '';
+  if (!allowed) {
+    const v6 = ['6wa', '6wa_nohud'].includes(profile.value);
+    byId('reason').textContent = v6 ? 'No beta.7 guard for 6WA' : 'Cluster unconfirmed';
+    byId('limit').textContent = v6
+      ? 'Both 6WA variants use the earlier startup behavior. This simulation does not apply.'
+      : 'Identify the actual cluster before relying on any startup policy. A factory HUD alone cannot identify it.';
+    return;
+  }
+  let starts = 0, strikes = 0, pending = false, planned = false, suppressed = false;
+  for (const event of historyEvents) {
+    const row = make('li');
+    timeline.append(row);
+    if (event === 'planned' || event === 'running') {
+      if (event === 'planned') planned = true;
+      row.append(make('strong', event === 'planned' ? 'Planned restart' : 'Already running'),
+        make('span', event === 'planned' ? 'The next start resets the streak.' : 'No new start. State preserved.', 'mark'));
+      track.append(make('i', '', 'info'));
+      continue;
+    }
+    strikes = pending && !planned ? strikes + 1 : 0;
+    planned = false;
+    const tripped = strikes === 3;
+    const repeated = tripped && suppressed;
+    if (tripped) {
+      suppressed = true;
+      strikes = 0;
+    }
+    const [label, count, seconds] = samples[event];
+    pending = count < 13;
+    const tone = pending ? 'miss' : 'lit';
+    const boot = make('div');
+    boot.append(make('strong', 'Start ' + (++starts)), make('small', label));
+    const readings = make('div');
+    const ticks = make('div', '', 'ticks');
+    ticks.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < 13; ++i) ticks.append(make('i', '', i < count ? tone : ''));
+    readings.append(ticks, make('small', count + '/13 matching · ' + seconds + ' s'));
+    const state = make('div');
+    state.append(make('span', pending ? 'Pending' : 'Stable', pending ? 'warn' : 'ok'),
+      make('small', tripped ? 'Counter reset' : 'Strikes · ' + strikes));
+    const guidance = make('div');
+    guidance.append(make('span', suppressed ? 'Suppressed' : 'Unchanged', suppressed ? 'warn' : ''),
+      make('small', tripped ? (repeated ? 'Further warning' : 'Safe mode entered') : 'Optional guidance'));
+    row.append(boot, readings, state, guidance);
+    track.append(make('i', '', tone));
+  }
+  const length = historyEvents.length;
+  byId('panel').className = suppressed || pending ? 'panel warning' : 'panel';
+  byId('outcome').textContent = suppressed ? 'Optional guidance suppressed'
+    : starts ? 'Optional guidance unchanged' : 'Waiting for the first start';
+  byId('why').textContent = suppressed ? 'Three unresolved starts triggered safe mode on the following start. A stable interface does not restore guidance.'
+    : planned ? 'A planned restart clears the streak on the next start.'
+    : pending ? 'This start is unresolved. The next unplanned start counts it.'
+    : starts ? 'The interface met the stability test. The next start resets the streak.'
+    : 'Add an event or load an example to begin.';
+  byId('counter').textContent = length + ' / 32 events';
+  byId('event').disabled = byId('add').disabled = length === 32;
+  byId('undo').disabled = byId('reset').disabled = byId('replay').hidden = length === 0;
+  if (length) byId('command').textContent =
+    ['python3 -I -B tools/startup_model.py', profile.value, ...historyEvents].join(' ');
+}
+for (const [id, events] of Object.entries(examples)) {
+  byId(id).onclick = () => { historyEvents = events.slice(); render(); };
+}
+byId('add').onclick = () => { historyEvents.push(byId('event').value); render(); };
+byId('undo').onclick = () => { historyEvents.pop(); render(); };
+byId('reset').onclick = () => { historyEvents = []; render(); };
+profile.onchange = render;
+render();
+</script>
+</body>
+</html>

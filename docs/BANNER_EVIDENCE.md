@@ -1,7 +1,58 @@
-# Check one offline Waze reference image
+# Check offline Waze evidence
 
-The [inspector](../tools/banner_evidence.py) checks the structure of one existing
-binary PPM file. It can tell whether a reference has the expected dimensions and
+Use the [inspector](../tools/banner_evidence.py) on an existing, authorized
+file before running a replay. Choose the [pair check](#check-a-recorded-pair)
+for an F15W file or the [image check](#check-a-single-image) for a P6 image.
+Both checks keep the file private and leave the Mac supervisor's start count
+untouched. Neither reads a companion file, connects to a car, performs OCR,
+creates a log or sends guidance to a display.
+
+## Check a recorded pair
+
+Use an ordinary local file outside the checkout. The command prints one line
+without paths, session IDs, clock readings or image content.
+
+```sh
+python3 -I -B tools/banner_evidence.py --pair < "$HOME/Private/two-samples.f15w"
+```
+
+In a verified Mac kit that includes this option, follow the verification step
+below and place `--pair` after the installed script name. Older kits only
+accept single images. The [pair format](WAZE_F15.md#replay-two-recorded-samples)
+has a 48-byte header and two complete 1440 × 540 BGRX images, exactly
+6,220,848 bytes total. Two saved P6 crops cannot substitute for this input.
+
+| Result | Exit | How to use it |
+| --- | ---: | --- |
+| `PAIR_TIMING_ONLY` | 0 | The file declares all three flags and meets the replay timing limits. Independently check the original source, route, permission and handover before considering an [offline replay](WAZE_F15.md#replay-two-recorded-samples). |
+| `PAIR_BLOCKED` | 1 | At least one declaration is missing or timing prevents confirmation. The inspector skips the pixel comparison. Review the original recording conditions. Never change flags or times to force a result. |
+| `INVALID` | 2 | Check file size, version, reserved fields and nonzero session. Unsupported flag bits, incomplete reads and detected file changes also fail. |
+
+For example, two fresh captures 1,500 ms apart can produce this result.
+
+```text
+PAIR_BLOCKED flags=declared first=fresh second=fresh route=advanced capture=advanced window=expired pixels=skipped evidence=unverified handover=unverified guidance=withheld
+```
+
+- `flags` lists any missing declaration of Waze guidance, visibility or permission.
+  The file cannot establish who owns the display or when to yield to BMW.
+- `first` and `second` check each route observation against its own capture.
+  Both times must be positive, the observation must precede or equal the
+  capture and its age must be **under 1,200 ms**. A deadline must fit in an
+  unsigned 64-bit clock.
+- `route` can repeat or advance. `capture` must advance. A failed age or ordering
+  check blocks the shared `window`. Otherwise it stays open only if the second
+  capture is **under 1,200 ms from the first route observation**. Exactly
+  1,200 ms is too late, even if the second route observation is recent.
+- `pixels` compares the entire visible BGR content in blocks up to 64 KiB.
+  Changes in unused X bytes do not count. A static view can yield identical
+  pictures. A change can occur far from the banner. Neither result proves
+  independent captures or agreement on a turn.
+
+## Check a single image
+
+The default mode checks the structure of one existing binary PPM file.
+It can tell whether a reference has the expected dimensions and
 byte count. Even a blank image can pass. Its origin, contents and timing remain
 unverified.
 
@@ -30,9 +81,7 @@ SINGLE_IMAGE_ONLY region=upper-right size=564x280 timing=unverified pair=withhel
 ```
 
 Exit **2** with `INVALID` means the input could not be verified. Only the shell
-opens the input path. The utility takes no arguments, reads no companion files,
-and writes only the summary to standard output. It does no OCR and creates no
-log, image, replay or network connection.
+opens the input path. Omit `--pair` for all single images.
 
 ## Accepted images
 
@@ -68,5 +117,5 @@ state, visibility and permission. The [replay command](../tools/waze_card.cpp)
 has no single-image recognition mode. The inspector leaves missing pixels and
 times unknown and never forwards a result to the display.
 
-Run `python3 -I -B tests/banner_evidence.py` to check the inspector with
-generated images only.
+Run `python3 -I -B tests/banner_evidence.py` to check both modes with
+generated images and timestamps only.
