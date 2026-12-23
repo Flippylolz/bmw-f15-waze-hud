@@ -588,6 +588,124 @@ test('My Vehicle opens every feature without sending a command and Back restores
   assert.equal(writes,0);
 });
 
+test('Waze rehearsal uses a separate simulator and clears at the exact deadline and BMW handoff', () => {
+  el('frame0').click();
+  window.location.hash='#rehearsal';
+  events.hashchange();
+  const slider=el('rehearsal-slider'), image=el('rehearsal-image');
+  assert.equal(el('rehearsal').open,true);
+  assert.equal(document.activeElement,slider);
+  assert.equal(slider.max,'12');
+  const times=[0,333,666,999,2198,2199,2333,2666,2800,3050,3333,3666];
+  const remaining=[0,1200,0,1200,1,0,0,1200,0,0,0,1200];
+  const displayed=[4,2,4,3,3,4,4,3,4,4,4,1];
+  for (const [i,ms] of times.entries()) {
+    assert.equal(slider.value,String(i+1));
+    assert.equal(el('rehearsal-step').textContent,'Step '+(i+1)+' / 12');
+    assert.equal(el('rehearsal-time').textContent,ms.toLocaleString('en')+' ms');
+    assert.equal(el('rehearsal-life').value,remaining[i]);
+    assert.equal(el('rehearsal-prev').disabled,i===0);
+    assert.equal(el('rehearsal-next-label').textContent,i===11 ? 'Restart' : 'Next');
+    const cue=remaining[i] ? remaining[i].toLocaleString('en')+' ms left' : i===8 ? 'BMW active' : 'HUD clear';
+    assert.equal(el('rehearsal-state').textContent,cue);
+    assert.equal(el('rehearsal-description').textContent,cue);
+    assert(slider.attrs['aria-valuetext'].includes(cue));
+    assert.equal(image.hidden,remaining[i]===0);
+    assert.equal(image.src,frames[displayed[i]].output);
+    assert.equal(el('projection').src,frames[0].output);
+    assert.equal(el('tile-map').src,frames[0].input);
+    assert.equal(el('takeover').attrs['aria-checked'],'false');
+    el('rehearsal-next').click();
+  }
+  assert.equal(slider.value,'1');
+  assert.equal(events.expiry,undefined);
+  assert.equal(writes,0);
+});
+
+test('Rehearsal keeps time on translation, supports seeking both ways and resets independently', () => {
+  el('nav-bm3').click();
+  el('choice6').click();
+  window.location.hash='#rehearsal';
+  events.hashchange();
+  assert.equal(el('rehearsal').open,false);
+  assert.equal(el('ask').open,true);
+  el('confirm').click();
+  events.hashchange();
+  const slider=el('rehearsal-slider'), details=el('rehearsal');
+  assert.equal(el('navigation').hidden,false);
+  assert.equal(details.open,true);
+  assert.equal(key('ArrowRight'),false); // Browser range control owns this event.
+  const seek=n=>{ slider.value=String(n); slider.oninput(); };
+  seek(12);
+  assert.equal(el('rehearsal-event').textContent,'Right in 250 m');
+  el('rehearsal-prev').click();
+  assert.equal(slider.value,'11');
+  assert.equal(key('ArrowLeft'),true);
+  assert.equal(document.activeElement,slider);
+  assert.equal(slider.value,'10');
+  seek(5);
+  select('bmw-language','ru');
+  assert.equal(details.attrs.lang,'ru');
+  assert.equal(el('rehearsal-step').textContent,'Шаг 5 / 12');
+  assert.equal(el('rehearsal-state').textContent,'Осталось 1 мс');
+  assert.equal(el('rehearsal-image').src,frames[3].output);
+  el('rehearsal-next').click();
+  assert.equal(el('rehearsal-state').textContent,'Стрелки нет');
+  for (const bad of [0,13,1.5,'bad']) seek(bad);
+  assert.equal(el('rehearsal-step').textContent,'Шаг 6 / 12');
+  details.open=false;
+  details.ontoggle();
+  seek(7);
+  details.open=true;
+  details.ontoggle();
+  assert.equal(slider.value,'6');
+  seek(9);
+  assert.equal(el('rehearsal-state').textContent,'Ведение BMW');
+  assert.equal(el('map').textContent,'Map 3');
+  el('reset').click();
+  assert.equal(slider.value,'1');
+  assert.equal(el('rehearsal-image').hidden,true);
+  assert.equal(writes,0);
+});
+
+test('A rehearsal link cannot restore factory-suppressed guidance or replace private input', async () => {
+  const details=el('rehearsal');
+  window.location.hash='#rehearsal';
+  events.hashchange();
+  el('rehearsal-next').click();
+  el('takeover').click();
+  events.hashchange();
+  assert.ok(details.hidden && !details.open);
+  assert.equal(el('projection').hidden,true);
+  el('takeover').click();
+  assert.ok(!details.hidden && !details.open);
+  assert.equal(el('projection').hidden,true);
+  details.open=true;
+  details.ontoggle();
+  assert.equal(el('rehearsal-slider').value,'1');
+  await upload();
+  events.hashchange();
+  assert.ok(details.hidden && !details.open);
+  assert.equal(el('local-source').hidden,false);
+  el('open-png').click();
+  await startClip(true);
+  events.hashchange();
+  assert.ok(details.hidden && !details.open);
+  assert.equal(el('local-hud').hidden,true);
+  assert.equal(el('frame-slider').value,'1');
+  assert.equal(writes,0);
+});
+
+test('A failed rehearsal uses local recovery without recording the error message', () => {
+  Object.defineProperty(el('rehearsal-life'),'value',{set(){ throw new RangeError(privateMarker); }});
+  el('rehearsal').open=true;
+  el('rehearsal').ontoggle();
+  assert.equal(report().operation,'rehearsal');
+  assert.equal(report().kind,'range');
+  assert.equal(el('deck').hidden,true);
+  assert.equal(writes,1);
+});
+
 test('Read-only mode uses the six descriptor targets with explicit reads, expiry and Back', () => {
   window.location.hash='#prototype';
   events.hashchange();
@@ -1417,6 +1535,120 @@ test('Private paste handles a complete report, a partial read and invalid UTF-8 
     assert.equal(el('input').value,'');
     assert.equal(el('error').hidden,true);
   }
+});
+
+test('A complete imported baseline compares raw status bytes by code, independent of order', () => {
+  el('nav-faults').click();
+  el('read').click();
+  assert.equal(el('code-compare').hidden,true);
+  el('keep-baseline').onclick(); // a stale action on a demo report cannot create a baseline
+  paste('Engine: 3 codes\n12AB34  status 01\n000002  status FF\n00A001  status 08\n');
+  assert.equal(el('keep-baseline').hidden,false);
+  assert.equal(el('forget-baseline').hidden,true);
+  el('read').focus();
+  key('ArrowRight');
+  assert.equal(document.activeElement,el('keep-baseline'));
+  key('Enter');
+  assert.equal(document.activeElement,el('paste'));
+  assert.equal(el('code-table').hidden,true);
+  assert.equal(el('keep-baseline').hidden,true);
+  assert.equal(el('forget-baseline').hidden,false);
+  assert.match(el('baseline-note').textContent,/memory/);
+  paste('Engine: 3 codes\r\n000002  status FF\r\nFF0000  status A0\r\n12AB34  status 09');
+  assert.equal(el('code-table').hidden,false);
+  const rows = () => el('code-rows').children.map(row => row.children.map(cell => cell.textContent));
+  assert.deepEqual(rows(),[
+    ['12AB34','01','09','Changed'], // both are displayed as Active
+    ['FF0000','—','A0','Only in second'],
+    ['00A001','08','—','Only in first'],
+    ['000002','FF','FF','Same']
+  ]);
+  assert.equal(el('code-summary').textContent,'Changed 1 · Only in second 1 · Only in first 1 · Same 1');
+  assert.match(el('baseline-note').textContent,/cannot confirm a repair/);
+  assert.equal(el('review').hidden,true);
+  assert.equal(el('archive-panel').hidden,true);
+  assert.equal(el('archive').textContent,'');
+  assert.equal(el('tile-count').textContent,'Local report');
+  el('keep-baseline').onclick(); // pinning again must not replace the first report
+  el('nav-home').click();
+  select('bmw-language','ru');
+  el('nav-faults').click();
+  assert.equal(el('code-compare').attrs.lang,'ru');
+  assert.equal(el('reader').attrs.lang,'ru');
+  assert.equal(el('forget-baseline').textContent,'Убрать первый отчёт');
+  assert.deepEqual(rows()[0],['12AB34','01','09','Изменён']);
+  el('read').focus();
+  key('ArrowRight');
+  assert.equal(document.activeElement,el('forget-baseline'));
+  key('Enter');
+  assert.equal(el('keep-baseline').hidden,false);
+  assert.deepEqual(rows(),[]);
+  assert.equal(el('code-summary').textContent,'');
+  assert.equal(el('entries').children.length,3);
+  paste('Engine: 0 codes\n');
+  assert.equal(el('code-table').hidden,true);
+  assert.equal(writes,0);
+});
+
+test('Comparison drops stale results on incomplete or rejected input and supports zero codes', () => {
+  el('nav-faults').click();
+  const empty = 'Engine: 0 codes\n';
+  const partial = 'Engine: 1 code (pending/confirmed only)\n12AB34  status 01\n';
+  paste(partial);
+  el('keep-baseline').onclick();
+  assert.equal(el('code-compare').hidden,true);
+  paste(empty);
+  el('keep-baseline').click();
+  paste(empty);
+  assert.equal(el('code-summary').textContent,'Both reports list zero codes.');
+  assert.equal(el('code-table').hidden,true);
+  for (const bad of [partial,'Engine: 2 codes\n111111  status 01\n111111  status 08','invalid', 'ł'.repeat(4097)]) {
+    paste('Engine: 1 code\n123456  status 04');
+    assert.equal(el('code-rows').children.length,1);
+    paste(bad);
+    assert.equal(el('code-table').hidden,true);
+    assert.equal(el('code-rows').children.length,0);
+    assert.equal(el('code-summary').textContent,'');
+    assert.match(el('baseline-note').textContent,/retained/);
+    assert.equal(el('forget-baseline').hidden,false);
+    assert.equal(el('review').hidden,true);
+    if (el('reader').open) escape('reader');
+  }
+  assert.equal(writes,0);
+});
+
+test('A baseline lasts only in the current offline session, up to 32 entries per report', () => {
+  el('nav-faults').click();
+  const batch = (n,start) => 'Engine: '+n+' codes\n'+Array.from({length:n},(_,i)=>
+    String(i+start+1).padStart(6,'0')+'  status 08\n').join('');
+  paste(batch(32,0));
+  el('keep-baseline').click();
+  paste(batch(32,32));
+  assert.equal(el('code-rows').children.length,64);
+  paste(batch(33,32));
+  assert.equal(el('code-rows').children.length,0);
+  el('forget-baseline').click();
+  for (const leave of [()=>el('read').click(),()=>el('reset').click(),()=>scenario(1),()=>events.pagehide()]) {
+    const example = () => { for (const id of ['paste','example','import']) el(id).click(); };
+    example();
+    el('keep-baseline').click();
+    example();
+    assert.equal(el('code-rows').children.length,3);
+    assert.equal(el('input').value,'');
+    leave();
+    assert.equal(el('code-rows').children.length,0);
+    assert.equal(el('code-summary').textContent,'');
+    assert.equal(el('forget-baseline').hidden,true);
+    assert.equal(el('example').textContent,'Fill example');
+  }
+  assert.equal(writes,0);
+  paste('Engine: 1 code\nAB9999  status 08');
+  el('keep-baseline').click();
+  paste('Engine: 1 code\nAB8888  status 04');
+  dispatch('unhandledrejection',{reason:new TypeError('AB9999')});
+  assert.equal(el('code-rows').children.length,0);
+  assert.equal(el('code-summary').textContent,'');
+  assert.doesNotMatch(storage.get(reportKey),/AB9999|AB8888|Only in/);
 });
 
 test('Keyboard respects edit fields, shortcuts, modal priority and disabled controls', () => {

@@ -8,6 +8,22 @@ The hosted page offers a fresh copy. It never includes your current settings, im
 
 The page starts in **Parked**. You can try every feature without an account, a cable or a running vehicle. This is a desktop and mobile demonstration of the menu logic. Every setting and clear request goes to an in-memory simulator. Closing or resetting the page discards the simulation state. A separate local error report can survive a reload if the simulator stops unexpectedly.
 
+## Rehearse a Waze route
+
+Open [the route rehearsal](cockpit.html#rehearsal) or choose **Waze HUD → Rehearse a Waze route** below the five route buttons. Select **Next** or drag the slider. With the slider focused, the arrow keys move one step and **Home** or **End** jumps to either end. **Restart** returns to the first step. The clock moves only when you change steps.
+
+| Steps | What to watch for |
+| --- | --- |
+| 1–4 | A second matching picture confirms a right turn in 50 m. The first different picture clears that arrow. The next match confirms a left turn in 180 m. |
+| 5–6 | At 1,199 ms since the last update, the arrow has one millisecond left. At exactly 1,200 ms it disappears. |
+| 7–8 | Two fresh pictures bring the arrow back. |
+| 9–10 | BMW guidance takes priority immediately. Stopping it leaves Waze clear. |
+| 11–12 | A fresh pair confirms a right turn in 250 m on the new route. |
+
+This exercise uses scripted observations and existing demo images. A separate copy of the cockpit’s compiled simulator handles guidance, expiry and BMW priority. The slider replays its results without changing the route above, the selected settings, or any engine report. The [Mac receiver](BANNER_STREAM.md) processes the actual banner pixels.
+
+Switch **Menu language** to try English and Russian at the same step. **Reset** starts the exercise over. Factory navigation and private file review hide the exercise. A link ending in `#rehearsal` cannot interrupt either mode or an open dialog.
+
 ## Compare a Waze banner with its F15 symbol
 
 Open **Waze HUD → Waze banner recognition** below the five route buttons. Use the four buttons or arrow keys to step through a [synthetic stream](BANNER_STREAM.md). These are illustrated observations. Only the Mac code processes banner pixels.
@@ -32,7 +48,7 @@ This example works offline in English and Russian. Private clip review and the c
 
 [![Second page with a demo phone, illustrated map and empty notifications](assets/bmw-second.png)](https://flippylolz.github.io/bmw-f15-waze-hud/#bmw)
 
-**Menu language** switches the BMW tiles, details, My Vehicle list and guidance controls between **English** and **Русский**. The language changes in place, keeping your selection and route. The feature screens, Shortcuts and surrounding simulator controls use English. Reloading starts in English. This setting only affects the preview.
+**Menu language** switches the BMW tiles, details, My Vehicle list, guidance controls and Waze examples between **English** and **Русский**. The language changes in place, keeping your selection and route. The remaining feature screens, Shortcuts and surrounding simulator controls use English. Reloading starts in English. This setting only affects the preview.
 
 Media, phone, ConnectedDrive and notification details use sample content. The calendar and clock use the browser’s local date and time. The simulator never pairs a phone, loads messages or signs into BMW services.
 
@@ -149,6 +165,18 @@ Choose **Read demo codes**. The parked example includes a stored code, a pending
 The original synthetic report is available to download during the session. This short-lived copy is for demonstration. A vehicle host must preserve the evidence durably before accepting a real clear request. Clearing faults can destroy context and cannot fix the cause. See [diagnostic evidence](VEHICLE_FEATURES.md) and [backup requirements](BACKUPS.md).
 
 **Paste report** accepts the [supported iDriveDeck EngineCodes text](FAULTS.md). Use **Fill example** for a test. Imported reports are always read-only. A missing description stays unavailable and a partial read is labelled. **Read demo codes** replaces the import with the simulated provider’s current report. The cockpit never uploads a report or image. Keep routes, screenshots, local files and diagnostic information out of public issues.
+
+### Compare two local reports
+
+The comparison and report import dialog follow **Menu language** in English and Russian.
+
+1. Choose **Paste report → Fill example → View report**, then **Use as baseline**. This keeps only the first report’s codes and status bytes in this tab’s memory.
+2. Choose **Paste report → Fill second example → View report**. The example changes one status from `08` to `0C`. One code appears only in the first report and one only in the second.
+3. **Forget baseline** removes the comparison and leaves the current report on screen. **Reset** removes both reports. Reading demo codes, changing scenario or leaving the page also drops the baseline.
+
+For private use, paste two complete reports from the same vehicle and scope instead of filling the examples. The app cannot verify their source or order. It compares codes regardless of row order, including all bits of the hexadecimal status. A dash means the code is absent from that report. Absence cannot confirm a repair.
+
+Each import accepts up to 8,192 UTF-8 bytes and 32 entries for comparison. An incomplete or rejected second import removes the previous comparison and keeps the baseline for a retry. The comparison never offers a clear action or sends report data to the recovery log.
 
 ## Test scenarios
 

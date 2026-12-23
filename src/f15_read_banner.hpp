@@ -101,31 +101,122 @@ inline bool turn_shape(const std::vector<Column>& columns) {
     return stem>=3 && stem<=16 && shoulder>=3 && columns[end].ink<=7;
 }
 
-// A damaged digit can disappear from the OCR result, leaving a plausible
-// shorter distance with a high average score. Independently count the runs
-// of ink in the distance line. Extra fragments or missing letters veto it.
+// Check the enclosed spaces in a numeral independently of its OCR score.
+// Each column stores 68 pixels top to bottom. Adjacent columns are packed
+// side by side. Once a component meets a border, it is outside the digit.
+constexpr int strip_height=68;
+
+inline bool numeral_shape(char digit,std::vector<unsigned char> glyph) {
+    // The top of a four can be open or closed. A point has no useful loop.
+    if(digit=='4' || digit=='.') return true;
+    const int h=strip_height,size=int(glyph.size());
+    int holes=0,top=h,bottom=-1;
+    for(int p=0;p<size;++p) {
+        if(glyph[p]) {
+            top=std::min(top,p%h);
+            bottom=std::max(bottom,p%h);
+        }
+    }
+
+    // Visit each background pixel once, without recursion. The mask is a
+    // private copy. Its total area is bounded by the native text strip.
+    std::vector<int> work;
+    for(int p=0;p<size;++p) {
+        if(glyph[p]) continue;
+        work.clear();
+        work.push_back(p);
+        glyph[p]=1;
+        bool outside=false;
+        int low=h,high=-1;
+        for(std::size_t k=0;k<work.size();++k) {
+            const int pos=work[k],row=pos%h;
+            low=std::min(low,row);
+            high=std::max(high,row);
+            if(pos<h || pos>=size-h || row==0 || row==h-1) outside=true;
+            for(int next:{pos-h,pos+h,pos-1,pos+1}) {
+                // A step between the bottom of one column and the top of
+                // the next can only join two exterior components.
+                if(next>=0 && next<size && !glyph[next]) {
+                    glyph[next]=1;
+                    work.push_back(next);
+                }
+            }
+        }
+        // Ignore pinholes smaller than a 2 by 2 pixel area.
+        if(outside || work.size()<4) continue;
+        // A zero's loop spans its middle third. An isolated upper or lower
+        // pocket is compatible with a damaged nine or six.
+        if(digit=='0' && (3*(low-top)>bottom-top || 3*(bottom-high)>bottom-top)) return false;
+        ++holes;
+    }
+    const int expected=digit=='8' ? 2 : (digit=='6' || digit=='9' || digit=='0') ? 1 : 0;
+    return holes==expected;
+}
+
+// Rendering the same numeral at fractional advances can shift an edge by
+// one column. Require ink within one native pixel of every stroke in both
+// directions. A missing or extra stroke cannot be supplied by this check.
+inline bool nearby_strokes(const std::vector<unsigned char>& a,
+                           const std::vector<unsigned char>& b) {
+    constexpr std::size_t h=strip_height;
+    if(a.size()>b.size()+h) return false;
+    for(std::size_t p=0;p<a.size();++p) {
+        if(!a[p]) continue;
+        if(p<b.size() && b[p]) continue;
+        if(p>=h && b[p-h]) continue;
+        if(p+h>=b.size() || !b[p+h]) return false;
+    }
+    return true;
+}
+
+// A partially hidden character can still produce a high average score.
+// Check each visible run against the proposed reading. No inferred text
+// or scores from this check can create a turn.
 inline bool distance_evidence(const cp::waze::FrameView& f,int x,int y,int w,int bg,
                               const cp::waze::ParsedBanner& card) {
     const bool dark=bg<128;
     const int threshold=(dark ? 255-bg : bg)/2;
+    const std::size_t digits=card.dist_text.size();
+    const std::size_t expected=digits+(card.unit==cp::kombi::U_M ? 1 : 2);
+    std::vector<std::vector<unsigned char>> shapes(digits);
     std::size_t count=0;
-    int last=-1;
+    int last=-1,trail=0;
     for(int i=0;i<w;++i) {
+        unsigned char column[strip_height]={};
         int ink=0;
-        for(int j=0;j<68;++j) {
+        for(int j=0;j<strip_height;++j) {
             int sat;
             const int lum=cp::waze::detail::pixelLumaSat(f,x+i,y+j,sat);
-            if(sat<75 && (dark ? lum-bg : bg-lum)>threshold) ++ink;
+            if(sat<75 && (dark ? lum-bg : bg-lum)>threshold) {
+                // Another Dashboard position can clip the end of a unit.
+                if(!j || j==strip_height-1) return false;
+                ++ink;
+                column[j]=1;
+            }
         }
-        if(ink<3) continue;
+        if(ink<3) {
+            // A thin remnant of an i after m can turn miles into metres.
+            if(!ink) trail=0;
+            else if(count==expected && i-last>1 && (trail+=ink)>=3) return false;
+            continue;
+        }
+        trail=0;
         if(last<0 || i!=last+1) {
             // A gap of 32 native pixels could hide an entire digit.
             if(last>=0 && i-last>32) return false;
             ++count;
         }
+        if(count<=digits) shapes[count-1].insert(shapes[count-1].end(),column,column+strip_height);
         last=i;
     }
-    return count==card.dist_text.size()+(card.unit==cp::kombi::U_M ? 1 : 2);
+    if(count!=expected) return false;
+    for(std::size_t i=0;i<digits;++i) {
+        const auto first=card.dist_text.find(card.dist_text[i]);
+        if(first!=i && (!nearby_strokes(shapes[i],shapes[first]) ||
+                        !nearby_strokes(shapes[first],shapes[i]))) return false;
+        if(!numeral_shape(card.dist_text[i],shapes[i])) return false;
+    }
+    return true;
 }
 
 inline bool turn_evidence(const cp::waze::FrameView& f,int dashboard,

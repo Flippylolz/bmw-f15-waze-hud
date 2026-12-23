@@ -70,17 +70,36 @@ The reader checks the full-screen card and all four [Dashboard positions in RC7]
 
 An earlier reader could turn a damaged **100 m** into **10 m** when the last zero was partly covered. The new check counts separate visible characters in the distance line and rejects unusually large gaps. It inspects the full Dashboard arrow area for an extra stem or part of another arrow during transitions. This can leave a legible turn blank, for example when letters touch.
 
+### Check the individual characters
+
+Two identical readings can both be wrong. On synthetic Dashboard cards the earlier reader sometimes read **30 m** as **80 m**, or **1 mi** with a clipped last letter as **1 m**. The desktop reader now rejects incomplete unit fragments and digits that touch the top or bottom of the strip. Each numeral must have the expected number of enclosed spaces, with a central loop for zero. Repeated digits must have matching strokes in both directions. Edges can move one column horizontally when text falls between pixels. These checks also apply to high scores. They can suppress some correct distances, particularly on fonts with different digit shapes.
+
+For an independent check on macOS, the [local font test](../tests/banner_holdout.cpp) draws light Dashboard labels from three installed typefaces. It uses no vehicle data. On the development Mac, the earlier reader gave 42 exact readings, 56 wrong and 146 blanks on these 244 cases. With the new checks it gave 42 exact, zero wrong and 202 blanks. Font versions and rasterization may affect the counts.
+
+```sh
+mkdir -p build
+clang++ -O2 -Wall -Wextra -Werror -ffp-contract=off -std=c++14 \
+  -Itests -Isrc -Ivendor/ftojke/src -framework CoreGraphics -framework CoreText \
+  -framework CoreFoundation tests/banner_holdout.cpp -o build/banner_holdout
+build/banner_holdout
+```
+
+### Results
+
 Run `make check-banner-positions` for the [extended synthetic experiment](../tests/banner_positions.cpp). The normal CI tests include [focused examples](../tests/read_banner.cpp) and [two-picture CLI checks](../tests/waze_cli.py). The extended run on an Apple silicon Mac gave the following results.
 
 | Generated cases | Outcome |
 | --- | --- |
-| 1,458 pairs with position changes, soft edges, light and dark cards or noise | 1,117 exact 100 m bitmaps and 341 blanks. The first-match reader showed 647 of the same pairs. |
-| 192 clean Dashboard labels across four positions | All 144 examples of 1 m, 10 m and 100 m were exact. Of 48 examples of 1,000 m, 12 were exact and 36 stayed blank. |
+| 1,458 pairs with position changes, soft edges, light and dark cards or noise | 1,081 exact 100 m bitmaps and 377 blanks. The first-match reader showed 647 of the same pairs. |
+| 16 unmodified Dashboard cards | All exact. |
+| 192 clean Dashboard labels across four positions | All 144 examples of 1 m, 10 m and 100 m were exact. All 48 examples of 1,000 m stayed blank. |
+| 896 four-digit labels made from the same 1 and 0 shapes | All exact across seven other values, four spacings and two ink levels. |
+| 4,480 stripes across 1,000 m labels | 96 exact and 4,384 blank. |
 | 2,592 examples with a stripe splitting a zero | All withheld. |
 | 1,080 overlapping or transitioning arrows | All withheld. |
-| 11,648 stripe placements across arrow and text regions | 2,496 exact and 9,152 blank. Some stripes cross empty space. |
+| 11,648 stripe placements across arrow and text regions | 2,408 exact and 9,240 blank. Some stripes cross empty space. |
 
-These are variations of a small number of synthetic shapes. Counts do not predict real-world recognition. They do not establish support for other languages, unit glyphs or screen sizes. A blank is preferable to a guessed turn.
+Across 22,362 cases, 4,641 were exact, 17,721 were blank and none were wrong. Before the character checks, 4,973 were exact, 17,389 were blank and none were wrong on this same set. These are variations of a small number of synthetic shapes. Counts do not predict real-world recognition. They do not establish support for other languages, unit glyphs or screen sizes. A blank is preferable to a guessed turn.
 
 ## Limits of the evidence
 
@@ -93,7 +112,7 @@ make build/banner_geometry
 build/banner_geometry --experiment
 ```
 
-The [experiment](../tests/banner_geometry.cpp) varies side, layout, interpolation, transform and candidate size. On a Mac, restoring the 128 transformed pictures to native size gave 42 correct results, 36 wrong and 50 blanks with the parser and score filter alone. With the additional checks there were 42 correct, zero wrong and 86 blanks. These are synthetic regressions on a small set of shapes. They cannot establish accuracy on real roads. Automatic resizing remains disabled.
+The [experiment](../tests/banner_geometry.cpp) varies side, layout, interpolation, transform and candidate size. On a Mac, restoring the 128 transformed pictures to native size gave 42 correct results, 36 wrong and 50 blanks with the parser and score filter alone. With the additional checks there were 15 correct, zero wrong and 113 blanks. These are synthetic regressions on a small set of shapes. They cannot establish accuracy on real roads. Automatic resizing remains disabled.
 
 The [P6 inspector](BANNER_EVIDENCE.md) can check single file dimensions privately. Next evidence should come from a permitted native-size source with known layout, monotonic timing, independent route state and safe handback. Validate on a separate bench before any vehicle work. A private development transfer does not prove that the head unit can be recovered. The Mac guard has no authority over iDrive boot.
 

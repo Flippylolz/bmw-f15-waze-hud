@@ -29,9 +29,11 @@ These desktop tools work on files you already have. Keep private files outside t
 | An existing private F15 development transfer and its independently saved checksum | [Check the transfer](docs/PREFLIGHT.md) before the [Mac stream test](docs/BENCH_INSTALL.md#test-a-longer-route) | Which screen is active, whether Waze can supply turns and how to restore a head unit |
 | An existing AppFramework and CoreFramework measurement report | [Compare two SHA-256 values](docs/MENU_PROFILE.md) to the published N18032I reference | A match leaves native placement, available slots, existing modifications and actual behavior unverified |
 | Two local copies of an export | [Compare backup folders](docs/BACKUP_CHECK.md) using SHA-256 without printing names or contents | What the original export omitted and whether it can restore a unit |
+| An existing F15W pair | [Inspect both observations](docs/BANNER_EVIDENCE.md#check-a-recorded-pair) before replay. Check the declarations, capture order, 1,200 ms window and whether the visible pixels differ. | Independence, consent, turn recognition and handover to BMW |
 | An existing decoded secondary-display clip without labels | [Review each frame](docs/COCKPIT.md#review-a-clip) in the offline cockpit. Record expected turn visibility before revealing the computed HUD. | Frame rate, route ownership and the actual windshield image |
 | A decoded Waze sequence and independent visibility labels | [Check the sequence](docs/ROUTE_CHECK.md) for missing, unexpected or retained cards. Add optional reviewed HUD frames to detect altered arrows and lost text. | The checker cannot read street names, infer a turn or verify physical HUD ownership and timing |
 | An existing iDriveDeck EngineCodes text report | [Replay the read-only menu](docs/MENU_REPLAY.md) and check every four-row page, including wraparound | The underlying engine diagnosis and the physical display |
+| Two complete EngineCodes reports | [Compare codes and raw status bytes](docs/COCKPIT.md#compare-two-local-reports) locally. Use the built-in examples to try it without private data. | Whether the reports came from the same vehicle or any fault has been repaired |
 
 ## What works today
 
@@ -57,7 +59,7 @@ These desktop tools work on files you already have. Keep private files outside t
 | [Continuous Waze banner stream](docs/BANNER_STREAM.md) | **100% passing · synthetic Mac tests** / **Beta · recognition** | The Mac reads locally supplied pictures, clears on a layout change or 1.2-second expiry and yields to BMW. It has no connection to the car. [Saved P6 crops](docs/BANNER_EVIDENCE.md) are single-image evidence only. |
 | [Mac installer and rollback](docs/BENCH_INSTALL.md) | **100% passing · bench** | Format 5 trials verify the secondary receiver, banner stream and Waze card before a guarded upgrade. Earlier formats remain available for verification and rollback. The [combined check](docs/BENCH_INSTALL.md#optional-test-on-your-mac) can read a private transfer. |
 | [Startup protection](docs/BENCH_INSTALL.md#supervised-starts-and-recovery) | **100% passing · supervised Mac runs** | Three incomplete starts block the next launch. A clean run with a published picture resets the count. No vehicle startup script or boot protection is installed. |
-| [iDrive startup policy](docs/STARTUP_MODEL.md) | **Simulation only · vehicle blocked** | The upstream Base and 6WB guidance-only guard suppresses optional guidance after three unresolved boots. Both 6WA variants retain their older startup behavior. The simulator makes no recovery claim for this F15. |
+| [iDrive startup policy](docs/STARTUP_MODEL.md) | **Simulation only · vehicle blocked** | Open the [startup rehearsal](docs/startup.html) locally to try a fourth start, planned restarts and late arrivals on Base and 6WB. The beta.7 guard is absent on both 6WA variants. |
 | [Private backup preflight](docs/PREFLIGHT.md) | **100% passing · offline** | Compare transfer integrity, both framework pairs, saved CarPlay display options and the eight factory menu labels locally. Live screen selection and boot recovery stay unverified. |
 | [Try a candidate or upgrade the Mac kit](docs/BENCH_INSTALL.md#try-a-build-before-selecting-it) | **100% passing · Mac** | Test a temporary build before switching. Keep the prior version for rollback. No vehicle files are written. |
 | [Backup comparison](docs/BACKUP_CHECK.md), [labelled clips](docs/ROUTE_CHECK.md) and [engine menu replay](docs/MENU_REPLAY.md) | **100% passing · offline** | Synthetic copies, true and false turn labels, malformed clips and imported reports across one to eight menu pages. |
@@ -86,6 +88,8 @@ The [CI gate](docs/VERIFICATION.md#coverage-gate) requires **100% line and branc
 Choose **Save JSON** on the recovery screen before reloading. The browser tries to keep the latest redacted report. It never uploads it or replays an interrupted action. [Find, export and delete a log](docs/RECOVERY.md).
 
 ### Recognize a visible Waze turn
+
+Open [Rehearse a Waze route](docs/cockpit.html#rehearsal) in the local cockpit. Step through 12 scripted observations in English or Russian to check turn changes, the last millisecond before expiry and handover to BMW. The rehearsal is independent of your main route and any private clip.
 
 Open [Waze HUD](https://flippylolz.github.io/bmw-f15-waze-hud/#waze) and expand **Waze banner recognition**. The example below comes from the Mac tool processing two synthetic pictures. [Try the replay](docs/WAZE_F15.md) to check the same output on your computer.
 

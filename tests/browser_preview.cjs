@@ -29,7 +29,17 @@ function browser(folder) {
   const events = new EventEmitter(), pending = new Map(), requests = [];
   let sessionId, id = 0, buf = '', exceptions = 0;
   let download = 'waiting';
-  const exited = once(chrome, 'close');
+  // A clean child exit is insufficient. We need an answer to every command
+  // and a completed download. Close still follows a failed spawn.
+  const exited = new Promise(resolve => chrome.once('close', resolve));
+  const disconnected = new Promise((_, reject) => {
+    const stop = () => reject(new Error('Chrome disconnected before preview verification finished'));
+    chrome.once('error', stop);
+    chrome.once('close', stop);
+    chrome.stdio[3].on('error', stop);
+    chrome.stdio[4].on('error', stop);
+    chrome.stdio[4].once('end', stop);
+  });
   chrome.stdio[4].setEncoding('utf8');
   chrome.stdio[4].on('data', chunk => {
     buf += chunk;
@@ -100,7 +110,7 @@ function browser(folder) {
     chrome.kill('SIGTERM');
     await exited;
   }
-  return { start, send, inspect, open, downloaded, requests, errors:() => exceptions, close };
+  return { start, send, inspect, open, downloaded, requests, errors:() => exceptions, close, disconnected };
 }
 
 async function checkVehicleList(c) {
@@ -236,6 +246,25 @@ async function verify(c, server, folder) {
         if (!get('turn-expiry-info').textContent.includes(lang==='en'?'1,200 ms':'1 200 мс')) return false;
         demo.querySelector('summary').click();
         if (demo.open || get('projection').src!==original) return false;
+        const rehearsal=get('rehearsal'), preview=get('rehearsal-image');
+        const toggle=()=>new Promise(resolve=>{
+          rehearsal.addEventListener('toggle',resolve,{once:true});
+          get('rehearsal-summary').click();
+        });
+        if (rehearsal.open || rehearsal.hidden || rehearsal.lang!==lang) return false;
+        await toggle();
+        if (!rehearsal.open || get('rehearsal-prev-label').textContent!==(lang==='en'?'Previous':'Назад')) return false;
+        const lifetimes=[0,1200,0,1200,1,0,0,1200,0,0,0,1200];
+        for (const [i,ms] of lifetimes.entries()) {
+          if (ms) await preview.decode();
+          if (!fits() || get('rehearsal-slider').value!==String(i+1) || get('rehearsal-life').value!==ms ||
+              preview.hidden!==(ms===0) || (ms && (preview.naturalWidth!==286 || preview.naturalHeight!==150)) ||
+              get('rehearsal-next').clientHeight<42 || get('rehearsal-slider').clientWidth<75 ||
+              get('projection').src!==original || get('takeover').getAttribute('aria-checked')!=='false') return false;
+          get('rehearsal-next').click();
+        }
+        await toggle();
+        if (rehearsal.open || get('rehearsal-slider').value!=='1') return false;
         get('nav-home').click();
         if (!carousel('media,vehicle,connected')) return false;
         get('bmw-next').click();
@@ -249,6 +278,15 @@ async function verify(c, server, folder) {
         }
         get('bmw-vehicle').click();
         if (!fits() || get('bmw-features').hidden || document.activeElement!==get('vehicle-status')) return false;
+        get('vehicle-codes').click();
+        for (const id of ['paste','example','import','keep-baseline','paste','example','import']) get(id).click();
+        if (!fits() || get('code-compare').lang!==lang || get('code-table').hidden ||
+            get('code-rows').childElementCount!==3 || !get('review').hidden ||
+            get('code-rows').firstElementChild.lastElementChild.textContent!==(lang==='en'?'Changed':'Изменён')) return false;
+        get('forget-baseline').click();
+        if (!get('code-table').hidden || get('code-rows').childElementCount || get('entries').childElementCount!==2) return false;
+        get('reset').click();
+        get('back-2').click();
         get('bmw-back').click();
       }
       get('bmw-shortcuts').click();
@@ -315,7 +353,8 @@ async function verify(c, server, folder) {
       get('view-toggle').click();
       if (!fits() || get('route-grid').dataset.view !== 'compare') return false;
       get('takeover').click();
-      if (!get('open-png').disabled || !get('frame3').disabled || !get('projection').hidden || !get('turn-example').hidden) return false;
+      if (!get('open-png').disabled || !get('frame3').disabled || !get('projection').hidden ||
+          !get('turn-example').hidden || !get('rehearsal').hidden) return false;
       get('takeover').click();
       if (!get('projection').hidden || get('frame3').disabled) return false;
       get('frame3').click();
@@ -340,7 +379,8 @@ async function verify(c, server, folder) {
       if (!fits() || !get('photo').open) return false;
       get('blind').click();
       await get('demo-clip').onclick();
-      if (!fits() || get('clip-bar').hidden || get('local-source').hidden || !get('local-hud').hidden || !get('turn-example').hidden) return false;
+      if (!fits() || get('clip-bar').hidden || get('local-source').hidden || !get('local-hud').hidden ||
+          !get('turn-example').hidden || !get('rehearsal').hidden) return false;
       if (get('reveal-clip').disabled!==true || get('expect-turn').disabled) return false;
       get('open-png').click();
       get('reset').click();
@@ -420,6 +460,24 @@ async function verify(c, server, folder) {
     document.getElementById('reset').click();
     return document.getElementById('stage-match').checked;
   }), 'Reset did not restore the confirmed example');
+  console.log('Chrome preview · scrub the offline route through the 1,200 ms deadline');
+  assert(await c.inspect(async () => {
+    await new Promise(resolve=>{
+      window.addEventListener('hashchange',resolve,{once:true});
+      window.location.hash='#rehearsal';
+    });
+    return document.getElementById('rehearsal').open && document.activeElement.id==='rehearsal-slider';
+  }), 'Offline rehearsal link did not open the timeline');
+  for (const [key,code,value,remaining] of [['ArrowRight',39,2,1200],['ArrowRight',39,3,0],
+      ['ArrowRight',39,4,1200],['ArrowRight',39,5,1],['ArrowRight',39,6,0],['ArrowLeft',37,5,1],
+      ['End',35,12,1200],['Home',36,1,0]]) {
+    for (const type of ['keyDown','keyUp']) {
+      await c.send('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode:code});
+    }
+    assert.deepEqual(await c.inspect(() => [Number(document.getElementById('rehearsal-slider').value),
+      document.getElementById('rehearsal-life').value,document.getElementById('projection').src]),
+      [value,remaining,original],'Offline route rehearsal changed the wrong view');
+  }
   assert(await c.inspect(async () => {
     const get = id => document.getElementById(id);
     get('open-png').click();
@@ -519,20 +577,29 @@ async function run() {
       response.end();
     }
   });
-  const c = browser(folder);
+  let c, timer;
   try {
+    c = browser(folder);
     await Promise.race([
       verify(c, server, folder),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('Browser test timeout')), 45000).unref())
+      c.disconnected,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Browser test timeout')), 45000);
+      })
     ]);
-    console.log('Chrome preview passed. Both layouts, exact download and disconnected use verified.');
   } finally {
+    clearTimeout(timer);
     if (server.listening) server.close();
-    await c.close();
+    if (c) await c.close();
     fs.rmSync(folder, { recursive:true, force:true });
   }
 }
-run().catch(error => {
+// An unresolved promise alone cannot keep Node alive. Only the successful
+// completion of verification and cleanup can make this command pass.
+process.exitCode = 1;
+run().then(() => {
+  console.log('Chrome preview passed. Both layouts, exact download and disconnected use verified.');
+  process.exitCode = 0;
+}).catch(error => {
   console.error(error.message);
-  process.exitCode = 1;
 });

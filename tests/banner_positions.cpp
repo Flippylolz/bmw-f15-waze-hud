@@ -37,6 +37,8 @@ bool ink(const Banner& b,int x,int y) {
     return x>=0 && x<542 && y>=0 && y<144 && !b.data()[4*(880+x)+(19+y)*b.stride];
 }
 
+void pair(Banner& b,int right,int metres,bool expected);
+
 void dashboard(int dir,int y,bool dark) {
     const Banner model[]={Banner(false,true),Banner(true,true)};
     Banner b(true,true);
@@ -47,6 +49,24 @@ void dashboard(int dir,int y,bool dark) {
     };
     restore();
     assert(check(b,"clean",dir));
+
+    // Stripes may cross empty space. Accept the correct result or a blank.
+    auto masks=[&](const std::vector<unsigned char>& saved,bool arrow,
+                   int x1,int step,int metres,const char* group) {
+        int x0=arrow ? 28 : 118,y0=arrow ? 25 : 34,y1=arrow ? 93 : 84;
+        for(bool vertical:{true,false})
+            for(int pos=vertical ? x0 : y0;pos<(vertical ? x1 : y1);pos+=step)
+                for(int w:{1,3,7,12}) {
+                    auto stripe=[&](bool masked) {
+                        for(int j=vertical ? y0 : pos;j<(vertical ? y1 : pos+w);++j)
+                            for(int i=vertical ? pos : x0;i<(vertical ? pos+w : x1);++i)
+                                put(b,i,y+j,masked ? bg : saved[(y+j)*b.stride+4*(880+i)]);
+                    };
+                    stripe(true);
+                    check(b,group,dir,metres);
+                    stripe(false);
+                }
+    };
 
     // Reuse the same 1, 0 and m shapes. Alter the character count,
     // unit spacing and position of a stripe across any individual zero.
@@ -61,7 +81,13 @@ void dashboard(int dir,int y,bool dark) {
         }
         const bool ok=check(b,"metres_"+std::to_string(metres),dir,metres);
         assert(ok || metres==1000);
+        if(metres==1000) pair(b,dir,metres,ok);
         const auto saved=b.bytes;
+        if(!gap && metres==100) {
+            masks(saved,true,92,2,100,"arrow_mask");
+            masks(saved,false,300,2,100,"text_mask");
+        }
+        if(!gap && metres==1000) masks(saved,false,344,4,1000,"long_mask");
         for(int n=0;n<zeros;++n) for(int off:{-8,-4,0}) for(int w:{7,12,16}) {
             int x=165+44*n+off;
             for(int j=34;j<84;++j) for(int i=x;i<x+w;++i) put(b,i,y+j,bg);
@@ -71,22 +97,27 @@ void dashboard(int dir,int y,bool dark) {
         }
     }
 
-    // Stripes may cross empty space. Accept the correct result or a blank.
-    restore();
-    for(int mode=0;mode<4;++mode) {
-        const bool arrow=mode<2,vertical=!(mode&1);
-        int x0=arrow ? 28 : 118,x1=arrow ? 92 : 300;
-        int y0=arrow ? 25 : 34,y1=arrow ? 93 : 84;
-        for(int pos=vertical ? x0 : y0;pos<(vertical ? x1 : y1);pos+=2) for(int w:{1,3,7,12}) {
-            auto stripe=[&](bool masked) {
-                for(int j=vertical ? y0 : pos;j<(vertical ? y1 : pos+w);++j)
-                    for(int i=vertical ? pos : x0;i<(vertical ? pos+w : x1);++i)
-                        put(b,i,y+j,!masked && ink(model[dir],i,j) ? fg : bg);
-            };
-            stripe(true);
-            check(b,arrow ? "arrow_mask" : "text_mask",dir);
-            stripe(false);
+    // Recombine the two independent digit shapes. A reader that assumes
+    // every four-digit label is 1000 m will fail on all seven alternatives.
+    for(int code=1;code<8;++code) for(int gap:{4,6,9,12}) for(int shade:{fg,dark ? 205 : 50}) {
+        restore();
+        for(int j=34;j<84;++j) for(int i=118;i<300;++i) put(b,i,y+j,bg);
+        int x=118,value=1;
+        auto glyph=[&](int from,int width) {
+            for(int j=34;j<84;++j) for(int i=0;i<width;++i)
+                if(ink(model[dir],from+i,j)) put(b,x+i,y+j,shade);
+            x+=width;
+        };
+        glyph(118,22);
+        for(int n=0;n<3;++n) {
+            const int one=(code>>n)&1;
+            x+=gap;
+            glyph(one ? 118 : 146,one ? 22 : 39);
+            value=value*10+one;
         }
+        x+=20;
+        glyph(249,51);
+        assert(check(b,"mixed_metres",dir,value));
     }
 
     // Superimpose opposite arrows, then wipe between them. Keep only
@@ -121,11 +152,12 @@ void dashboard(int dir,int y,bool dark) {
 
 // Check the public SDK too. Each pair uses a fresh test session and a
 // static scene at two generated instants. Verify every published pixel
-// against the same independent 100 m references as banner_session.cpp.
-void pair(Banner& b,int right,bool split,uint64_t session,bool softened) {
-    const bool expected=check(b,"pairs",right,100,split);
-    assert(expected || softened);
+// against the 100 m references from banner_session.cpp or the 1000 m
+// reference pixels the original reader already produced at Dashboard y=19.
+void pair(Banner& b,int right,int metres,bool expected) {
+    static uint64_t session=0;
     static f15_card card;
+    ++session;
     assert(f15_card_open(&card,session));
     f15_card_frame f{session,50,73,1,1,1,1440,540,uint32_t(b.stride)};
     auto first=f15_card_push(&card,90,&f,b.data(),b.size()).display;
@@ -138,7 +170,10 @@ void pair(Banner& b,int right,bool split,uint64_t session,bool softened) {
         assert(r.event==F15_READ_BITMAP && r.expires_ms==1583 && r.bgra);
         uint32_t hash=2166136261u;
         for(int i=0;i<F15_READ_BYTES;++i) hash=(hash^r.bgra[i])*16777619u;
-        assert(hash==(right ? 0xc03faaacu : 0xa90d232cu));
+        const uint32_t reference=metres==1000 ? (right ? 0xab3e4057u : 0x589f46d7u)
+                                              : (right ? 0xc03faaacu : 0xa90d232cu);
+        assert(hash==reference);
+        assert(f15_card_tick(&card,1583).display.clear);
     } else assert(r.event==F15_READ_CLEAR && !r.bgra);
     f15_card_stop(&card,F15_READ_END);
 }
@@ -165,7 +200,9 @@ void variations() {
                 unsigned char* dst=&b.bytes[(y+j+dy)*b.stride+4*(sx+i+dx)];
                 dst[0]=uint8_t(c+3); dst[1]=uint8_t(c); dst[2]=uint8_t(c-2); dst[3]=uint8_t(seed>>24);
             }
-            pair(b,right,dash,total,a!=0);
+            const bool expected=check(b,"pairs",right,100,dash);
+            assert(expected || a!=0);
+            pair(b,right,100,expected);
         }
     }
     assert(total==1458);
@@ -181,5 +218,5 @@ int main() {
         total+=c.total;
         std::printf("%-14s %5d cases %5d exact %5d blank\n",item.first.c_str(),c.total,c.shown,c.total-c.shown);
     }
-    assert(total==12744+2592+192+1458);
+    assert(total==12744+2592+192+1458+4480+896);
 }

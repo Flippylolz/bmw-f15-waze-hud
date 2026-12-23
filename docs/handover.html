@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>F15 · Guidance review</title>
+<style>
+:root{color-scheme:dark;--muted:#a9bbcc;--line:#364450;--blue:#8fd7ff;--amber:#ffd180}
+*{box-sizing:border-box}
+body{background:#0b0f15;color:#f5f8fc;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;margin:0}
+main{max-width:1090px;margin:auto;padding:32px 26px 56px}
+h1,h2,p{margin:0}h1{font-size:clamp(1.95rem,5vw,2.95rem);font-weight:550;line-height:1.15;letter-spacing:-.04em;margin:10px 0}
+h2{font-size:1.24rem;font-weight:600;letter-spacing:-.012em}
+header p,.guide{color:var(--muted);max-width:80ch}
+.eyebrow,.label{font-size:.76rem;letter-spacing:.11em;font-weight:650;text-transform:uppercase}
+.eyebrow{border-left:4px solid #ff5249;padding-left:10px}.label{color:var(--muted)}
+button,select{font:inherit;min-height:42px;border-radius:4px;background:#1a2531;color:inherit;border:1px solid #526377;padding:.47rem .6rem;cursor:pointer}
+button{font-weight:550;padding:.5rem .85rem}
+button:hover,select:hover{border-color:var(--blue)}
+button:focus-visible,select:focus-visible,summary:focus-visible,textarea:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:23px 0 16px}
+.controls span{margin-right:5px}.controls button:last-child{margin-left:auto}
+.summary{background:linear-gradient(112deg,#23364a,#101924);border-block:1px solid #43586b;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;padding:20px}
+.summary article+article{border-left:1px solid #43586b;padding-left:20px}
+.summary h2{color:var(--blue);margin:3px 0}
+.summary .attention{color:var(--amber)}
+.summary p{font-size:.9rem;color:#c9d5e0}
+.guide{margin:14px 0 16px;font-size:.95rem;max-width:100%}
+.fields{display:grid;grid-template-columns:minmax(180px,1.3fr) repeat(4,minmax(130px,1fr));align-items:center;gap:12px;padding:9px 10px;border-bottom:1px solid var(--line)}
+.fields label,.fields select{width:100%;min-width:0}
+.fields strong{font-weight:560}
+.fields small{display:block;color:var(--muted);font-size:.85rem}
+.fields label span{display:block;position:absolute;clip-path:inset(50%);height:1px;overflow:hidden}
+.fields [data-tone="ok"]{color:#92e3c9;border-color:#427266}
+.fields [data-tone="check"]{color:var(--amber);border-color:#90602e;background:#2c2317}
+.fields:nth-child(5),.fields:nth-child(9){border-top:2px solid #6c849b}
+.note{margin-top:24px;color:var(--muted);font-size:.93rem}
+details{margin-top:20px}summary{cursor:pointer;color:var(--blue);font-weight:550;min-height:40px}
+textarea{resize:vertical;display:block;width:100%;height:25rem;background:#111b26;color:inherit;border:1px solid #526377;padding:12px;font:14px/1.55 ui-monospace,Menlo,monospace}
+#mode{margin-top:15px;color:#c8d6e0;font-size:.94rem}
+@media(max-width:825px){
+ main{padding:21px 16px 40px}.fields{grid-template-columns:1fr 1fr;padding:12px 0;gap:9px}
+ .fields>div{grid-column:1/-1}.fields small{display:inline;margin-left:.5em}
+ .fields label span{position:static;clip-path:none;height:auto;color:var(--muted);font-size:.85rem;margin-bottom:3px}
+ #headings{display:none}.summary{grid-template-columns:1fr;gap:12px;padding:14px}
+ .summary article+article{border:0;border-top:1px solid #43586b;padding:10px 0 0}
+ .summary h2{font-size:1.1rem;display:inline;margin-left:.65rem}
+ .controls button:last-child{margin-left:0}.controls{margin-top:16px}.controls span{width:100%}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <div class="eyebrow">BMW X5 F15 &nbsp; / &nbsp; Offline worksheet</div>
+ <h1>Where did the turn disappear?</h1>
+ <p>Compare the source, centre display, windshield and cluster using existing bench notes. Try an example first. This page cannot connect to a car or read a recording.</p>
+</header>
+<div class="controls">
+ <span class="label">Examples</span>
+ <button id="alternate">Every other turn</button>
+ <button id="gap">Source gap</button>
+ <button id="stale">Stale Waze cue</button>
+ <button id="clear">Clear all</button>
+</div>
+<div id="results" class="summary" aria-live="polite" aria-atomic="true"></div>
+<p id="mode"></p>
+<p class="guide">Mark the source confirmed only with independent evidence for that row. Choose <b>Matches</b> for the correct turn and distance, then BMW guidance at handover. Choose <b>Clear</b> for an empty display after cancellation. Leave an unseen surface <b>Unknown</b>.</p>
+<div id="headings" class="fields label"><span>Checkpoint</span><span>Source</span><span>Centre</span><span>Windshield</span><span>Cluster</span></div>
+<div id="rows"></div>
+<details>
+ <summary>View a text summary for your notes</summary>
+ <textarea id="record" aria-label="Fixed-choice observation summary" readonly spellcheck="false"></textarea>
+</details>
+<p class="note">Use the same display mode throughout. A map hidden by another app can be unknown. The four turn checks use two lefts and two rights so a missing direction is easier to distinguish from an alternating pattern. The distances bracket two separate reports. Neither identifies a cause. No entry is saved or sent. Loading an example replaces the current sheet.</p>
+<noscript>This worksheet needs JavaScript. No data leaves this file.</noscript>
+</main>
+<script>
+'use strict';
+const get = id => document.getElementById(id);
+function element(tag, text) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  return node;
+}
+const checks = [
+  ['Turn 1','Left'], ['Turn 2','Left'], ['Turn 3','Right'], ['Turn 4','Right'],
+  ['320 m','Approach'], ['301 m','Before 300 m'], ['300 m','At 300 m'], ['50 m','Last cue'],
+  ['BMW takes over','BMW route'], ['Guidance ends','Cancelled']
+];
+const names = ['Source','Centre','Windshield','Cluster'];
+const sources = ['Unknown','Confirmed','Missing'];
+const normal = ['Unknown','Matches','Blank','Wrong or stale'];
+const ended = ['Unknown','Clear','Still visible'];
+const choices = (i,j) => j === 0 ? sources : i === 9 ? ended : normal;
+const cells = checks.map(([title,hint], i) => {
+  const row = element('div','');
+  row.className = 'fields';
+  const step = element('div','');
+  step.append(element('strong',title),element('small',hint));
+  row.append(step);
+  get('rows').append(row);
+  return names.map((name,j) => {
+    const label = element('label','');
+    const menu = element('select','');
+    menu.setAttribute('aria-label',title + ' · ' + name);
+    for (const word of choices(i,j)) menu.append(element('option',word));
+    menu.onchange = update;
+    label.append(element('span',name),menu);
+    row.append(label);
+    return menu;
+  });
+});
+let example = '';
+function review(j) {
+  let matches = 0, missing = 0, uncertain = 0, incorrect = 0;
+  let pattern = '';
+  for (const row of cells) {
+    const value = row[j].selectedIndex;
+    if (row[0].selectedIndex !== 1) {
+      ++uncertain;
+      pattern += '?';
+    } else {
+      pattern += value;
+      if (value === 1) ++matches;
+      else if (value === 0) ++uncertain;
+      else if (value === 2 && row !== cells[9]) ++missing;
+      else ++incorrect;
+    }
+  }
+  let title = 'Incomplete';
+  if (incorrect) title = 'Wrong or stale cue';
+  else if (/^(1212|2121)/.test(pattern)) title = 'Alternating blanks';
+  else if (missing) title = 'Missing cue';
+  else if (!uncertain) title = 'All rows match';
+  const detail = matches + ' matched · ' + missing + ' blank · ' + incorrect + ' wrong or stale · ' + uncertain + ' unverified';
+  const section = element('article','');
+  const heading = element('h2',title);
+  if (incorrect || missing) heading.className = 'attention';
+  const label = element('span',names[j]);
+  label.className = 'label';
+  section.append(label,heading,element('p',detail));
+  get('results').append(section);
+  return names[j] + ' — ' + title + ' (' + detail + ')';
+}
+function update() {
+  get('results').replaceChildren();
+  const gap = cells.filter(row => row[0].selectedIndex === 2).length;
+  const mode = example ? 'Synthetic example · ' + example + ' and any edits' : 'Manual observations';
+  const note = gap ? 'Checkpoints missing source evidence – ' + gap + '. Outputs there remain unverified.' :
+    'Only confirmed sources count toward a comparison.';
+  get('mode').textContent = mode + '. ' + note;
+  const lines = ['F15 guidance worksheet',get('mode').textContent,...[1,2,3].map(review),'',
+    ['Checkpoint',...names].join(' | ')];
+  cells.forEach((row,i) => {
+    const values = row.map((cell,j) => {
+      const value = cell.selectedIndex;
+      cell.dataset.tone = value === 0 ? '' : value > 1 ? 'check' : row[0].selectedIndex === 1 ? 'ok' : '';
+      return choices(i,j)[value];
+    });
+    lines.push([checks[i].join(' · '),...values].join(' | '));
+  });
+  get('record').value = lines.join('\n');
+}
+function load(preset) {
+  example = preset === 'clear' ? '' : get(preset).textContent;
+  for (const row of cells) {
+    row.forEach((cell,j) => { cell.selectedIndex = example && j < 3 ? 1 : 0; });
+  }
+  if (preset === 'alternate') cells[1][2].selectedIndex = cells[3][2].selectedIndex = 2;
+  if (preset === 'gap') cells[4][0].selectedIndex = cells[4][1].selectedIndex = cells[4][2].selectedIndex = 2;
+  if (preset === 'stale') {
+    cells[8][2].selectedIndex = 3;
+    cells[9][2].selectedIndex = 2;
+  }
+  update();
+}
+for (const id of ['alternate','gap','stale','clear']) get(id).onclick = () => load(id);
+load('clear');
+</script>
+</body>
+</html>

@@ -56,6 +56,25 @@ void dark_dashboard(bool right) {
     assert(out.layout==1 && out.direction==(right ? 7 : 6) && out.distance_m==100);
 }
 
+void four_digit_labels() {
+    // Repeat the last zero, moving the unit with it. The native Dashboard
+    // position at row 5 has no higher position that could clip the text.
+    const Banner model(true,true);
+    Banner b(true,true,64);
+    std::fill(b.bytes.begin(),b.bytes.end(),128);
+    for(int j=0;j<144;++j) {
+        unsigned char* dst=b.data()+(5+j)*b.stride+4*880;
+        const unsigned char* src=model.data()+(19+j)*model.stride+4*880;
+        std::memcpy(dst,src,542*4);
+        std::memcpy(dst+4*234,src+4*190,110*4);
+    }
+    // A six with the middle stroke obscured could be mistaken for a
+    // middle zero lacking its upper right wall. Reject the disagreement.
+    for(int j=46;j<58;++j)
+        std::memset(b.data()+(5+j)*b.stride+4*(880+217),255,4*14);
+    reject(b);
+}
+
 void dashboard_transitions() {
     // Both positions can independently say "10 m" after a stripe hides
     // the centre of the last zero. Even an agreeing pair must stay blank.
@@ -254,6 +273,63 @@ bool matches(const char *digits,int unit,int metres) {
     return f15card::detail::distance_matches(p);
 }
 
+void numeral_shapes() {
+    using f15card::detail::numeral_shape;
+    using f15card::detail::nearby_strokes;
+    constexpr int h=f15card::detail::strip_height;
+    // Fractional drawing positions can move a vertical stroke one pixel
+    // either way. A two-column shift or missing row is different evidence.
+    std::vector<unsigned char> centre(3*h,0),left(2*h,0),right(4*h,0);
+    for(int j=5;j<55;++j) {
+        centre[h+j]=left[j]=right[2*h+j]=1;
+    }
+    assert(nearby_strokes(centre,centre));
+    assert(nearby_strokes(centre,left) && nearby_strokes(left,centre));
+    assert(nearby_strokes(centre,right) && nearby_strokes(right,centre));
+    assert(!nearby_strokes(right,left) && !nearby_strokes(left,right));
+    right[2*h+25]=0;
+    assert(!nearby_strokes(centre,right));
+    left.resize(h);
+    centre.resize(2*h);
+    assert(nearby_strokes(centre,left)); // The final column lies past b's width.
+    assert(!nearby_strokes(left,std::vector<unsigned char>(h,0)));
+    std::vector<unsigned char> glyph(24*h,0);
+    auto block=[&](int first,int last,int value) {
+        for(int x=3;x<21;++x) for(int j=first;j<last;++j) glyph[x*h+j]=value;
+    };
+    auto hole=[&](int first,int last) {
+        for(int x=7;x<17;++x) for(int j=first;j<last;++j) glyph[x*h+j]=0;
+    };
+    block(8,56,1);
+    glyph[10*h+13]=0; // A pinhole alone cannot make a six or a zero.
+    assert(numeral_shape('5',glyph) && !numeral_shape('6',glyph));
+    assert(numeral_shape('4',glyph) && numeral_shape('.',glyph));
+    hole(14,26);
+    assert(numeral_shape('9',glyph) && !numeral_shape('0',glyph));
+    assert(!numeral_shape('5',glyph) && numeral_shape('4',glyph));
+    hole(38,50);
+    assert(numeral_shape('8',glyph) && !numeral_shape('3',glyph));
+    block(14,26,1);
+    assert(numeral_shape('6',glyph) && !numeral_shape('0',glyph));
+    hole(14,50);
+    assert(numeral_shape('0',glyph) && !numeral_shape('8',glyph));
+    // Break the left stroke. A pocket connected to the outside is open.
+    for(int x=1;x<10;++x) glyph[x*h+23]=0;
+    assert(!numeral_shape('0',glyph) && numeral_shape('3',glyph));
+}
+
+void unit_fragments() {
+    for(bool split:{false,true}) for(bool right:{false,true}) {
+        Banner b(right,split);
+        const int x=(split ? 880 : 122)+305, y=(split ? 19 : 12)+81;
+        // The clipped final letter in "mi" can leave a one-pixel-high
+        // line after the m. The existing text parser still reports metres.
+        std::memset(b.data()+y*b.stride+4*x,split ? 0 : 255,6*4);
+        assert(parse(b).unit==cp::kombi::U_M);
+        reject(b);
+    }
+}
+
 void strokes() {
     // Test the independent column check apart from font recognition.
     // A wide empty section cannot stand in for a missing digit.
@@ -269,11 +345,40 @@ void strokes() {
     auto mark=[&](int x) {
         for(int y=15;y<45;++y) std::memset(b.data()+y*b.stride+x*4,255,6*4);
     };
+    auto zero=[&](int x) {
+        for(int y=19;y<41;++y) std::memset(b.data()+y*b.stride+(x+2)*4,0,2*4);
+    };
     for(int y=15;y<45;++y) b.data()[y*b.stride+48*4+1]=255; // saturated fleck
     mark(20); mark(31); mark(62);
+    assert(!label("10",U_M)); // Three solid bars have no zero.
+    zero(31);
     assert(label("10",U_M) && !label("100",U_M));
+    mark(31);
+    assert(label("11",U_M));
+    std::memset(b.data()+16*b.stride+31*4,0,4);
+    assert(label("11",U_M)); // One fractional edge pixel.
+    std::memset(b.data()+16*b.stride+31*4,0,6*4);
+    assert(!label("11",U_M)); // A missing row on either copy is ambiguous.
+    mark(31);
+    std::memset(b.data()+16*b.stride+20*4,0,6*4);
+    assert(!label("11",U_M));
+    mark(20);
+    for(int j:{0,67}) {
+        auto* edge=b.data()+j*b.stride+20*4;
+        std::memset(edge,255,3*4);
+        assert(!label("11",U_M));
+        std::memset(edge,0,3*4);
+    }
+    // The right edge of a glyph may have a thin column. A separate
+    // horizontal mark after the last unit is a different observation.
+    for(int x:{26,68,71,72,73}) {
+        std::memset(b.data()+10*b.stride+x*4,255,4);
+        assert(label("11",U_M)==(x<73));
+    }
+    std::memset(b.data()+10*b.stride+25*4,0,(74-25)*4);
     mark(74); mark(82);
     assert(label("1.2",U_KM) && label("1.2",U_MI));
+    zero(62);
     assert(label("110",U_YD) && label("110",U_FT));
     mark(126);
     assert(!label("1100",U_FT));
@@ -310,6 +415,7 @@ int main() {
     accept(false,true,65536-5760);
     dark_dashboard(false);
     dark_dashboard(true);
+    four_digit_labels();
     dashboard_transitions();
     impostors(false);
     impostors(true);
@@ -320,6 +426,8 @@ int main() {
     outlines();
     bad_frames();
     policy();
+    numeral_shapes();
+    unit_fragments();
     strokes();
     distances();
     std::puts("Waze banner reader: synthetic full-screen and dashboard checks passed.");

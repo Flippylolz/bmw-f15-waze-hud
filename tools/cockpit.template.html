@@ -162,6 +162,21 @@ dl{margin-top:auto;padding-top:21px}
 input[type=checkbox]{width:19px;height:19px;flex:none;accent-color:var(--gold);margin:0}
 #arm{width:100%;margin-top:16px}
 #archive-panel{margin-top:20px}
+#code-compare{margin-bottom:20px}
+#code-compare .notice{flex-wrap:wrap}
+#code-compare .notice div{flex:1 1 270px}
+#code-compare p{margin-top:6px}
+#code-summary{color:var(--ink);font-weight:550}
+#code-table{width:100%;margin-top:12px;border-collapse:collapse;font-size:15px;text-align:left}
+#code-table :is(td,th){border-top:1px solid var(--line);padding:10px 4px;font-weight:500}
+#code-table thead{color:var(--soft)}
+#code-table tbody :is(th,td:not(:last-child)){font-family:var(--mono)}
+#code-table tr[data-changed=true] td:last-child{color:var(--gold)}
+@media(max-width:520px){
+  #code-table{font-size:13px}
+  #code-table :is(td,th){padding:9px 3px}
+  #code-table td:last-child{overflow-wrap:anywhere}
+}
 .notice{gap:12px}
 .notice a{flex:none}
 pre,textarea{white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;background:var(--shadow);border:1px solid var(--line);color:#dce1e9;
@@ -618,14 +633,35 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
 #label-actions{flex-wrap:wrap}
 #label-actions button[aria-pressed=true]{background:var(--selected);color:white;border-color:var(--accent)}
 #review-tools a{color:var(--gold)}
-#turn-example{order:5;margin-top:16px;padding:0}
-#turn-example summary{display:flex;align-items:center;gap:12px;min-height:44px;
+:is(#turn-example,#rehearsal){order:5;margin-top:16px;padding:0}
+:is(#turn-example,#rehearsal) summary{display:flex;align-items:center;gap:12px;min-height:44px;
   font-size:15px;line-height:1.3;font-weight:550;color:var(--ink);list-style:none}
-#turn-example summary::-webkit-details-marker{display:none}
-#turn-example summary:hover,#turn-example summary .icon{color:var(--gold)}
-#turn-example summary .icon{width:17px;height:17px;transform:rotate(180deg)}
-#turn-example[open] summary .icon{transform:rotate(-90deg)}
-#turn-beta{color:var(--soft);font-size:13px;font-weight:450;white-space:nowrap}
+:is(#turn-example,#rehearsal) summary::-webkit-details-marker{display:none}
+:is(#turn-example,#rehearsal) summary:hover,:is(#turn-example,#rehearsal) summary .icon{color:var(--gold)}
+:is(#turn-example,#rehearsal) summary .icon{width:17px;height:17px;transform:rotate(180deg)}
+:is(#turn-example,#rehearsal)[open] summary .icon{transform:rotate(-90deg)}
+#turn-beta,#rehearsal-total{color:var(--soft);font-size:13px;font-weight:450;white-space:nowrap}
+#rehearsal+#turn-example{margin-top:2px}
+.rehearsal-panel{margin:6px 0 16px;padding:clamp(12px,2vw,24px);background:linear-gradient(130deg,#232427,#0b0c0f 85%);
+  border-block:1px solid #525457;display:grid;align-items:center;gap:10px 24px;grid-template-columns:minmax(180px,26%) minmax(0,1fr)}
+.rehearsal-panel figure{grid-row:1/3;min-width:0}
+.rehearsal-panel figcaption,.rehearsal-heading{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.rehearsal-panel figcaption{margin-bottom:8px;font-size:13px}
+.rehearsal-panel .turn-screen{aspect-ratio:286/150;box-shadow:0 0 0 1px #505256;border-radius:3px}
+.rehearsal-panel progress{width:100%;height:5px;display:block;margin-top:10px;accent-color:var(--gold)}
+.rehearsal-heading{font:13px var(--mono);color:var(--gold)}
+#rehearsal-event{margin:8px 0 5px;color:var(--ink);font-size:clamp(19px,2vw,24px)}
+#rehearsal-note{min-height:2.9em;color:#d9dce1}
+#rehearsal-scope{grid-column:1/-1;font-size:13px}
+#rehearsal-slider{height:36px;margin:0}
+#rehearsal-next{background:var(--selected);color:white;border-color:#ef452e}
+.rehearsal-panel .clip-track button{min-width:108px;min-height:44px;color:white}
+@media(max-width:690px){
+  .rehearsal-panel{grid-template-columns:minmax(0,1fr);gap:12px}
+  .rehearsal-panel figure{grid-row:auto;width:min(100%,225px);justify-self:center}
+  #rehearsal-note{min-height:4.35em}
+  .rehearsal-panel .clip-track button{min-width:78px;gap:4px;padding-inline:5px}
+}
 .turn-stages{min-width:0;margin:10px 0 0;padding:0;border:0;display:grid;gap:6px;grid-template-columns:repeat(4,minmax(0,1fr))}
 .turn-stages label{display:grid;place-items:center;min-height:44px;background:var(--pane);border:1px solid var(--line);
   border-radius:4px;font-size:clamp(13px,1.55vw,15px);font-weight:550;cursor:pointer}
@@ -655,8 +691,8 @@ button.tile:hover:enabled{background-color:#1b1c1f;border-color:#ffc4b3}
   .turn-copy{grid-column:1/-1;padding:2px 0 0}
 }
 @media(max-width:590px){
-  #turn-example summary{font-size:14px;gap:8px}
-  #turn-beta{font-size:12px}
+  :is(#turn-example,#rehearsal) summary{font-size:14px;gap:8px}
+  #turn-beta,#rehearsal-total{font-size:12px}
   .turn-stages{gap:4px;margin-top:8px}
   .turn-comparison{gap:7px;grid-template-columns:1fr 16px 1fr;padding-top:12px}
   .turn-comparison>.icon{width:18px;height:18px}
@@ -1768,6 +1804,28 @@ button.id6-tile{width:100%;min-width:0;align-self:start;padding:0;gap:1.55%;bord
     <button id="frame3" aria-label="Step 4, left in 180 metres"><span>04</span><svg class="icon" aria-hidden="true"><use href="#left"/></svg>180 m</button>
     <button id="frame4" aria-label="Step 5, turn clears"><span>05</span><svg class="icon" aria-hidden="true"><use href="#finish"/></svg>Clear</button>
   </div>
+  <details id="rehearsal">
+    <summary id="rehearsal-summary"><svg class="icon" aria-hidden="true"><use href="#back"/></svg><span id="rehearsal-title"></span><span id="rehearsal-total"></span></summary>
+    <div class="rehearsal-panel">
+      <figure>
+        <figcaption><span class="eyebrow">F15 HUD</span><span id="rehearsal-state"></span></figcaption>
+        <div class="turn-screen"><img id="rehearsal-image" alt="" width="286" height="150" hidden></div>
+        <progress id="rehearsal-life" max="1200" value="0" aria-hidden="true"></progress>
+      </figure>
+      <div role="status" aria-atomic="true">
+        <div class="rehearsal-heading"><span id="rehearsal-step"></span><span id="rehearsal-time"></span></div>
+        <h2 id="rehearsal-event"></h2>
+        <p id="rehearsal-note"></p>
+        <span class="sr-only" id="rehearsal-description"></span>
+      </div>
+      <div class="clip-track">
+        <button id="rehearsal-prev" disabled><svg class="icon" aria-hidden="true"><use href="#back"/></svg><span id="rehearsal-prev-label"></span></button>
+        <input id="rehearsal-slider" type="range" min="1" value="1" step="1" aria-labelledby="rehearsal-title">
+        <button id="rehearsal-next"><span id="rehearsal-next-label"></span><svg class="icon" aria-hidden="true"><use href="#back"/></svg></button>
+      </div>
+      <p id="rehearsal-scope"></p>
+    </div>
+  </details>
   <details id="turn-example">
     <summary><svg class="icon" aria-hidden="true"><use href="#back"/></svg><span id="turn-example-title"></span><span id="turn-beta"></span></summary>
     <fieldset class="turn-stages">
@@ -1875,6 +1933,24 @@ button.id6-tile{width:100%;min-width:0;align-self:start;padding:0;gap:1.55%;bord
       <button class="primary" id="read"><svg class="icon" aria-hidden="true"><use href="#engine"/></svg>Read demo codes</button>
     </div>
   </div>
+  <section class="pane" id="code-compare" aria-labelledby="compare-title" hidden>
+    <div class="notice">
+      <div>
+        <h3 id="compare-title"></h3>
+        <p id="baseline-note" role="status"></p>
+      </div>
+      <button id="keep-baseline" hidden></button>
+      <button id="forget-baseline" hidden></button>
+    </div>
+    <p id="code-summary" role="status" hidden></p>
+    <table id="code-table" aria-labelledby="compare-title" aria-describedby="baseline-note" hidden>
+      <thead><tr>
+        <th scope="col" id="compare-code"></th><th scope="col" id="compare-first"></th>
+        <th scope="col" id="compare-second"></th><th scope="col" id="compare-result"></th>
+      </tr></thead>
+      <tbody id="code-rows"></tbody>
+    </table>
+  </section>
   <div class="grid management">
     <section class="pane" id="report" aria-labelledby="report-kind">
       <div class="bar"><span class="eyebrow" id="report-kind"></span><span class="size" id="count"></span></div>
@@ -2018,7 +2094,7 @@ button.id6-tile{width:100%;min-width:0;align-self:start;padding:0;gap:1.55%;bord
   </div>
 </dialog>
 <dialog id="reader" aria-labelledby="reader-title" aria-describedby="privacy">
-  <div class="eyebrow">Local only · Read-only</div>
+  <div class="eyebrow" id="reader-tag">Local only · Read-only</div>
   <h2 id="reader-title">Paste an engine report</h2>
   <p id="privacy">Use iDriveDeck EngineCodes text without identifiers. Nothing is sent or saved. Reset to remove the report.</p>
   <textarea id="input" aria-label="EngineCodes report" autofocus autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off" maxlength="8193" rows="4" placeholder="Engine: 1 code&#10;12AB34  status 08"></textarea>
@@ -2040,7 +2116,7 @@ const sources = ['startup','event','window','promise'];
 const kinds = ['wasm-unavailable','wasm-load','wasm-trap','type','range','syntax','unexpected'];
 const commands = ['start','refresh','propose','apply','cancel','read','archive','clear','keep',
                   'reset','import','step','factory'];
-const tags = commands.concat('screen','image','mask','editor','review','view','arrange','favorite','options','clip','label');
+const tags = commands.concat('screen','image','mask','editor','review','view','arrange','favorite','options','clip','label','rehearsal');
 const recent = ['start'];
 let screenName = 'startup', stopped = false, report = '', disposeCockpit;
 function record(tag) {
@@ -2147,7 +2223,7 @@ function recover(error,source,line=0) {
   });
   // Keep the remaining cleanup independent if one browser API fails.
   for (const id of ['input','picker','clip-picker']) attempt(() => { byId(id).value = ''; });
-  for (const id of ['entries','archive','before','count','tile-count','tile-quality']) attempt(() => { byId(id).replaceChildren(); });
+  for (const id of ['entries','archive','before','count','tile-count','tile-quality','code-rows','code-summary']) attempt(() => { byId(id).replaceChildren(); });
   for (const id of ['local-source','local-hud']) attempt(() => { byId(id).width = 0; });
   attempt(() => { byId('download').removeAttribute('href'); });
   attempt(clearClipUi);
@@ -2194,10 +2270,11 @@ function prepareRecovery() {
 }
 function cockpit() {
   const bytes = Uint8Array.from(atob('@@WASM@@'), c => c.charCodeAt(0));
-  const core = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
+  const module = new WebAssembly.Module(bytes);
+  const core = new WebAssembly.Instance(module).exports;
   const decoder = new TextDecoder();
-  function readJSON(ptr) {
-    const memory = new Uint8Array(core.memory.buffer);
+  function readJSON(ptr,host=core) {
+    const memory = new Uint8Array(host.memory.buffer);
     return JSON.parse(decoder.decode(memory.subarray(ptr,memory.indexOf(0,ptr))));
   }
   const frames = [
@@ -2285,6 +2362,21 @@ function cockpit() {
     'entry-refresh':['Refresh','Обновить'],
     'entry-read':['Read engine codes','Считать коды'],
     'entry-page':['Next page','Следующая страница'],
+    paste:['Paste report','Вставить отчёт'],
+    'reader-tag':['Local only · Read-only','Локально · Только чтение'],
+    'reader-title':['Paste an engine report','Вставьте отчёт двигателя'],
+    privacy:['Use iDriveDeck EngineCodes text without identifiers. Nothing is sent or saved. Reset to remove both reports.',
+             'Вставьте текст iDriveDeck EngineCodes без личных данных. Ничего не отправляется и не сохраняется. Кнопка Reset уберёт оба отчёта.'],
+    error:['Enter a nonempty report of at most 8,192 UTF-8 bytes.','Введите непустой отчёт до 8 192 байт в кодировке UTF-8.'],
+    discard:['Cancel','Отмена'],
+    import:['View report','Открыть отчёт'],
+    'compare-title':['Compare reports','Сравнение отчётов'],
+    'keep-baseline':['Use as baseline','Взять за основу'],
+    'forget-baseline':['Forget baseline','Убрать первый отчёт'],
+    'compare-code':['Code','Код'],
+    'compare-first':['First','Первый'],
+    'compare-second':['Second','Второй'],
+    'compare-result':['Difference','Разница'],
     'sample-turn-label':['Play a sample turn','Пример поворота'],
     'status-tag':['BMW X5 · Sample data','BMW X5 · Пример данных'],
     'status-title':['Vehicle status','Состояние автомобиля'],
@@ -2295,6 +2387,10 @@ function cockpit() {
     'status-due':['In 6,400 km','Через 6 400 км'],
     'bmw-unavailable':['Vehicle status unavailable in this scenario.','В этом режиме нет данных об автомобиле.'],
     'map-tag':['BMW map · Demo route','Карта BMW · Демо-маршрут'],
+    'rehearsal-title':['Rehearse a Waze route','Демо маршрута Waze'],
+    'rehearsal-prev-label':['Previous','Назад'],
+    'rehearsal-scope':['Simulated time. The pictures are scripted. This exercise leaves your route above unchanged.',
+                       'Условное время и тестовые кадры. Пример не меняет маршрут выше.'],
     'turn-example-title':['Waze banner recognition','Распознавание подсказок Waze'],
     'turn-beta':['Mac beta','Бета для Mac'],
     'turn-stages-title':['Choose a stage of the Mac simulation','Выберите этап имитации на Mac'],
@@ -2322,8 +2418,8 @@ function cockpit() {
     'turn-scope':['Synthetic Mac example. The browser shows a saved result and has no connection to CarPlay or the windshield display.',
                   'Пример с тестовыми кадрами на Mac. Браузер показывает готовый результат и не подключён к CarPlay или проекционному дисплею.'],
     'language-name':['Menu language','Язык меню'],
-    'locale-note':['The BMW menus and Waze banner example support English and Russian. Other feature screens use English.',
-                   'Меню BMW и пример распознавания Waze доступны на русском и английском. Остальные функции открываются на английском.']
+    'locale-note':['The BMW menus and Waze examples support English and Russian. Other feature screens use English.',
+                   'Меню BMW и примеры Waze доступны на русском и английском. Остальные функции открываются на английском.']
   };
   // Only the six descriptors have routes. The surrounding BMW labels stay in the browser.
   const features = {
@@ -2418,6 +2514,87 @@ function cockpit() {
   const target = byId('local-hud');
   let loading = null, local = false, presented = false;
   let driver = true;
+
+  // Scripted presentation commands. Only the Mac processes banner pixels.
+  // 11 chooses a demo frame, 0 advances the clock and 12 changes route ownership.
+  const clearTurn = [11,4], leftTurn = [11,3], tick = [0,0];
+  const rehearsalSteps = [
+    [0,clearTurn,['Right in 50 m','Направо через 50 м'],
+      ['One picture suggests a right turn. The HUD stays clear until a second picture agrees.',
+       'На первом кадре виден поворот направо. Для вывода стрелки нужен второй такой же кадр.']],
+    [333,[11,2],['Right turn confirmed','Поворот направо подтверждён'],
+      ['Both pictures show a right turn in 50 m. The orange bar shows how long this cue can stay.',
+       'Оба кадра показывают поворот направо через 50 м. Оранжевая полоска показывает, сколько времени осталось.']],
+    [666,clearTurn,['The turn changes','Поворот изменился'],
+      ['A left turn in 180 m replaces the right turn. The old arrow disappears immediately.',
+       'Новая подсказка ведёт налево через 180 м. Старая стрелка сразу исчезает.']],
+    [999,leftTurn,['Left turn confirmed','Поворот налево подтверждён'],
+      ['The second picture also shows left in 180 m. The HUD can now show the new arrow.',
+       'На втором кадре тоже налево через 180 м. Теперь на проекции видна новая стрелка.']],
+    [2198,tick,['One millisecond left','Осталась одна миллисекунда'],
+      ['The last update was 1,199 ms ago. Checking the display keeps the original deadline.',
+       'С последнего обновления прошло 1 199 мс. Просмотр подсказки не продлевает срок её действия.']],
+    [2199,tick,['The cue expires','Время показа истекло'],
+      ['Exactly 1,200 ms have passed without an update. The HUD clears even though the route is still open.',
+       'Ровно 1 200 мс без обновления. Маршрут ещё активен, но стрелка уже исчезла.']],
+    [2333,clearTurn,['The signal returns','Сигнал восстановлен'],
+      ['A fresh picture shows left in 180 m. The expired picture cannot confirm it.',
+       'Новый кадр показывает поворот налево через 180 м. Старый кадр уже не подходит для подтверждения.']],
+    [2666,leftTurn,['Left in 180 m','Налево через 180 м'],
+      ['Two fresh pictures agree. The left arrow returns with a new deadline.',
+       'Два новых кадра совпали. Стрелка налево вернулась, отсчёт начался заново.']],
+    [2800,[12,1],['BMW starts guiding','BMW начинает ведение'],
+      ['Factory guidance ends the Waze session immediately, even with time left on the cue.',
+       'Штатная навигация сразу завершает сеанс Waze, даже если время показа ещё не истекло.']],
+    [3050,[12,0],['BMW stops guiding','BMW завершает ведение'],
+      ['The previous turn stays off. Waze needs a new session and fresh pictures.',
+       'Прежняя стрелка не возвращается. Для Waze нужны новый сеанс и свежие кадры.']],
+    [3333,clearTurn,['New route in Waze','Новый маршрут Waze'],
+      ['The first picture shows right in 250 m. The HUD waits for confirmation again.',
+       'Первый кадр показывает поворот направо через 250 м. Снова ждём подтверждения.']],
+    [3666,[11,1],['Right in 250 m','Направо через 250 м'],
+      ['The second picture confirms the new turn. Waze guidance is back.',
+       'Второй кадр подтверждает новый поворот. Подсказки Waze снова видны.']]
+  ];
+  const rehearsal = byId('rehearsal'), timeline = byId('rehearsal-slider');
+  const lastStep = rehearsalSteps.length-1;
+  let position = 0, samples;
+  // Run once, in a separate instance. Rewinding selects a result without
+  // turning a native clock backwards or touching the user's simulator state.
+  function simulateRoute() {
+    const demo = new WebAssembly.Instance(module).exports;
+    const route = routeByKey.get('waze');
+    return rehearsalSteps.map(([at,[op,arg]],i) => {
+      const {frame,factory} = readJSON(demo.send(op,arg,at),demo);
+      const {remaining} = readJSON(demo.vehicleEvent(route.feature,i===0 ? 10 : 11,at),demo);
+      return {frame,factory,remaining};
+    });
+  }
+  function showStep(index) {
+    if (!rehearsal.open || rehearsal.hidden || !Number.isInteger(index) || index<0 || index>lastStep) return;
+    record('rehearsal');
+    if (!samples) samples = simulateRoute();
+    position = index;
+    const [at,,title,note] = rehearsalSteps[index];
+    const {frame,factory,remaining} = samples[index];
+    const ms = n => n.toLocaleString(language.value)+text([' ms',' мс']);
+    const counter = text(['Step ','Шаг '])+(index+1)+' / '+rehearsalSteps.length;
+    const label = remaining ? text([ms(remaining)+' left','Осталось '+ms(remaining)]) :
+      text(factory ? ['BMW active','Ведение BMW'] : ['HUD clear','Стрелки нет']);
+    write('rehearsal-state',label);
+    write('rehearsal-description',label);
+    write('rehearsal-step',counter);
+    write('rehearsal-time',ms(at));
+    write('rehearsal-event',text(title));
+    write('rehearsal-note',text(note));
+    byId('rehearsal-life').value = remaining;
+    byId('rehearsal-image').hidden = !remaining;
+    byId('rehearsal-image').src = frames[remaining ? frame : 4][1];
+    byId('rehearsal-prev').disabled = index===0;
+    write('rehearsal-next-label',text(index===lastStep ? ['Restart','Сначала'] : ['Next','Далее']));
+    timeline.value = String(index+1);
+    timeline.setAttribute('aria-valuetext',[counter,ms(at),text(title),label].join(' · '));
+  }
 
   function showTime() {
     const now = new Date();
@@ -2530,7 +2707,13 @@ function cockpit() {
   }
   function localize() {
     language.value = text(['en','ru']);
+    reader.setAttribute('lang',language.value);
+    byId('input').setAttribute('aria-label',text(['EngineCodes report','Отчёт EngineCodes']));
+    byId('code-compare').setAttribute('lang',language.value);
     byId('turn-example').setAttribute('lang',language.value);
+    rehearsal.setAttribute('lang',language.value);
+    write('rehearsal-total',rehearsalSteps.length+text([' steps',' шагов']));
+    showStep(position);
     for (const [id,pair] of Object.entries(labels)) write(id,text(pair));
     featureKeys.forEach(key => write('feature-'+key,text(features[key])));
     byId('vehicle-home').setAttribute('aria-label',text(['Main menu','Главное меню']));
@@ -2861,6 +3044,7 @@ function cockpit() {
   }
 
   disposeCockpit = () => {
+    baseline = null;
     cancelExpiry();
     loading = activePrompt = state = clip = null;
     repair.checked = false;
@@ -2918,7 +3102,11 @@ function cockpit() {
     byId('time').textContent = time;
     byId('clip-bar').hidden = !clip;
     byId('demo-route').hidden = Boolean(clip);
-    byId('turn-example').hidden = local || state.factory;
+    rehearsal.hidden = byId('turn-example').hidden = local || state.factory;
+    if (rehearsal.hidden) {
+      rehearsal.open = false;
+      position = 0;
+    }
     if (clip) drawClip();
     byId('route-grid').setAttribute('data-time',local ? 'Day' : time);
     byId('drive-gear').textContent = ['P','D','P','–','P'][state.scenario];
@@ -3211,7 +3399,65 @@ function cockpit() {
     repair.checked = false;
     byId('arm').disabled = true;
   }
+  // Only keep the decoded code and raw status bytes. A new complete import
+  // can be compared even if some status bits have the same display label.
+  let baseline = null, second = false;
+  const statuses = () => new Map(state.entries.map(e => [e.code,e.status]));
+  const hexStatus = n => n.toString(16).padStart(2,'0').toUpperCase();
+  function drawComparison() {
+    const complete = state.imported && state.quality==='Complete';
+    const ready = baseline && second && complete;
+    byId('code-compare').hidden = !baseline && !complete;
+    byId('keep-baseline').hidden = !!baseline || !complete;
+    byId('forget-baseline').hidden = !baseline;
+    byId('code-table').hidden = true;
+    byId('code-rows').replaceChildren();
+    byId('code-summary').hidden = !ready;
+    write('code-summary','');
+    write('example',text(baseline ? ['Fill second example','Второй пример'] : ['Fill example','Пример']));
+    if (!ready) {
+      write('baseline-note',text(!baseline ?
+        ['Keep this report in memory to compare it with another from the same vehicle.',
+         'Оставьте этот отчёт в памяти, чтобы сравнить с другим отчётом того же автомобиля.'] :
+        complete ? ['First report in memory. Paste a second complete report from the same vehicle.',
+                    'Первый отчёт в памяти. Вставьте второй полный отчёт того же автомобиля.'] :
+                   ['Comparison unavailable. First report retained. Paste a complete report to retry.',
+                    'Сравнение недоступно. Первый отчёт в памяти. Вставьте полный отчёт для повторной попытки.']));
+      return;
+    }
+    write('baseline-note',text(['Statuses are hexadecimal. A missing code cannot confirm a repair.',
+      'Статусы в шестнадцатеричном виде. Отсутствие кода не подтверждает ремонт.']));
+    const labels = text([['Changed','Only in second','Only in first','Same'],
+                         ['Изменён','Только во втором','Только в первом','Без изменений']]);
+    const groups = labels.map(() => []);
+    const current = statuses();
+    const codes = new Set([...baseline.keys(),...current.keys()]);
+    for (const code of [...codes].sort()) {
+      const a = baseline.get(code), b = current.get(code);
+      const group = a===undefined ? 1 : b===undefined ? 2 : a===b ? 3 : 0;
+      const row = document.createElement('tr');
+      row.setAttribute('data-changed',String(group!==3));
+      const key = document.createElement('th');
+      key.setAttribute('scope','row');
+      key.textContent = code;
+      row.append(key);
+      for (const value of [a,b]) {
+        const cell = document.createElement('td');
+        cell.textContent = value===undefined ? '—' : hexStatus(value);
+        row.append(cell);
+      }
+      const result = document.createElement('td');
+      result.textContent = labels[group];
+      row.append(result);
+      groups[group].push(row);
+    }
+    write('code-summary',codes.size ? labels.map((label,i) => label+' '+groups[i].length).join(' · ') :
+      text(['Both reports list zero codes.','В обоих отчётах нет кодов.']));
+    byId('code-rows').append(...groups.flat());
+    byId('code-table').hidden = !codes.size;
+  }
   function drawReport() {
+    drawComparison();
     const total = state.entries.length;
     const complete = state.quality==='Complete';
     const [heading,note] = faults[state.fault];
@@ -3238,7 +3484,7 @@ function cockpit() {
       text.append(code,description);
       if (entry.status) {
         const value = document.createElement('small');
-        value.textContent = 'Status '+entry.status.toString(16).padStart(2,'0').toUpperCase();
+        value.textContent = 'Status '+hexStatus(entry.status);
         text.append(value);
       }
       const kind = document.createElement('span');
@@ -3259,8 +3505,11 @@ function cockpit() {
     // All choices, interlocks and confirmations run in the native controller.
     if (op===9 && entry) back();
     state = readJSON(core.send(op,value,Math.floor(performance.now())));
+    if (op===9) { position = 0; showStep(position); }
     byId('scenario').value = String(state.scenario);
     byId('conditions').textContent = scenarios[state.scenario];
+    if (!state.imported) baseline = null;
+    if (op===10) second = !!baseline;
     drawRoute();
     drawSettings();
     drawReport();
@@ -3336,7 +3585,7 @@ function cockpit() {
       arrange(false);
       return;
     }
-    if (clip && document.activeElement===slider) return;
+    if ((clip && document.activeElement===slider) || document.activeElement===timeline) return;
     if (panel==='bmw-features' && (key==='Home' || key==='End')) {
       event.preventDefault();
       const keys = visibleKeys();
@@ -3346,6 +3595,11 @@ function cockpit() {
     if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(key)) return;
     event.preventDefault();
     const move = key==='ArrowLeft' || key==='ArrowUp' ? -1 : 1;
+    if (rehearsal.open && [byId('rehearsal-prev'),byId('rehearsal-next'),byId('rehearsal-summary')].includes(document.activeElement)) {
+      showStep(position+move);
+      timeline.focus();
+      return;
+    }
     if (ask.open) {
       byId(move<0 ? 'cancel' : 'confirm').focus();
     } else if (panel!=='app-menu') {
@@ -3370,7 +3624,7 @@ function cockpit() {
         return;
       }
       const all = page===1 ? ['refresh',...choices.map(i => 'choice'+i)] :
-        ['paste','read','repair','arm','download'];
+        ['paste','read','keep-baseline','forget-baseline','repair','arm','download'];
       const options = all.map(byId).filter(el => !el.disabled && !el.closest('[hidden]'));
       const i = options.indexOf(document.activeElement);
       const start = i<0 && move<0 ? 0 : i;
@@ -3385,6 +3639,13 @@ function cockpit() {
     const hash = window.location.hash;
     if (hash==='#menu') return openShortcuts();
     if (hash==='#waze' && page!==0) return openTile(0);
+    if (hash==='#rehearsal' && !local && !state.factory) {
+      if (page!==0) navigate(0,true,'app-menu');
+      rehearsal.open = true;
+      showStep(0);
+      timeline.focus();
+      return;
+    }
     if (hash==='#vehicle' || hash==='#prototype' || hash==='#factory') {
       navigate(home);
       selectTile(1);
@@ -3426,6 +3687,7 @@ function cockpit() {
   language.onchange = guard(() => {
     locale = Number(language.value==='ru');
     localize();
+    drawComparison();
     drawBMW();
   });
   bmwTiles.forEach((tile,i) => {
@@ -3480,6 +3742,11 @@ function cockpit() {
   byId('tile-prev').onclick = guard(() => turnMenu(-1));
   byId('tile-next').onclick = guard(() => turnMenu(1));
   steps.forEach((button,i) => button.onclick = guard(() => send(11,i)));
+  timeline.max = String(rehearsalSteps.length);
+  rehearsal.ontoggle = guard(() => showStep(position));
+  timeline.oninput = guard(() => showStep(Number(timeline.value)-1));
+  byId('rehearsal-prev').onclick = guard(() => showStep(position-1));
+  byId('rehearsal-next').onclick = guard(() => showStep(position===lastStep ? 0 : position+1));
   byId('sample').href = frames[0][0];
   byId('open-png').onclick = guard(() => {
     record('image');
@@ -3505,6 +3772,8 @@ function cockpit() {
   byId('close-png').onclick = guard(closePhoto);
   photo.oncancel = guard(event => { event.preventDefault(); closePhoto(); });
   window.addEventListener('pagehide',guard(() => {
+    baseline = null;
+    drawComparison();
     if (entry) back();
     if (photo.open) closePhoto();
     if (options.open) options.close();
@@ -3530,11 +3799,24 @@ function cockpit() {
     byId('choice'+n).onclick = guard(() => { send(2,n); reviewRequest(false); });
   }
   byId('read').onclick = guard(() => send(5));
+  byId('keep-baseline').onclick = guard(() => {
+    if (baseline || !state.imported || state.quality!=='Complete') return;
+    baseline = statuses();
+    second = false;
+    drawComparison();
+    byId('paste').focus();
+  });
+  byId('forget-baseline').onclick = guard(() => {
+    baseline = null;
+    drawComparison();
+    byId('paste').focus();
+  });
   repair.onchange = guard(() => { byId('arm').disabled = !repair.checked; });
   byId('arm').onclick = guard(() => { send(6,Number(repair.checked)); reviewRequest(true); });
   byId('paste').onclick = guard(() => { record('editor'); reader.showModal(); });
   byId('example').onclick = guard(() => {
-    byId('input').value = 'Engine: 2 codes\n12AB34  status 08\n10DC56  status 04\n';
+    byId('input').value = baseline ? 'Engine: 2 codes\n12AB34  status 0C\n654321  status 01\n' :
+                                    'Engine: 2 codes\n12AB34  status 08\n10DC56  status 04\n';
     byId('error').hidden = true;
   });
   byId('discard').onclick = guard(closeReader);
