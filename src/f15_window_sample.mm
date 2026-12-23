@@ -44,21 +44,33 @@ uint32_t geometry(CFDictionaryRef info, const f15_window_spec &spec) {
     return f15_window_crop_fits(&spec) ? F15_WINDOW_FRAME : F15_WINDOW_CROP;
 }
 
-bool copyCrop(CVPixelBufferRef image, const f15_window_spec &spec, uint8_t *dst) {
+void copyStandard(const uint8_t *source, size_t stride, uint8_t *dst) {
+    using namespace f15standard;
+    // Keep the 1:1 positions. Omit the menu, title bar and media pane.
+    for (Box b : {primary, distance, secondary, lower(primary), lower(distance), lower(secondary), mapArea}) {
+        for (int y = b.y; y < b.y + b.h; ++y)
+            std::memcpy(dst + 4 * (y * width + b.x),
+                        source + (originY + y) * stride + 4 * (originX + b.x), b.w * 4);
+    }
+}
+
+bool copyCrop(CVPixelBufferRef image, const f15_window_spec &spec, uint8_t *dst, bool standard) {
     const size_t stride = CVPixelBufferGetBytesPerRow(image);
     if (stride < 4 * spec.width || CVPixelBufferGetDataSize(image) / spec.height < stride ||
         CVPixelBufferLockBaseAddress(image, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess)
         return false;
     const auto *pixels = static_cast<const uint8_t *>(CVPixelBufferGetBaseAddress(image));
     constexpr size_t row = F15_WINDOW_WIDTH * 4;
-    if (pixels) {
+    if (pixels && standard) {
+        copyStandard(pixels, stride, dst);
+    } else if (pixels) {
         for (size_t y = 0; y < F15_WINDOW_HEIGHT; ++y)
             std::memcpy(dst + y * row, pixels + (y + spec.y) * stride + 4 * spec.x, row);
     }
     return CVPixelBufferUnlockBaseAddress(image, kCVPixelBufferLock_ReadOnly) == kCVReturnSuccess && pixels;
 }
 
-f15_window_result convert(CMSampleBufferRef sample, const f15_window_spec &spec, uint8_t *dst) {
+f15_window_result convert(CMSampleBufferRef sample, const f15_window_spec &spec, uint8_t *dst, bool standard = false) {
     if (!sample || !CMSampleBufferIsValid(sample)) return {};
     CFArrayRef a = CMSampleBufferGetSampleAttachmentsArray(sample, false);
     if (!a || CFArrayGetCount(a) != 1) return {};
@@ -68,8 +80,8 @@ f15_window_result convert(CMSampleBufferRef sample, const f15_window_spec &spec,
     switch (status) {
         case SCFrameStatusIdle: return {F15_WINDOW_IDLE, 0, 0, 0};
         case SCFrameStatusStarted: return {F15_WINDOW_WAIT, 0, 0, 0};
-        case SCFrameStatusBlank:
-        case SCFrameStatusSuspended:
+        case SCFrameStatusBlank: return {F15_WINDOW_BLANK, 0, 0, 0};
+        case SCFrameStatusSuspended: return {F15_WINDOW_SUSPENDED, 0, 0, 0};
         case SCFrameStatusStopped: return {F15_WINDOW_LOST, 0, 0, 0};
         case SCFrameStatusComplete: break;
         default: return {};
@@ -93,13 +105,23 @@ f15_window_result convert(CMSampleBufferRef sample, const f15_window_spec &spec,
     if (!number(info, SCStreamFrameInfoDisplayTime, kCFNumberSInt64Type, &ticks) || ticks <= 0)
         return result;
     const uint64_t timestamp = milliseconds(uint64_t(ticks));
-    if (timestamp && copyCrop(image, spec, dst)) {
+    if (timestamp && copyCrop(image, spec, dst, standard)) {
         result.status = F15_WINDOW_FRAME;
         result.captured_ms = timestamp;
     }
     return result;
 }
 } // namespace
+
+f15_window_result f15_standard_sample(CMSampleBufferRef sample, uint8_t (&pixels)[f15standard::bytes]) {
+    using namespace f15standard;
+    constexpr f15_window_spec standard = {windowWidth, windowHeight, 2, originX, originY};
+    std::memset(pixels, 0, sizeof pixels);
+    auto result = convert(sample, standard, pixels, true);
+    // An unlock failure can follow a partial copy.
+    if (result.status != F15_WINDOW_FRAME) std::memset(pixels, 0, sizeof pixels);
+    return result;
+}
 
 uint64_t f15_window_now_ms(void) {
     return milliseconds(mach_absolute_time());

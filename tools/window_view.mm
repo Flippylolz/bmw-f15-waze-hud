@@ -36,9 +36,9 @@ NSButton *button(NSView *view, NSRect r, NSString *title) {
     return btn;
 }
 NSTextField *input(NSView *view, CGFloat x, NSString *title) {
-    label(view, NSMakeRect(x, 355, 86, 20), title, 12, 0xC2CEDD, NSFontWeightMedium);
+    label(view, NSMakeRect(x, 43, 86, 20), title, 12, 0xC2CEDD, NSFontWeightMedium);
     NSTextField *f = [NSTextField textFieldWithString:@"0"];
-    f.frame = NSMakeRect(x, 379, 75, 27);
+    f.frame = NSMakeRect(x, 12, 75, 27);
     f.font = [NSFont monospacedDigitSystemFontOfSize:15 weight:NSFontWeightRegular];
     f.alignment = NSTextAlignmentCenter;
     f.accessibilityLabel = title;
@@ -63,7 +63,10 @@ NSImage *rendered(const uint8_t *bgra) {
 } // namespace
 
 @implementation F15ReviewPanel {
-    NSTextField *_badge, *_empty, *_cropHint;
+    NSTextField *_badge, *_empty, *_cropHint, *_areaTitle, *_mapLabel;
+    BOOL _standardMode;
+    NSView *_offsets, *_automatic;
+    NSImageView *_toneIcon;
     f15_window_spec _region;
     unsigned _matches;
     BOOL _active;
@@ -103,20 +106,33 @@ NSImage *rendered(const uint8_t *bgra) {
     }
     _counter = values[0]; _dimension = values[1]; _layout = values[2];
 
-    label(self, NSMakeRect(185, 351, 290, 22), @"CarPlay area  ·  1440 × 540", 15, 0xF2F5FB, NSFontWeightSemibold);
+    _areaTitle = label(self, NSMakeRect(185, 351, 290, 22), @"CarPlay area  ·  1440 × 540", 15, 0xF2F5FB, NSFontWeightSemibold);
     _cropHint = [NSTextField wrappingLabelWithString:@""];
     _cropHint.frame = NSMakeRect(185, 377, 292, 42);
     _cropHint.textColor = color(0xB7C7DA);
     _cropHint.font = [NSFont systemFontOfSize:13];
     [self addSubview:_cropHint];
-    _left = input(self, 497, @"Left (px)");
-    _top = input(self, 593, @"Top (px)");
-    _apply = button(self, NSMakeRect(683, 373, 119, 39), @"Apply area");
+    _offsets = [[NSView alloc] initWithFrame:NSMakeRect(497, 354, 310, 64)];
+    [self addSubview:_offsets];
+    _left = input(_offsets, 0, @"Left (px)");
+    _top = input(_offsets, 96, @"Top (px)");
+    _apply = button(_offsets, NSMakeRect(186, 6, 119, 39), @"Apply area");
+
+    _automatic = [[NSView alloc] initWithFrame:_offsets.frame];
+    [self addSubview:_automatic];
+    _automatic.hidden = YES;
+    _toneIcon = [[NSImageView alloc] initWithFrame:NSMakeRect(23, 12, 42, 42)];
+    _toneIcon.symbolConfiguration = [NSImageSymbolConfiguration configurationWithPointSize:25 weight:NSFontWeightMedium];
+    [_automatic addSubview:_toneIcon];
+    label(_automatic, NSMakeRect(82, 33, 210, 22), @"Automatic appearance", 13, 0xB7C7DA, NSFontWeightMedium);
+    _appearanceStatus = label(_automatic, NSMakeRect(82, 5, 210, 27), @"Day / night", 18,
+                              0xF5F8FF, NSFontWeightSemibold);
     NSArray<NSString *> *names = @[@"Pictures checked", @"Full-screen matches", @"Dashboard matches", @"Expiries"];
     NSMutableArray *counts = [NSMutableArray array];
     for (NSUInteger i = 0; i < names.count; ++i) {
         const CGFloat x = 25 + i*201;
-        label(self, NSMakeRect(x, 450, 174, 18), names[i], 12, 0xA7B8CF, NSFontWeightMedium);
+        NSTextField *key = label(self, NSMakeRect(x, 450, 174, 18), names[i], 12, 0xA7B8CF, NSFontWeightMedium);
+        if (i == 2) _mapLabel = key;
         NSTextField *value = label(self, NSMakeRect(x, 469, 166, 25), @"0", 18, 0xF5F8FF, NSFontWeightSemibold);
         value.accessibilityLabel = names[i];
         [counts addObject:value];
@@ -125,6 +141,12 @@ NSImage *rendered(const uint8_t *bgra) {
     _choose = button(self, NSMakeRect(20, 512, 190, 43), @"Choose window…");
     _choose.bezelColor = color(0x156AC6);
     _example = button(self, NSMakeRect(213, 512, 146, 43), @"Try example");
+    _dayDemo = button(self, NSMakeRect(362, 512, 189, 43), @"Day & night demo");
+    _standard = button(self, _choose.frame, @"Test Standard");
+    _standard.bezelColor = color(0x156AC6);
+    _standard.hidden = YES;
+    _manual = button(self, _example.frame, @"Manual area…");
+    _manual.hidden = YES;
     _stop = button(self, NSMakeRect(362, 512, 107, 43), @"Stop");
     _stop.keyEquivalent = @"\e";
     NSTextField *boundary = label(self, NSMakeRect(474, 523, 343, 21), @"Mac only   /   No vehicle connection",
@@ -179,6 +201,7 @@ NSImage *rendered(const uint8_t *bgra) {
     fill(NSMakeRect(x, y, w*k, h*k), color(0x111823), 3);
     NSRect area = NSMakeRect(x+_region.x*k+2, y+_region.y*k+2,
                              k*F15_WINDOW_WIDTH-4, k*F15_WINDOW_HEIGHT-4);
+    if (_standardMode) area.size = NSMakeSize(k*1480-4, k*888-4);
     fill(area, color(_active ? 0x315A83 : 0x283D54), 2);
     [color(0x83BDF3) setStroke];
     [NSBezierPath strokeRect:area];
@@ -191,6 +214,18 @@ NSImage *rendered(const uint8_t *bgra) {
 }
 
 - (void)source:(NSString *)label active:(BOOL)active {
+    _standard.hidden = _manual.hidden = YES;
+    _example.hidden = _choose.hidden = NO;
+    _dayDemo.hidden = active;
+    _stop.hidden = !active;
+    _standardMode = NO;
+    _automatic.hidden = YES;
+    _offsets.hidden = NO;
+    _areaTitle.stringValue = active ? @"CarPlay area  ·  1440 × 540" : @"Apple Standard or 1440 × 540";
+    if (active) {
+        _mapLabel.stringValue = @"Dashboard matches";
+        _counts[2].accessibilityLabel = _mapLabel.stringValue;
+    }
     _active = active;
     _badge.stringValue = label;
     _badge.textColor = color(active ? 0x73DBBD : 0xA7B8CF);
@@ -207,6 +242,7 @@ NSImage *rendered(const uint8_t *bgra) {
     _left.enabled = _top.enabled = _apply.enabled = adjustable;
     _cropHint.stringValue = adjustable ? @"Enter the top-left corner in window pixels, then apply to start a fresh check."
         : @"Use original pixels. Larger windows can include a toolbar above the map.";
+    if (!_active) _cropHint.stringValue = @"Choose a window or try a demo. Day and night are detected automatically.";
     self.needsDisplay = YES;
 }
 
@@ -220,6 +256,139 @@ NSImage *rendered(const uint8_t *bgra) {
     _layout.stringValue = @"—";
     _counter.stringValue = @"0 of 2";
     self.needsDisplay = YES;
+}
+
+- (void)standardArea {
+    using namespace f15standard;
+    [self area:{windowWidth,windowHeight,2,originX,originY} adjustable:NO];
+    _standardMode = YES;
+    _automatic.hidden = NO;
+    _offsets.hidden = YES;
+    _areaTitle.stringValue = @"Apple Standard  ·  800 × 480";
+    _cropHint.stringValue = @"Full screen or Dashboard. Only the turn card can supply a distance.";
+    _mapLabel.stringValue = @"Dashboard shapes";
+    _counts[2].accessibilityLabel = _mapLabel.stringValue;
+    self.needsDisplay = YES;
+}
+
+- (void)offerStandard {
+    _standard.hidden = _manual.hidden = NO;
+    _example.hidden = _choose.hidden = YES;
+    [self standardArea];
+    [self showStandard:f15standard::Display{} now:0];
+    [self message:@"Standard display found"
+           detail:@"Choose Test Standard for a 30-second check. The map area is set for you."];
+}
+
+- (void)startStandard:(BOOL)example {
+    [self source:example ? @"Day & night demo" : @"Standard test" active:YES];
+    [self standardArea];
+}
+
+- (void)showStandard:(const f15standard::Display&)view now:(uint64_t)now {
+    using namespace f15standard;
+    NSString *symbol;
+    if (view.tone == Tone::light) {
+        _appearanceStatus.stringValue = @"Light map";
+        symbol = @"sun.max.fill";
+        _toneIcon.contentTintColor = color(0xFFCA70);
+    } else if (view.tone == Tone::dark) {
+        _appearanceStatus.stringValue = @"Dark map";
+        symbol = @"moon.stars.fill";
+        _toneIcon.contentTintColor = color(0xA7C9FF);
+    } else {
+        _appearanceStatus.stringValue = @"Day / night";
+        symbol = @"circle.lefthalf.filled";
+        _toneIcon.contentTintColor = color(0x97AAC1);
+    }
+    _toneIcon.image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil];
+    if (view.phase == Phase::confirmed) {
+        [self show:view.full];
+        if (view.then != Turn::none) {
+            NSString *next = view.then == Turn::right ? @"Right" : @"Left";
+            _note.stringValue = [NSString stringWithFormat:@"Then  ·  %@\nVisual match only. For parked tests.", next];
+        }
+        return;
+    }
+    if (view.phase == Phase::checking) {
+        f15_visual_result first = {};
+        first.status = F15_VISUAL_WAITING;
+        [self show:first];
+        return;
+    }
+    if (view.phase == Phase::empty) {
+        [self message:@"Waiting for Waze" detail:@"Show the turn card or the split Dashboard. Two new pictures must agree."];
+        return;
+    }
+
+    // Only the Mac panel draws reminders. No cached distance or old live
+    // image can reappear when a timer fires or the map becomes visible.
+    const BOOL turn = view.phase == Phase::history;
+    const BOOL fresh = view.phase == Phase::map;
+    const BOOL right = turn ? view.lastTurn == Turn::right : view.shape == Trace::rightJog;
+    const NSUInteger seconds = (now - view.seenAt) / 1000;
+    NSString *direction = right ? @"Right" : @"Left";
+    NSString *caption;
+    if (turn) {
+        caption = [NSString stringWithFormat:@"Last seen  ·  %lu s ago", (unsigned long)seconds];
+        [self message:[NSString stringWithFormat:@"Last seen  ·  %@", direction]
+               detail:view.shape == Trace::absent
+                   ? @"Current turn unknown. Two new pictures must agree to restore the distance."
+                   : @"Dashboard map visible. This earlier turn has no current distance."];
+        _picture.accessibilityLabel = [NSString stringWithFormat:@"%@. %@. Current turn unknown.", caption, direction];
+    } else {
+        caption = fresh ? @"Dashboard map" : [NSString stringWithFormat:@"Last map  ·  %lu s ago", (unsigned long)seconds];
+        [self message:fresh ? @"Dashboard  ·  Map only" : @"Last map shape"
+               detail:fresh ? @"This line follows the visible map. It cannot confirm a turn or distance."
+                            : @"The last map shape may be out of date. Current turn unknown."];
+        _picture.accessibilityLabel = [NSString stringWithFormat:@"%@. Map bends %@ then continues forward. No distance.",
+                                        caption, direction];
+    }
+    _empty.hidden = YES;
+    _layout.stringValue = fresh ? @"Dashboard map" : @"History only";
+    if (fresh) {
+        _matches = 2;
+        _counter.stringValue = @"2 of 2";
+    }
+    _picture.image = [NSImage imageWithSize:NSMakeSize(286, 150) flipped:YES
+                              drawingHandler:^BOOL(NSRect rect) {
+        NSBezierPath *path = NSBezierPath.bezierPath;
+        NSPoint (^point)(CGFloat, CGFloat) = ^NSPoint(CGFloat x, CGFloat y) {
+            return NSMakePoint(right ? x : 286 - x, y);
+        };
+        if (turn) {
+            [path moveToPoint:point(114, 94)];
+            [path lineToPoint:point(114, 71)];
+            [path curveToPoint:point(146, 39) controlPoint1:point(114, 51) controlPoint2:point(126, 39)];
+            [path lineToPoint:point(173, 39)];
+            [path moveToPoint:point(155, 21)];
+            [path lineToPoint:point(173, 39)];
+            [path lineToPoint:point(155, 57)];
+        } else {
+            [path moveToPoint:point(121, 86)];
+            [path lineToPoint:point(121, 56)];
+            [path lineToPoint:point(165, 56)];
+            [path lineToPoint:point(165, 19)];
+            [path moveToPoint:point(149, 35)];
+            [path lineToPoint:point(165, 19)];
+            [path lineToPoint:point(181, 35)];
+        }
+        path.lineWidth = 8;
+        path.lineJoinStyle = NSLineJoinStyleRound;
+        path.lineCapStyle = NSLineCapStyleRound;
+        [color(fresh ? 0xBC9DFA : 0xBE985D) setStroke];
+        [path stroke];
+        if (!turn) {
+            auto pin = point(121, 89);
+            [color(fresh ? 0x49C3DC : 0xBE985D) setFill];
+            [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(pin.x-7, pin.y-7,14,14)] fill];
+        }
+        NSDictionary *attributes = @{NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:15 weight:NSFontWeightMedium],
+                                     NSForegroundColorAttributeName: color(fresh ? 0xD6C3FB : 0xF5C47B)};
+        [caption drawAtPoint:NSMakePoint((rect.size.width - [caption sizeWithAttributes:attributes].width) / 2, 108)
+              withAttributes:attributes];
+        return YES;
+    }];
 }
 
 - (void)showTurn:(f15_visual_result)result {

@@ -13,12 +13,18 @@
 - (void)setShowMouseClicks:(BOOL)show;
 @end
 
+// Some macOS releases do not include window metadata on a filter.
+@protocol F15SelectedWindows <NSObject>
+@property(nonatomic, readonly) NSArray<SCWindow *> *includedWindows;
+@end
+
 @interface F15WindowSource ()
 + (void)disableExtras:(id<F15OptionalInputs>)options;
 @end
 
 @interface F15WindowRequest : NSObject <SCContentSharingPickerObserver, SCStreamDelegate,
                                         SCStreamOutput>
+@property(nonatomic, readonly) BOOL simulatorWindow;
 - (void)pick:(NSInteger)number ready:(F15WindowReady)ready frame:(F15WindowFrame)frame ended:(F15WindowEnded)ended
       picker:(Class)pickerClass stream:(Class)streamClass bundle:(NSString *)bundle;
 - (void)stop;
@@ -57,6 +63,7 @@
 
 - (void)stop {
     _retired.store(true);
+    _simulatorWindow = NO;
     _ready = nil;
     _frame = nil;
     _ended = nil;
@@ -105,6 +112,12 @@
     if (filter.style != SCShareableContentStyleWindow || !width || !height) {
         [self finish:F15WindowUnsupported];
         return;
+    }
+    id<F15SelectedWindows> selection = (id)filter;
+    if ([selection respondsToSelector:@selector(includedWindows)]) {
+        NSArray<SCWindow *> *windows = selection.includedWindows;
+        _simulatorWindow = windows.count == 1 &&
+            [windows.firstObject.owningApplication.bundleIdentifier isEqual:@"com.apple.CarPlaySimulator"];
     }
     SCStreamConfiguration *config = [SCStreamConfiguration new];
     config.width = width;
@@ -170,15 +183,15 @@
 }
 
 - (void)stream:(SCStream *)stream didStopWithError:(NSError *)error {
-    [self finish:F15WindowRevoked];
+    [self finish:F15WindowInterrupted];
 }
 
 - (void)streamDidBecomeInactive:(SCStream *)stream {
-    [self finish:F15WindowRevoked];
+    [self finish:F15WindowInactive];
 }
 
 - (void)outputVideoEffectDidStartForStream:(SCStream *)stream {
-    [self finish:F15WindowRevoked];
+    [self finish:F15WindowEffect];
 }
 
 - (void)stream:(SCStream *)stream didOutputSampleBuffer:(CMSampleBufferRef)sample
@@ -224,6 +237,8 @@
     [_request pick:number ready:ready frame:frame ended:ended
             picker:_pickerClass stream:_streamClass bundle:_bundle];
 }
+
+- (BOOL)simulatorWindow { return _request.simulatorWindow; }
 
 - (void)stop {
     [_request stop];

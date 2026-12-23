@@ -24,7 +24,7 @@ BINS = ("lab", "most", "profiles", "card", "fixturegen", "card_faults", "fixture
         "provider", "vehicle_guidance", "mac_decoder", "f15-receiver", "receiver_faults",
         "read_banner", "banner_geometry", "v6f1", "card_distance", "waze_flow", "waze_flow_faults",
         "waze_card_faults", "f15-card", "banner_provider", "banner_owner_session",
-        "visual_review", "window_sample", "window_source", "window_app", "window_fixture")
+        "visual_review", "standard", "window_sample", "window_source", "window_app", "window_fixture")
 
 
 def require(ok, message):

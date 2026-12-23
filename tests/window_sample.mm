@@ -174,8 +174,9 @@ void checkSamples() {
     f.expect(F15_WINDOW_FRAME);
     f.changed(SCStreamFrameInfoStatus, @(SCFrameStatusStarted), F15_WINDOW_WAIT);
     f.changed(SCStreamFrameInfoStatus, @(SCFrameStatusIdle), F15_WINDOW_IDLE);
-    for (int status : {SCFrameStatusStopped, SCFrameStatusBlank, SCFrameStatusSuspended})
-        f.changed(SCStreamFrameInfoStatus, @(status), F15_WINDOW_LOST);
+    f.changed(SCStreamFrameInfoStatus, @(SCFrameStatusStopped), F15_WINDOW_LOST);
+    f.changed(SCStreamFrameInfoStatus, @(SCFrameStatusBlank), F15_WINDOW_BLANK);
+    f.changed(SCStreamFrameInfoStatus, @(SCFrameStatusSuspended), F15_WINDOW_SUSPENDED);
     f.changed(SCStreamFrameInfoStatus, @17);
     f.changed(SCStreamFrameInfoStatus, nil);
     f.changed(SCStreamFrameInfoStatus, @NO);
@@ -237,6 +238,28 @@ void checkSamples() {
     Frame rgb({1440, 540, 1, 0, 0}, kCVPixelFormatType_32ARGB);
     rgb.attach();
     rgb.expect(F15_WINDOW_INVALID);
+
+    // Independent mask over padded rows. The title, application rail, media
+    // tile, ETA and all other unneeded areas must stay out of the scratch view.
+    using namespace f15standard;
+    static uint8_t view[bytes], expected[bytes];
+    Frame sim({1520,1416,2,20,124});
+    sim.attach();
+    for (Box b : {Box{218,50,128,112}, Box{344,75,442,68}, Box{740,290,80,62},
+                  Box{218,204,128,112}, Box{344,229,442,68}, Box{740,444,80,62},
+                  Box{392,348,218,306}}) {
+        for (int y = b.y; y < b.y + b.h; ++y)
+            std::memcpy(expected + (y*832 + b.x)*4, sim.pixels.data() + (124+y)*sim.stride + (20+b.x)*4, b.w*4);
+    }
+    std::memset(view, 0x55, sizeof view);
+    auto sample = f15_standard_sample(sim.sample, view);
+    CHECK(sample.status == F15_WINDOW_FRAME && sample.captured_ms == 10500);
+    CHECK(!std::memcmp(view, expected, sizeof view));
+    fault::mode = fault::Unlock;
+    CHECK(f15_standard_sample(sim.sample, view).status == F15_WINDOW_INVALID);
+    CHECK(!std::memcmp(view, zero, sizeof view));
+    fault::mode = fault::None;
+    CHECK(f15_standard_sample(exact.sample, view).status == F15_WINDOW_RESIZED);
 }
 }
 

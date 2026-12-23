@@ -12,7 +12,10 @@ typedef NS_ENUM(NSInteger, F15WindowEnd) {
     F15WindowCancelled,    // No selection.
     F15WindowUnsupported,  // Wrong picker mode or unsupported surface.
     F15WindowFailed,       // The picker or stream could not start.
-    F15WindowRevoked       // The window, selection or permission changed.
+    F15WindowRevoked,      // The window, selection or permission changed.
+    F15WindowInactive,     // The stream became inactive.
+    F15WindowInterrupted,  // ScreenCaptureKit reported a stream error.
+    F15WindowEffect        // An effect may alter the pixels.
 };
 
 typedef void (^F15WindowReady)(uint32_t width, uint32_t height, double scale);
@@ -36,6 +39,8 @@ inline uint32_t f15_window_pixels(double points, double scale, uint32_t limit) {
 // Validate every sample independently. Stop on app exit, sleep or lost access.
 API_AVAILABLE(macos(14.0))
 @interface F15WindowSource : NSObject
+// Picker metadata only. Never infer route identity or read the title.
+@property(nonatomic, readonly) BOOL simulatorWindow;
 - (void)pickExcludingWindow:(NSInteger)windowNumber
                       ready:(F15WindowReady)ready
                       frame:(F15WindowFrame)frame

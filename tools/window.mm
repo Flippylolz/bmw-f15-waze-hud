@@ -3,6 +3,7 @@
 #import "window_view.h"
 #import "f15_window_source.h"
 #include "banner_fixture.hpp"
+#include "standard_drawing.hpp"
 #include <algorithm>
 #include <cstring>
 
@@ -50,6 +51,8 @@ void menu() {
     uint64_t _lastSample;
     NSUInteger _checked, _full, _dashboard, _expired;
     f15_visual_review _review;
+    f15standard::Session _standard;
+    uint8_t _standardPixels[f15standard::bytes];
     f15_window_spec _spec;
     BOOL _accepted;
     uint8_t _pixels[F15_WINDOW_BYTES];
@@ -71,16 +74,20 @@ void menu() {
     window.delegate = self;
     window.restorable = NO;
     [window center];
-    for (NSButton *button in @[panel.choose, panel.stop, panel.example, panel.apply]) button.target = self;
+    for (NSButton *button in @[panel.choose, panel.stop, panel.example, panel.dayDemo,
+                               panel.standard, panel.manual, panel.apply]) button.target = self;
     panel.choose.action = @selector(choose:);
     panel.example.action = @selector(example:);
+    panel.dayDemo.action = @selector(example:);
+    panel.standard.action = @selector(testStandard:);
+    panel.manual.action = @selector(manual:);
     panel.stop.action = @selector(stop:);
     panel.apply.action = @selector(apply:);
     panel.left.delegate = panel.top.delegate = self;
     panel.left.target = panel.top.target = self;
     panel.left.action = panel.top.action = @selector(apply:);
     [self detach];
-    [_panel message:@"Ready to review" detail:@"Try two example turns or choose a window showing Waze in CarPlay Simulator."];
+    [_panel message:@"Ready to review" detail:@"Try a demo without sharing or choose the main CarPlay Simulator window."];
     return self;
 }
 
@@ -117,6 +124,9 @@ void menu() {
     _demoStart = _acceptedAfter = 0;
     _spec = {};
     _accepted = NO;
+    _standard.end();
+    std::memset(_standardPixels, 0, sizeof _standardPixels);
+    self.window.title = @"F15 Window Review";
     [self resetReader];
     [_panel source:@"Stopped" active:NO];
     [_panel area:_spec adjustable:NO];
@@ -171,6 +181,15 @@ void menu() {
         case F15WindowFailed:
             [_panel message:@"Sharing unavailable" detail:@"macOS could not start a window stream. Check the simulator and try again."];
             break;
+        case F15WindowInterrupted:
+            [_panel message:@"Stream interrupted" detail:@"macOS reported a stream error. Select the main simulator window again."];
+            break;
+        case F15WindowInactive:
+            [_panel message:@"Stream inactive" detail:@"Sharing became inactive. Keep the simulator visible and select it again."];
+            break;
+        case F15WindowEffect:
+            [_panel message:@"Video effect started" detail:@"An effect may change the picture. End the effect and select the window again."];
+            break;
         default: // Revoked or an unknown end reason. Forget the session.
             [_panel message:@"Sharing ended" detail:@"The selection or access changed. Choose the window again to resume."];
             break;
@@ -197,6 +216,7 @@ void menu() {
     _accepted = YES;
     _acceptedAfter = _now();
     _spec = area;
+    [_panel source:@"Sharing one window" active:YES];
     [_panel area:_spec adjustable:YES];
     [_panel message:@"Area applied" detail:@"Waiting for new pictures. Keep the Waze card visible in the selected area."];
 }
@@ -216,7 +236,70 @@ void menu() {
     _acceptedAfter = _now();
     [_panel area:_spec adjustable:!_accepted];
     if (_accepted) [_panel message:@"Waiting for pictures" detail:@"Keep the selected window visible. Two fresh pictures are needed."];
+    else if (_source.simulatorWindow && f15standard::matches(w, h, scale)) [_panel offerStandard];
     else [_panel message:@"Set the image area" detail:@"Exclude the toolbar and borders. Apply the offsets before checking a turn."];
+}
+
+- (void)manual:(id)sender {
+    if (_panel.manual.hidden) return;
+    [_panel source:@"Sharing one window" active:YES];
+    [_panel area:_spec adjustable:YES];
+    [_panel message:@"Manual area" detail:@"Use this only for an original 1440 × 540 image. Set the offsets and apply the area."];
+}
+
+- (void)testStandard:(id)sender {
+    if (_panel.standard.hidden) return;
+    _accepted = YES;
+    _spec.x = f15standard::originX;
+    _spec.y = f15standard::originY;
+    _acceptedAfter = _now();
+    [_panel startStandard:NO];
+    [self resetReader];
+    _standard.begin(_acceptedAfter);
+    [self refreshStandard];
+}
+
+- (f15standard::Reading)standardReading {
+    return f15standard::read(_standardPixels);
+}
+
+- (void)inspectStandard:(uint64_t)stamp {
+    try {
+        if (_demoStart) standard_drawing::Drawing{_standardPixels}.example(stamp - _demoStart);
+        const auto reading = [self standardReading];
+        _standard.push(_now(), stamp, reading);
+    } catch (...) {
+        _standard.end(f15standard::Phase::error);
+    }
+    [self refreshStandard];
+}
+
+- (void)refreshStandard {
+    using namespace f15standard;
+    const uint64_t now = _now();
+    _standard.tick(now);
+    if (_standard.view.phase == Phase::error) {
+        const BOOL demo = _demoStart != 0;
+        [self detach];
+        if (demo) [_panel message:@"Demo stopped" detail:@"The example or clock could not be verified. Start a new demo to retry."];
+        else [_panel message:@"Standard check stopped" detail:@"The picture or clock could not be verified. Select the simulator again."];
+        return;
+    }
+    if (_demoStart && now - _demoStart >= standard_drawing::duration) {
+        [self detach];
+        [_panel message:@"Demo complete" detail:@"The generated day and night views have cleared. No window was shared."];
+        return;
+    }
+    if (_standard.view.phase == Phase::ended) {
+        [self detach];
+        [_panel message:@"30-second check finished" detail:@"The display has cleared. Select the window again to repeat the test."];
+        return;
+    }
+    [_panel checked:_standard.checked full:_standard.matches dashboard:_standard.shapes expired:_standard.expired];
+    [_panel showStandard:_standard.view now:now];
+    const uint64_t remaining = (_demoStart ? standard_drawing::duration : duration) - (now - _standard.start);
+    self.window.title = [NSString stringWithFormat:@"F15 Window Review   ·   %@   ·   %llu s left",
+                         _demoStart ? @"Demo" : @"Standard", (unsigned long long)((remaining + 999) / 1000)];
 }
 
 - (void)receive:(CMSampleBufferRef)sample {
@@ -224,9 +307,15 @@ void menu() {
     // Force a bounds-only check while editing. The sample adapter copies no
     // input in this state and can still signal a stopped or resized stream.
     if (!_accepted) request.x = _spec.width;
-    const auto frame = f15_window_sample(sample, &request, _pixels, sizeof _pixels);
+    const auto frame = _standard.start ? f15_standard_sample(sample, _standardPixels)
+                                       : f15_window_sample(sample, &request, _pixels, sizeof _pixels);
     switch (frame.status) {
         case F15_WINDOW_FRAME:
+            if (_standard.start) {
+                if (frame.captured_ms > _acceptedAfter) [self inspectStandard:frame.captured_ms];
+                std::memset(_standardPixels, 0, sizeof _standardPixels);
+                return;
+            }
             if (frame.captured_ms > _acceptedAfter)
                 [self inspect:_pixels time:frame.captured_ms];
             std::memset(_pixels, 0, sizeof _pixels);
@@ -240,14 +329,24 @@ void menu() {
             // this boundary. Do not let them confirm the previous turn.
             _acceptedAfter = std::max(_acceptedAfter, _now());
             [self resetReader];
+            _standard.clear();
             if (_accepted) [_panel message:@"Waiting for pictures" detail:@"Keep the CarPlay window visible while sharing starts."];
             return;
         case F15_WINDOW_RESIZED:
             [self detach];
             [_panel message:@"Window size changed" detail:@"Scaling or resizing can change a distance. Start again at the original size."];
             return;
+        case F15_WINDOW_BLANK:
+            [self detach];
+            [_panel message:@"Display went blank" detail:@"macOS stopped supplying the picture. Keep the display awake and select the simulator again."];
+            return;
+        case F15_WINDOW_SUSPENDED:
+            [self detach];
+            [_panel message:@"Sharing suspended" detail:@"Window updates paused. Keep the simulator visible and select it again."];
+            return;
         case F15_WINDOW_LOST:
-            [self ended:F15WindowRevoked];
+            [self detach];
+            [_panel message:@"Window stream stopped" detail:@"The selected stream ended. Select the simulator again to start a new review."];
             return;
         default:
             [self detach];
@@ -289,6 +388,7 @@ void menu() {
 }
 
 - (void)expire {
+    if (_standard.start) [self refreshStandard];
     if (_expires) {
         const auto result = f15_visual_tick(&_review, _now());
         if (!result.expires_ms) [self display:result];
@@ -303,6 +403,13 @@ void menu() {
         [_panel message:@"Clock unavailable" detail:@"The Mac could not supply a display clock. Start a new example to retry."];
         return;
     }
+    if (sender == _panel.dayDemo) {
+        _demoStep = 0;
+        [_panel startStandard:YES];
+        _standard.begin(_demoStart);
+        [self refreshStandard];
+        return;
+    }
     _demoStep = -1;
     [_panel area:{F15_WINDOW_WIDTH, F15_WINDOW_HEIGHT, 1, 0, 0} adjustable:NO];
     [self tick:nil];
@@ -311,6 +418,16 @@ void menu() {
 - (void)tick:(NSTimer *)timer {
     [self expire];
     if (!_demoStart) return;
+    if (_standard.start) {
+        // The same freshness checks and pixel reader as a shared Standard
+        // window. Skip missed ticks instead of inventing duplicate samples.
+        const NSInteger step = NSInteger((_standard.clock - _demoStart) / 250);
+        if (step == _demoStep) return;
+        _demoStep = step;
+        [self inspectStandard:_demoStart + step * 250];
+        std::memset(_standardPixels, 0, sizeof _standardPixels);
+        return;
+    }
     // Feed the same visual reader as a window. Each 4 s segment gives
     // five observations, then a pause long enough to show expiry.
     const uint64_t elapsed = _now() - _demoStart;

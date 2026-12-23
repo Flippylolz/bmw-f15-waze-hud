@@ -107,7 +107,7 @@ static void pickerCases() {
     fresh(); filter.contentRect = CGRectMake(0, 0, 720, 0); choose(); checkEnd(F15WindowUnsupported);
     fresh(); rejectOutput = true; choose(); checkEnd(F15WindowFailed);
     assert(!stream.started);
-    fresh(); revokeOnRegistration = true; choose(); checkEnd(F15WindowRevoked);
+    fresh(); revokeOnRegistration = true; choose(); checkEnd(F15WindowEffect);
     assert(!stream.started);
 }
 
@@ -124,6 +124,22 @@ static void start() {
 }
 
 static void readyCases() {
+    FixtureWindow *apple = [FixtureWindow new], *other = [FixtureWindow new];
+    apple.bundleIdentifier = @"com.apple.CarPlaySimulator";
+    other.bundleIdentifier = @"test.other";
+    for (NSArray *windows in @[@[apple], @[other], @[apple,other], @[]]) {
+        fresh();
+        NamedFilter *one = [NamedFilter new];
+        one.includedWindows = windows;
+        one.style = filter.style;
+        one.pointPixelScale = filter.pointPixelScale;
+        one.contentRect = filter.contentRect;
+        filter = one;
+        choose(); drain();
+        assert(source.simulatorWindow == (windows.count == 1 && windows.firstObject == apple));
+        [source stop];
+        assert(!source.simulatorWindow);
+    }
     start();
     std::thread worker([] { @autoreleasepool { stream.started(nil); } });
     worker.join();
@@ -140,7 +156,7 @@ static void readyCases() {
     start();
     stream.started(nil);
     [stream.delegate stream:(SCStream *)stream didStopWithError:failure()];
-    checkEnd(F15WindowRevoked);
+    checkEnd(F15WindowInterrupted);
     assert(!starts && stream.stops == 1);
     start();
     id<SCStreamOutput> queued = stream.output;
@@ -170,17 +186,17 @@ static void streamCases() {
     worker.join();
     // Revocation blocks samples already queued before main-thread cleanup.
     emit(old); assert(frames == 1);
-    checkEnd(F15WindowRevoked);
+    checkEnd(F15WindowInterrupted);
     assert(!picker.active && stream.stops == 1);
     start(); stream.started(nil); drain();
     emit(old); assert(!frames);
     choose(); checkEnd(F15WindowRevoked);
     start(); choose((SCStream *)stream); checkEnd(F15WindowRevoked);
     start(); [stream.delegate outputVideoEffectDidStartForStream:(SCStream *)stream];
-    checkEnd(F15WindowRevoked);
+    checkEnd(F15WindowEffect);
     if (@available(macOS 15.2, *)) {
         start(); [stream.delegate streamDidBecomeInactive:(SCStream *)stream];
-        checkEnd(F15WindowRevoked);
+        checkEnd(F15WindowInactive);
     }
     start(); stream.started(nil); drain();
     stopOnFrame = true;

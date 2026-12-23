@@ -84,6 +84,33 @@ void lifecycle(bool right, bool split) {
     hidden(f15_visual_tick(&review, 1), F15_VISUAL_BLANK);
 }
 
+// The same session must follow the phone's automatic day and night
+// transitions. Only the Dashboard widget inverts its text in this example.
+void appearance(bool right, bool split) {
+    f15_visual_reset(&review);
+    uint64_t time = 0;
+    for (bool night : {false,true,false}) {
+        Banner b(right, split);
+        for (size_t i = 0; i < b.size(); i += 4) {
+            uint8_t *p = b.data() + i;
+            if (p[0] == 128) {
+                p[0] = night ? 73 : 235;
+                p[1] = night ? 54 : 225;
+                p[2] = night ? 42 : 217;
+            } else if (night) {
+                const bool ink = split ? p[0] == 0 : p[0] != 0;
+                p[0] = p[1] = p[2] = ink ? 229 : 26;
+            }
+        }
+        time += 170;
+        const auto first = send(b, time);
+        if (time == 170) hidden(first, F15_VISUAL_WAITING, time + 1200);
+        else ready(first,time,right,split);
+        time += 170;
+        ready(send(b,time), time, right, split);
+    }
+}
+
 void transitions() {
     Banner right, left(false), dash(false, true), blank;
     std::fill(blank.bytes.begin(), blank.bytes.end(), 0);
@@ -211,6 +238,7 @@ void faults() {
 int main() {
     for (bool right : {false, true}) for (bool split : {false, true}) lifecycle(right, split);
     for (bool split : {false, true}) roundabout_pairs(split);
+    for (bool right : {false,true}) for (bool split : {false,true}) appearance(right,split);
     transitions();
     bad_samples();
     faults();

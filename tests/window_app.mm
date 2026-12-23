@@ -8,6 +8,7 @@
 #undef main
 #include "window_drawing.hpp"
 #include "window_doubles.hpp"
+static bool simulator, badReading;
 
 @interface TestApp : NSApplication
 @end
@@ -18,6 +19,10 @@
 @interface TestController : F15ReviewController
 @end
 @implementation TestController
+- (f15standard::Reading)standardReading {
+    if (badReading) throw 1;
+    return [super standardReading];
+}
 - (void)showWindow:(id)sender { /* Keep the application off-screen. */ }
 @end
 
@@ -45,6 +50,7 @@ static bool attached;
 @interface TestSource : F15WindowSource
 @end
 @implementation TestSource
+- (BOOL)simulatorWindow { return simulator; }
 - (void)pickExcludingWindow:(NSInteger)number ready:(F15WindowReady)start frame:(F15WindowFrame)frame ended:(F15WindowEnded)end {
     assert(!attached);
     attached = true;
@@ -75,7 +81,11 @@ void input(uint32_t w, uint32_t h, NSInteger status, uint32_t x = 0, uint32_t y 
            const uint8_t *drawing = nullptr, CGFloat scale = 2) {
     const size_t stride = w*4 + 56;
     std::vector<uint8_t> pixels(stride*h, 0x80);
-    if (drawing) {
+    if (drawing && w == 1520) {
+        assert(h == 1416);
+        for (size_t i = 0; i < 656; ++i)
+            std::memcpy(&pixels[(124+i)*stride+80], drawing+i*832*4, 832*4);
+    } else if (drawing) {
         assert(w == 1440 && h == 540);
         for (size_t i = 0; i < h; ++i)
             std::memcpy(&pixels[i*stride], drawing+i*5760, 5760);
@@ -110,11 +120,181 @@ void input(uint32_t w, uint32_t h, NSInteger status, uint32_t x = 0, uint32_t y 
 
 NSNotification *notice() { return [NSNotification notificationWithName:@"Generated" object:nil]; }
 
+void standardController(TestController *app) {
+    auto p = app.panel;
+    simulator = true;
+    const auto select = [&] {
+        [app choose:nil];
+        ready(1520,1416,2);
+        assert(!p.standard.hidden && p.example.hidden && !p.apply.enabled && !p.manual.hidden);
+        assert([p.appearanceStatus.stringValue isEqual:@"Day / night"]);
+    };
+    [app testStandard:nil]; // A hidden action cannot change review mode.
+    [app manual:nil];
+    for (auto spec : {f15_window_spec{1521,1416,2,0,0}, {1520,1415,2,0,0}, {1520,1416,1,0,0}}) {
+        [app choose:nil];ready(spec.width,spec.height,spec.scale);
+        assert(p.standard.hidden);
+        [app stop:nil];
+    }
+    select();
+    assert([NSApp sendAction:p.manual.action to:p.manual.target from:p.manual]);
+    assert(p.apply.enabled && p.standard.hidden && p.manual.hidden && !p.left.integerValue && !p.top.integerValue);
+    [app stop:nil];
+    select();
+    snapshot(p,@"StandardStart");
+    assert([NSApp sendAction:p.standard.action to:p.standard.target from:p.standard]);
+    assert(p.standard.hidden && !p.apply.enabled && p.stop.enabled);
+    static uint8_t drawingPixels[f15standard::bytes];
+    standard_drawing::Drawing picture{drawingPixels};
+    auto push = [&](uint64_t gap=170) {
+        now += gap;
+        input(1520,1416,SCFrameStatusComplete,0,0,false,receive,now,picture.v);
+    };
+    push(0);assert(!p.counts[0].integerValue); // Before the opt-in boundary.
+    push();assert(!p.picture.image);
+    std::memset(picture.v,212,sizeof picture.v);
+    picture.make(1,501,348);
+    push();push();
+    assert(p.picture.image && [p.layout.stringValue isEqual:@"Dashboard map"]);
+    assert([p.appearanceStatus.stringValue isEqual:@"Light map"]);
+    snapshot(p,@"Dashboard");
+    picture.mapBackground(true);
+    picture.make(1,501,348,0,true);
+    push();
+    assert(p.picture.image && [p.appearanceStatus.stringValue isEqual:@"Dark map"]);
+    snapshot(p,@"NightDashboard");
+    now += 1200;
+    [app tick:nil];
+    assert([p.layout.stringValue isEqual:@"History only"]);
+    snapshot(p,@"MapHistory");
+    std::memset(picture.v,0,sizeof picture.v);
+    const auto turn = [&](bool right, bool then, int shift) {
+        std::memset(picture.v,0,sizeof picture.v);
+        picture.line(right,false,0,0,0,shift);
+        if(then)picture.line(!right,true,0,0,0,shift);
+        f15card_test::Banner b;
+        for(int y=40;y<100;++y)for(int x=226;x<430;++x)
+            picture.set(x+136,y+40+shift,b.data()[4*(1440*y+x)]);
+        push();push();
+        assert([p.layout.stringValue isEqual:@"Full screen"]);
+        assert([p.heading.stringValue containsString:@"100 m"]);
+    };
+    turn(true,true,0);
+    picture.mapBackground(false);
+    push();
+    assert([p.appearanceStatus.stringValue isEqual:@"Light map"]);
+    assert([p.note.stringValue containsString:@"Left"]);
+    snapshot(p,@"StandardCard");
+    picture.tint(32,224);
+    picture.mapBackground(true);
+    push();
+    assert([p.appearanceStatus.stringValue isEqual:@"Dark map"] && [p.heading.stringValue containsString:@"100 m"]);
+    snapshot(p,@"NightCard");
+    std::memset(picture.v,0,sizeof picture.v);
+    picture.mapBackground(true);
+    picture.make(1,501,348,0,true);
+    push();push();
+    assert(p.picture.image && [p.appearanceStatus.stringValue isEqual:@"Dark map"]);
+    assert([p.note.stringValue containsString:@"Dashboard"] && ![p.heading.stringValue containsString:@"100"]);
+    snapshot(p,@"NightHistory");
+    std::memset(picture.v,212,sizeof picture.v);
+    picture.make(1,501,348);
+    push();push();
+    assert(p.picture.image && [p.note.stringValue containsString:@"Dashboard"]);
+    assert(![p.heading.stringValue containsString:@"100"]);
+    snapshot(p,@"DashboardHistory");
+    std::memset(picture.v,0,sizeof picture.v);
+    push();
+    now += 5000;[app tick:nil];
+    assert(p.picture.image && [p.picture.accessibilityLabel containsString:@"5 s ago"]);
+    assert(![p.note.stringValue containsString:@"Left"]);
+    assert([p.appearanceStatus.stringValue isEqual:@"Day / night"]);
+    snapshot(p,@"TurnHistory");
+    turn(false,true,154);
+    assert([p.note.stringValue containsString:@"Right"]);
+    turn(false,false,0);
+    assert(![p.note.stringValue containsString:@"Right"]);
+    std::memset(picture.v,0,sizeof picture.v);
+    push();
+    assert([p.heading.stringValue containsString:@"Left"]);
+    snapshot(p,@"LeftHistory");
+    input(1520,1416,SCFrameStatusStarted);
+    assert(!p.picture.image);
+    now += 30000;[app tick:nil];
+    assert(!attached && [p.heading.stringValue containsString:@"finished"]);
+    assert(!p.picture.image && p.standard.hidden && !p.example.hidden);
+    snapshot(p,@"StandardEnd");
+    select();[app testStandard:nil];
+    badReading=true;push();badReading=false;
+    assert(!attached && !p.picture.image && [p.heading.stringValue containsString:@"stopped"]);
+    select();[app testStandard:nil];
+    turn(true,true,0);
+    ended(F15WindowInactive);
+    assert(!attached && !p.picture.image && [p.heading.stringValue containsString:@"inactive"]);
+    push();assert(!p.picture.image);
+    simulator=false;
+    [app choose:nil];ready(1520,1416,2);
+    assert(p.standard.hidden);
+    [app stop:nil];
+}
+
+void automaticExample(TestController *app) {
+    auto p = app.panel;
+    const auto play = [&] {
+        assert(!attached && !p.dayDemo.hidden && p.stop.hidden);
+        assert([NSApp sendAction:p.dayDemo.action to:p.dayDemo.target from:p.dayDemo]);
+        assert(!attached && p.dayDemo.hidden && !p.stop.hidden && !p.apply.enabled);
+        assert([app.window.title containsString:@"Demo"] && !p.picture.image);
+    };
+    play();
+    [app tick:nil];
+    assert(!p.counts[0].integerValue);
+    for (int step=1;step<72;++step) {
+        now += 250;
+        [app tick:nil];
+        [app tick:nil]; // No repeated picture at the same time.
+        assert(!attached && p.counts[0].integerValue==step);
+        if (step==2) {
+            assert([p.appearanceStatus.stringValue isEqual:@"Light map"]);
+            assert([p.layout.stringValue isEqual:@"Dashboard map"]);
+            snapshot(p,@"DemoMap");
+        }
+        if (step==13 || step==24) {
+            assert([p.appearanceStatus.stringValue isEqual:(step==13 ? @"Light map" : @"Dark map")]);
+            assert([p.heading.stringValue isEqual:@"Right  ·  100 m"]);
+            snapshot(p,step==13 ? @"DemoDay" : @"DemoDark");
+        }
+        if (step==37 || step==58) {
+            assert([p.heading.stringValue isEqual:@"Last seen  ·  Right"]);
+            assert([p.appearanceStatus.stringValue isEqual:(step==37 ? @"Dark map" : @"Day / night")]);
+            assert(![p.note.stringValue containsString:@"100"]);
+            snapshot(p,step==37 ? @"DemoReturn" : @"DemoOther");
+        }
+        if (step==60) assert(!p.picture.image);
+        if (step==61) {
+            assert([p.heading.stringValue isEqual:@"Left  ·  100 m"]);
+            assert([p.appearanceStatus.stringValue isEqual:@"Light map"]);
+            snapshot(p,@"DemoNew");
+        }
+    }
+    now+=250;[app tick:nil];
+    assert(!p.picture.image && [p.heading.stringValue isEqual:@"Demo complete"]);
+    snapshot(p,@"DemoEnd");
+    play();
+    now+=250;[app tick:nil];now+=250;[app tick:nil];
+    assert(p.picture.image);
+    [app stop:nil];
+    now+=500;[app tick:nil];
+    assert(!attached && !p.picture.image && !p.dayDemo.hidden);
+    play();
+    badReading=true;now+=250;[app tick:nil];badReading=false;
+    assert(!p.picture.image && !p.dayDemo.hidden && [p.heading.stringValue isEqual:@"Demo stopped"]);
+}
+
 void exercise(TestController *app) {
     F15ReviewPanel *p = app.panel;
     assert(!attached && p.choose.enabled && !p.stop.enabled && !p.picture.image);
     assert([app applicationShouldTerminateAfterLastWindowClosed:NSApp]);
-    snapshot(p, @"Start");
     assert(p.example.action == @selector(example:) && p.apply.action == @selector(apply:));
     assert(p.stop.action == @selector(stop:) && p.choose.action == @selector(choose:));
     assert([NSApp sendAction:p.example.action to:p.example.target from:p.example]);
@@ -163,7 +343,8 @@ void exercise(TestController *app) {
     [app example:nil];
     assert([p.heading.stringValue isEqual:@"Clock unavailable"] && !p.stop.enabled);
     now = goodTime;
-    for (auto reason : {F15WindowCancelled,F15WindowFailed,F15WindowRevoked,F15WindowUnsupported}) {
+    for (auto reason : {F15WindowCancelled,F15WindowFailed,F15WindowRevoked,F15WindowUnsupported,
+                        F15WindowInactive,F15WindowInterrupted,F15WindowEffect}) {
         [app choose:nil];
         assert(attached);
         ended(reason);
@@ -252,7 +433,16 @@ void exercise(TestController *app) {
     now += 200;
     input(1440,540,SCFrameStatusComplete);
     assert(p.picture.image && p.counts[0].integerValue == 5 && p.counts[1].integerValue == 2);
+    input(1440,540,SCFrameStatusBlank);
+    assert(!attached && [p.heading.stringValue isEqual:@"Display went blank"]);
+    [app choose:nil];
+    ready(1440,540,2);
+    input(1440,540,SCFrameStatusStopped);
+    assert(!attached && [p.heading.stringValue isEqual:@"Window stream stopped"]);
+    [app choose:nil];
+    ready(1440,540,2);
     input(1440,540,SCFrameStatusSuspended);
+    assert([p.heading.stringValue isEqual:@"Sharing suspended"]);
     assert(!attached && !p.picture.image);
     [app choose:nil];
     ready(1440,540,2);
@@ -341,7 +531,7 @@ void loopback(CGFloat scale) {
     if (scale == 1) {
         [stream.delegate stream:(SCStream *)stream didStopWithError:[NSError errorWithDomain:@"test" code:1 userInfo:nil]];
         drain();
-        assert([p.heading.stringValue isEqual:@"Sharing ended"]);
+        assert([p.heading.stringValue isEqual:@"Stream interrupted"]);
     } else {
         assert([NSApp sendAction:p.stop.action to:p.stop.target from:p.stop]);
         assert([p.heading.stringValue isEqual:@"Review stopped"]);
@@ -365,6 +555,9 @@ int main() {
         @autoreleasepool {
             TestController *app = [[TestController alloc] initWithClock:clockNow sourceClass:TestSource.class];
             [app applicationDidFinishLaunching:notice()];
+            snapshot(app.panel, @"Start");
+            standardController(app);
+            automaticExample(app);
             exercise(app);
             [app close];
         }

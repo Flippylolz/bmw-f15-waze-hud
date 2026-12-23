@@ -30,6 +30,19 @@
 @property(nonatomic) float pointPixelScale;
 @end
 
+// Only properties exposed by the window picker are present.
+@interface FixtureWindow : NSObject
+@property(nonatomic, copy) NSString *bundleIdentifier;
+@end
+@implementation FixtureWindow
+- (id)owningApplication { return self; }
+@end
+@interface NamedFilter : Filter
+@property(nonatomic, strong) NSArray *includedWindows;
+@end
+@implementation NamedFilter
+@end
+
 @interface Stream : NSObject
 @property(nonatomic, strong) SCStreamConfiguration *configuration;
 @property(nonatomic, strong) id<SCStreamDelegate> delegate;

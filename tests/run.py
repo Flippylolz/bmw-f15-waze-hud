@@ -65,7 +65,7 @@ def run():
             if ("ScreenCaptureKit" in frameworks) != (app.name == "f15-window"):
                 raise RuntimeError(f"Incorrect window sharing dependency in {app.name}")
         with tempfile.TemporaryDirectory(dir=build, prefix="window-tests-") as tmp:
-            for name in ("window_sample", "window_source", "window_app", "window_fixture"):
+            for name in ("standard", "window_sample", "window_source", "window_app", "window_fixture"):
                 check_imports(build / name)
                 if "LLVM_PROFILE_FILE" in env:
                     env["LLVM_PROFILE_FILE"] = str(profiles / (name + "-%m-%p.profraw"))

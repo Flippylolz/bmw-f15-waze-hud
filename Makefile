@@ -104,7 +104,7 @@ BUILD_TAGGED = $(D)/tools/receiver.o $(D)/tests/receiver_faults.o $(D)/tools/waz
 $(BUILD_TAGGED): $(D)/f15_build.h
 $(BUILD_TAGGED): COMMON += -include $(D)/f15_build.h
 CARD_OBJECTS = $(D)/src/f15_card.o $(addprefix $(D)/tests/,read_banner.o v6f1.o card_distance.o waze_flow_faults.o banner_geometry.o)
-CARD_OBJECTS += $(D)/src/f15_visual_review.o $(D)/tests/visual_review.o
+CARD_OBJECTS += $(D)/src/f15_standard.o $(D)/tests/standard.o $(D)/src/f15_visual_review.o $(D)/tests/visual_review.o
 # Track the drawing headers even though -MMD omits -isystem dependencies.
 $(CARD_OBJECTS): vendor/ftojke/src/waze_banner.hpp vendor/ftojke/src/waze_font_data.hpp \
     vendor/ftojke/src/kombi_defs.hpp vendor/f15/src/hudshapes.h vendor/f15/src/hudglyphs.h
@@ -149,11 +149,13 @@ receiver-test: receiver $(D)/receiver_faults $(D)/mac_decoder $(D)/card $(D)/rep
 WINDOW_FLAGS = -fobjc-arc -fblocks -mmacosx-version-min=14.0
 WINDOW_FRAMEWORKS = -framework ScreenCaptureKit -framework CoreGraphics -framework AppKit \
     -framework Foundation -framework CoreMedia -framework CoreVideo -framework CoreFoundation
-WINDOW_OBJECTS = $(D)/src/f15_visual_review.o $(D)/src/f15_window_source.o $(D)/src/f15_window_sample.o
-$(D)/src/f15_visual_review.o: COMMON += -mmacosx-version-min=14.0
+WINDOW_OBJECTS = $(D)/src/f15_standard.o $(D)/src/f15_visual_review.o $(D)/src/f15_window_source.o $(D)/src/f15_window_sample.o
+$(D)/src/f15_standard.o $(D)/tests/standard.o $(D)/src/f15_visual_review.o: COMMON += -mmacosx-version-min=14.0
 $(D)/%.o: %.mm
 	@mkdir -p $(@D)
 	@$(CXX) $(COMMON) $(WINDOW_FLAGS) -std=c++14 -MMD -MP -c $< -o $@
+$(D)/standard: $(D)/tests/standard.o
+	@$(CXX) $(COMMON) $^ -framework CoreText -framework CoreGraphics -framework CoreFoundation -o $@
 $(D)/window_sample: $(D)/tests/window_sample.o
 $(D)/window_source: $(D)/tests/window_source.o $(D)/src/f15_window_source.o
 $(D)/window_app: $(D)/tests/window_app.o $(D)/tools/window_view.o $(WINDOW_OBJECTS)
@@ -173,7 +175,7 @@ window-binaries:
 	    build-window_x86_64/f15-window build-window_x86_64/f15-window-fixture
 window-review: window-binaries
 	@python3 -I -B tools/window_package.py
-window-test: $(D)/window_sample $(D)/window_source $(D)/window_app $(D)/f15-window \
+window-test: $(D)/standard $(D)/window_sample $(D)/window_source $(D)/window_app $(D)/f15-window \
 	     $(D)/window_fixture $(D)/f15-window-fixture
 	@python3 -I -B tests/run.py $(D) --window
 .PHONY: bench-release bench-package

@@ -1,5 +1,12 @@
 # Change log
 
+## Automatic appearance and Dashboard review · 2026-12-23
+
+- Added an 18-second [day and night demo](docs/WINDOW_REVIEW.md#replay-automatic-day-and-night) that runs without sharing. Standard fills in the map area automatically. The native manual area remains available.
+- Added [Test Standard](docs/WINDOW_REVIEW.md#test-standard-with-automatic-day-and-night) for the measured Apple simulator window. It recognizes ordinary full-screen arrows at two heights, checks a follow-up arrow independently and displays a limited Dashboard path shape.
+- Separated Mac history from current turns. App switches hide the distance and next turn immediately while an amber reminder shows the age. Ending the stream clears all three.
+- Added per-picture contrast measurements, day and night transition tests, masked input regions and separate messages for interrupted window streams. Vehicle output and the original native reader are unchanged.
+
 ## Waze window review and live input on the Mac · 2026-12-23
 
 - Added the [Mac reviewer](docs/WINDOW_REVIEW.md) for a single window chosen with the macOS picker. Two generated turns are available without sharing a window. A separate synthetic window exercises the picker without a phone. Both apps support Apple silicon and Intel. The preview has no vehicle output.
