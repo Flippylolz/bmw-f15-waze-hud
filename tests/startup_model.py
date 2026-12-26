@@ -24,7 +24,9 @@ def cli(*args, expected=0):
     if expected == 2:
         assert lines[0].startswith("Usage  startup_model.py")
         return lines
-    assert lines[0] == f"SIMULATION ONLY | beta.7 guidance-only | {args[0]} | Vehicle safety unverified."
+    label = {"--v1.1.0": "v1.1.0", "--v1.1.0-safe": "v1.1.0 with prior safe mode"}.get(args[0], "beta.7")
+    profile = args[0] if label == "beta.7" else args[1]
+    assert lines[0] == f"SIMULATION ONLY | {label} guidance-only | {profile} | Vehicle safety unverified."
     return lines[1:]
 
 
@@ -77,8 +79,24 @@ if __name__ == "__main__":
         assert len(cli(profile, *(["stable"] * 32))) == 32
     for profile in ("6wa", "6wa_nohud"):
         assert cli(profile, "stable", expected=1) == ["V6F1 lacks the newer startup guard. No simulation available."]
+    # Do not silently credit old 6WA launchers with a later guard. The two
+    # v1.1.0 scenarios share timing, including the final poll at 890 s.
+    history = ["absent", "changing", "too-late", "late", "planned", "running", "stable"]
+    for profile in (*model["STANDARD"], *model["V6F1"]):
+        guarded = cli("--v1.1.0", profile, *history)
+        assert guarded == cli("base", *history)
+        assert guarded[3].endswith("stable at 890s. Entered safe mode.")
+        safe = cli("--v1.1.0-safe", profile, *history)
+        assert all("suppressed" in safe[i] for i in [0, 1, 2, 3, 6])
+        assert safe[3].endswith("Three more prior failures in safe mode.")
+        assert safe[6].endswith("suppressed | stable at 120s.")
+        assert len(cli("--v1.1.0", profile, *(["stable"] * 32))) == 32
+    for flag in model["STABLE_FLAGS"]:
+        assert cli(flag, "unknown", "stable", expected=1) == ["Unknown profile. No startup protection assumed."]
     assert cli("unknown", "stable", expected=1) == ["Unknown profile. No startup protection assumed."]
     for bad in ((), ("base",), ("private", "stable"), ("base", "stable", "private"),
+                ("--v1.1.0",), ("--v1.1.0-safe", "6wa", *(["stable"] * 33)),
+                ("--v1.1.0", "--v1.1.0-safe", "6wa", "stable"), ("--latest", "6wa", "stable"),
                 ("6wa", "private"), ("base", *(["stable"] * 33))):
         assert "private" not in " ".join(cli(*bad, expected=2))
     print("Startup model passed. Synthetic profile, timing and boot transitions verified.")

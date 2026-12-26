@@ -5,9 +5,21 @@
 namespace {
 using f15card_test::Banner;
 constexpr NSUInteger steps = 12; // Three seconds at four visible changes per second.
+constexpr NSUInteger phaseCount = 8;
 
-CGImageRef picture(bool right) {
-    Banner source(right, !right);
+CGImageRef picture(bool right, bool split, bool returning) {
+    Banner source(right, split);
+    if (returning) {
+        source.returning(right,split);
+        if (split) {
+            // Light text on a dark tile. Keep the surrounding neutral
+            // field untouched so a changing card cannot borrow an arrow.
+            for (int y=19; y<163; ++y) for (int x=880; x<1422; ++x) {
+                auto p=source.data()+y*source.stride+4*x;
+                p[0]=p[1]=p[2]=p[0] ? 48 : 245;
+            }
+        }
+    }
     NSData *bytes = [NSData dataWithBytes:source.data() length:source.size()];
     CGDataProviderRef data = CGDataProviderCreateWithCFData((__bridge CFDataRef)bytes);
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
@@ -32,17 +44,19 @@ void text(NSString *value, CGFloat x, CGFloat y, CGFloat size, NSColor *ink, NSF
 @end
 
 @implementation F15SyntheticView {
-    CGImageRef _right, _left;
+    CGImageRef _cards[phaseCount];
 }
 - (instancetype)initWithFrame:(NSRect)frame {
     self = [super initWithFrame:frame];
-    _right = picture(true);
-    _left = picture(false);
+    _cards[0] = picture(true, false, false);
+    _cards[2] = picture(false, true, false);
+    _cards[4] = picture(false, true, true);
+    _cards[5] = picture(false, false, true);
+    _cards[6] = picture(true, false, true);
     return self;
 }
 - (void)dealloc {
-    CGImageRelease(_right);
-    CGImageRelease(_left);
+    for (auto card : _cards) if (card) CGImageRelease(card);
 }
 - (BOOL)isOpaque { return YES; }
 - (BOOL)mouseDownCanMoveWindow { return YES; }
@@ -56,11 +70,11 @@ void text(NSString *value, CGFloat x, CGFloat y, CGFloat size, NSColor *ink, NSF
     CGContextSetInterpolationQuality(ctx, kCGInterpolationNone);
     const NSRect area = NSMakeRect(0, 0, Banner::width, Banner::height);
     const NSUInteger phase = _tick / steps;
-    if (phase % 2) {
+    if (!_cards[phase]) {
         [[NSColor colorWithSRGBRed:128/255.0 green:128/255.0 blue:128/255.0 alpha:1] setFill];
         NSRectFill(area);
     } else {
-        CGContextDrawImage(ctx, area, phase ? _left : _right);
+        CGContextDrawImage(ctx, area, _cards[phase]);
     }
 
     // Leave the entire recognition area untouched. The progress bar changes
@@ -72,9 +86,12 @@ void text(NSString *value, CGFloat x, CGFloat y, CGFloat size, NSColor *ink, NSF
     [blue setFill];
     NSRectFill(NSMakeRect(0, 312, Banner::width * (_tick % steps + 1) / steps, 8));
     NSArray *titles = @[@"Full screen  ·  Right in 100 m", @"Blank  ·  No turn",
-                        @"Dashboard  ·  Left in 100 m", @"Blank  ·  No turn"];
+                        @"Dashboard  ·  Left in 100 m", @"Blank  ·  No turn",
+                        @"Dark Dashboard  ·  U-turn left in 100 m",
+                        @"Full screen  ·  U-turn left in 100 m",
+                        @"Full screen  ·  U-turn right in 100 m", @"Blank  ·  No turn"];
     text(@"SYNTHETIC    /    F15 WINDOW", 54, 247, 24, blue, NSFontWeightBold);
-    text([NSString stringWithFormat:@"%lu / 4", (unsigned long)phase + 1],
+    text([NSString stringWithFormat:@"%lu / %lu", (unsigned long)phase + 1, (unsigned long)phaseCount],
          1290, 245, 26, gray, NSFontWeightMedium);
     text(titles[phase], 51, 166, 52, NSColor.whiteColor, NSFontWeightSemibold);
     text(@"In F15 Window Review, choose F15 Synthetic Window.", 54, 92, 31,
@@ -129,7 +146,7 @@ void text(NSString *value, CGFloat x, CGFloat y, CGFloat size, NSColor *ink, NSF
     [self resizeForScale:self.window.backingScaleFactor];
 }
 - (void)advance:(NSTimer *)timer {
-    _panel.tick = (_panel.tick + 1) % (4 * steps);
+    _panel.tick = (_panel.tick + 1) % (phaseCount * steps);
     _panel.needsDisplay = YES;
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {

@@ -782,21 +782,26 @@ void loopback(CGFloat scale) {
     F15WindowFrame present = ^(CMSampleBufferRef picture) {
         [stream.output stream:(SCStream *)stream didOutputSampleBuffer:picture ofType:SCStreamOutputTypeScreen];
     };
-    for (unsigned i = 0; i < 50; i++) @autoreleasepool {
+    // Continue into a new loop after the last blank. Changing layout
+    // or side with no blank in between must reset the agreement count.
+    NSArray<NSString *> *names = @[@"Right", @"", @"Left", @"",
+                                   @"U-turn left", @"U-turn left", @"U-turn right", @""];
+    for (unsigned i = 0; i < 98; i++) @autoreleasepool {
         now += 250;
         const Pixels raw = draw(drawing.panel,scale);
         input(1440,540,SCFrameStatusComplete,0,0,false,present,now,raw.data(),scale);
-        const unsigned phase = (i / 12) % 4;
-        if (phase % 2 || !(i % 12)) {
+        const unsigned phase = (i / 12) % 8;
+        if (!names[phase].length || !(i % 12)) {
             assert(!p.picture.image);
         } else {
-            assert(p.picture.image && [p.layout.stringValue isEqual:(phase ? @"Dashboard" : @"Full screen")]);
-            assert([p.heading.stringValue isEqual:(phase ? @"Left  ·  100 m" : @"Right  ·  100 m")]);
+            const bool split = phase == 2 || phase == 4;
+            assert(p.picture.image && [p.layout.stringValue isEqual:(split ? @"Dashboard" : @"Full screen")]);
+            assert([p.heading.stringValue isEqual:[names[phase] stringByAppendingString:@"  ·  100 m"]]);
         }
         [drawing advance:nil];
     }
-    assert(p.counts[0].integerValue == 50 && p.counts[1].integerValue == 12 &&
-           p.counts[2].integerValue == 11 && !p.counts[3].integerValue && !p.counts[4].integerValue);
+    assert(p.counts[0].integerValue == 98 && p.counts[1].integerValue == 34 &&
+           p.counts[2].integerValue == 22 && !p.counts[3].integerValue && !p.counts[4].integerValue);
     assert(p.picture.image && !drawing.window.visible && !app.window.visible);
     if (scale == 1) {
         [stream.delegate stream:(SCStream *)stream didStopWithError:[NSError errorWithDomain:@"test" code:1 userInfo:nil]];
@@ -840,5 +845,5 @@ int main() {
         loopback(1);
         loopback(2);
     }
-    std::puts("Window review app passed. 100 companion pictures through both apps, crop, handback and expiry.");
+    std::puts("Window review app passed. 196 companion pictures through both apps, crop, handback and expiry.");
 }

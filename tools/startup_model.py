@@ -1,8 +1,9 @@
-"""Replay synthetic guidance-only startup observations from the beta.7 reference."""
+"""Compare synthetic guidance-only startup observations by watcher version."""
 import sys
 
 STANDARD = ("base", "base_hud", "6wb", "6wb_hud", "hud_only")
 V6F1 = ("6wa", "6wa_nohud")
+STABLE_FLAGS = ("--v1.1.0", "--v1.1.0-safe")
 STEP, STABLE, BUDGET = 10, 120, 900
 POLLS = BUDGET // STEP
 WINDOW = STABLE // STEP + 1
@@ -30,10 +31,11 @@ def stable_at(samples):
     return None
 
 
-def replay(events):
-    """Model the standard profile with the optional guidance plugin present."""
+def replay(events, *, safe_mode=False):
+    """Assume healthy storage, the optional component and a running watcher."""
     boot = strikes = 0
-    pending = planned = suppressed = False
+    pending = planned = False
+    suppressed = safe_mode
     for event in events:
         if event == "running":
             yield "UI already running. No new boot."
@@ -59,21 +61,27 @@ def replay(events):
 
 
 def main(args):
+    # 6WA is outside the earlier policy. Never infer a guard from a profile.
+    version = args[0] if args and args[0] in STABLE_FLAGS else None
+    if version:
+        args = args[1:]
     if (not 2 <= len(args) <= 33 or args[0] not in (*STANDARD, *V6F1, "unknown")
             or any(event not in EVENTS for event in args[1:])):
-        print("Usage  startup_model.py PROFILE EVENT [EVENT ...] (1 to 32 events)")
+        print("Usage  startup_model.py [--v1.1.0 | --v1.1.0-safe] PROFILE EVENT [EVENT ...] (1 to 32 events)")
         print("Profiles", *STANDARD, *V6F1, "unknown")
         print("Events", *EVENTS)
         return 2
     profile, *events = args
-    print(f"SIMULATION ONLY | beta.7 guidance-only | {profile} | Vehicle safety unverified.")
-    if profile in V6F1:
+    safe = version == "--v1.1.0-safe"
+    label = "v1.1.0 with prior safe mode" if safe else "v1.1.0" if version else "beta.7"
+    print(f"SIMULATION ONLY | {label} guidance-only | {profile} | Vehicle safety unverified.")
+    if profile in V6F1 and not version:
         print("V6F1 lacks the newer startup guard. No simulation available.")
         return 1
     if profile == "unknown":
         print("Unknown profile. No startup protection assumed.")
         return 1
-    for line in replay(events):
+    for line in replay(events, safe_mode=safe):
         print(line)
     return 0
 

@@ -1,8 +1,8 @@
 # Replay startup failures offline
 
-**The F15 beta.7 package for 6WA lacks the newer startup guard.** That applies with or without a factory HUD. The author reports road testing the 6WA graphics with a factory HUD. The Base and 6WB variants that carry the guard remain experimental. The launcher checks were simulated. See the [profile table and warning](https://github.com/sukhk527/F15-X5-CarPlay-Plus/blob/62ffe77f1c44b0669f6fb11582586ff6560a8575/README.md#L7-L40) and [testing limits](https://github.com/sukhk527/F15-X5-CarPlay-Plus/blob/62ffe77f1c44b0669f6fb11582586ff6560a8575/RELEASE-NOTES.md#L37-L40).
+**The installed watcher is unknown.** [Beta.7](https://github.com/sukhk527/F15-X5-CarPlay-Plus/blob/62ffe77f1c44b0669f6fb11582586ff6560a8575/README.md#L7-L40) lacks the newer guard on 6WA. [F15 v1.1.0](https://github.com/sukhk527/F15-X5-CarPlay-Plus/releases/tag/v1.1.0) extends the watcher to 6WA. Its author reports one normal startup after an upgrade on an F15 with 2403A and 6WA **without** a windshield HUD. This corrects the impression given by the older release. Recovery after repeated failures, fresh installations, windshield output and restoration of activation data are still unproven. See the [dated test scope](https://github.com/sukhk527/F15-X5-CarPlay-Plus/blob/ee2334a9e2af999d408ca72ea38e0fef0a70b505/RELEASE-NOTES.md#L5-L16).
 
-The [desktop model](../tools/startup_model.py) compares synthetic events against the standard guidance-only startup policy. It never connects to a vehicle, reads a backup, changes an installation or waits on a real clock. Each invocation starts fresh. **No result establishes that an installation is safe or recoverable.** The [backup and recovery requirements](BACKUPS.md) still apply.
+The [desktop model](../tools/startup_model.py) compares synthetic events against the guidance-only startup policy for the selected release. It never connects to a vehicle, reads a backup, changes an installation or waits on a real clock. Each invocation starts fresh. **No result establishes that an installation is safe or recoverable.** The [backup and recovery requirements](BACKUPS.md) still apply.
 
 ## What would establish startup protection
 
@@ -19,7 +19,7 @@ The history lives only in the open page.
 1. Select **Three interruptions**. Start four suppresses optional guidance even though its interface stabilizes. Use **Undo** to see why start three is still pending.
 2. Select **Planned restart** to see the same unresolved starts followed by an intentional restart. **Late arrival** compares two runs just ten seconds apart. **Second streak** shows the next warning.
 3. Use **Reset** and **Add event** to build a custom sequence of up to 32 events. Expand **Repeat this sequence** to get the corresponding command for the Python model.
-4. Choose **6WA** or **Unknown**. The simulation and command disappear because this policy cannot establish protection on either profile. Returning to a supported example restores the previous scenario.
+4. Choose **6WA** with Beta.7. The simulation disappears. Switch **Example policy** to **v1.1.0**. Start four now shows guidance suppressed. Select **v1.1.0 · safe mode set** to model an existing marker from the first start. Change to **Unknown** and the simulation and command disappear for every version. Your sequence remains in the open page.
 
 The [browser tests](../tests/startup.test.cjs) compare every four-event sequence and every
 eight-start sequence of stable and interrupted runs with the Python model. These comparisons
@@ -51,12 +51,20 @@ python3 -I -B bench_install.py verify "$parent" "$active" &&
 
 Each boot accounts for the **previous** start. On boot 4 the third unresolved start triggers safe mode and the counter resets. Even if the UI stays up, optional guidance remains suppressed. Three further failures register another warning while the plugin stays enabled. The model never retries, repairs files or restores a previous build.
 
-Try the same command with `6wa` in place of `base`. It reports that the guard is unavailable and prints no simulated boot sequence.
+Try the same command with `6wa` in place of `base`. Without a version flag, beta.7 reports that its guard is unavailable. The commands below compare a synthetic v1.1.0 upgrade with an existing safe mode marker. These flags select a desktop example only.
+
+```sh
+python3 -I -B tools/startup_model.py --v1.1.0 6wa interrupted interrupted interrupted stable
+python3 -I -B tools/startup_model.py --v1.1.0-safe 6wa stable planned stable
+```
+
+The first sequence suppresses guidance on the fourth start. The second begins with the marker already present. Both stable starts leave guidance suppressed. The model never changes a running session or tests a real recovery action.
 
 | Profile | Result | Exit code |
 | --- | --- | --- |
 | `base`, `base_hud`, `6wb`, `6wb_hud`, `hud_only` | Simulate the standard guidance-only policy | 0 |
-| `6wa`, `6wa_nohud` | Original V6F1 startup behavior lies outside this model | 1 |
+| `6wa`, `6wa_nohud` without a flag | Beta.7 lacks the watcher | 1 |
+| Any known profile with `--v1.1.0` or `--v1.1.0-safe` | Rehearse the later watcher with or without prior safe mode | 0 |
 | `unknown` | No protection assumed | 1 |
 | Invalid profile, event or event count | Show usage | 2 |
 
@@ -77,6 +85,8 @@ Supply 1 to 32 event names after the profile. The model assumes the optional plu
 | `running` | The UI is already running. No boot is counted and the recorded state stays intact. |
 
 The [beta.7 guidance-only watcher](https://github.com/sukhk527/F15-X5-CarPlay-Plus/blob/62ffe77f1c44b0669f6fb11582586ff6560a8575/F15-PowerShell/Standard/boot.sh#L56-L122) samples immediately and then every 10 seconds. Its nominal 900-second budget covers 90 samples ending at 890 seconds. The model ignores actual scheduling delays. It omits recovery actions and the [separate full-menu policy](https://github.com/sukhk527/F15-X5-CarPlay-Plus/blob/62ffe77f1c44b0669f6fb11582586ff6560a8575/F15-PowerShell/Standard/boot.sh#L20-L43), which can disable the plugin after a second streak.
+
+The [v1.1.0 watcher](https://github.com/sukhk527/F15-X5-CarPlay-Plus/blob/ee2334a9e2af999d408ca72ea38e0fef0a70b505/F15-PowerShell/Current/boot.sh#L47-L117) uses the same polling interval, maximum duration and three-start threshold. The [standard variant](https://github.com/sukhk527/F15-X5-CarPlay-Plus/blob/ee2334a9e2af999d408ca72ea38e0fef0a70b505/F15-PowerShell/Standard/boot.sh#L47-L117) contains the same watcher. Its marker is independent of the menu timer. The [maintainer's limitations](https://github.com/sukhk527/F15-X5-CarPlay-Plus/blob/ee2334a9e2af999d408ca72ea38e0fef0a70b505/README.md#L72-L84) include failures before the watcher can run and crashes after it stops. The rehearsal assumes readable, writable state, a functioning clock, an active watcher and an otherwise healthy factory interface. It cannot cover those failure modes.
 
 The [upstream backport notes](https://github.com/sukhk527/F15-X5-CarPlay-Plus/blob/62ffe77f1c44b0669f6fb11582586ff6560a8575/docs/setup/Upstream-beta7.md#L12-L14) and [upstream simulated tests](https://github.com/sukhk527/F15-X5-CarPlay-Plus/blob/62ffe77f1c44b0669f6fb11582586ff6560a8575/tests/test_carplay_bootguard.py#L126-L175) describe the reference behavior. Run `python3 -I -B tests/startup_model.py` to check the timing boundaries and all 256 eight-boot sequences of stable and interrupted runs.
 

@@ -30,11 +30,21 @@ void exercise(FixtureTestController *app, CGFloat scale) {
     assert(NSEqualSizes(app.window.frame.size, app.panel.bounds.size));
     assert(NSContainsRect(app.panel.bounds, app.exitButton.frame));
     f15_visual_review review;
-    f15_visual_reset(&review);
+    f15_visual_begin(&review,1);
     uint64_t now = 10000;
-    for (unsigned phase = 0; phase < 4; ++phase) {
-        const bool right = phase == 0, blank = phase % 2;
-        Banner expected(right, !right);
+    for (unsigned phase = 0; phase < 8; ++phase) {
+        const bool right = phase == 0 || phase == 6;
+        const bool blank = phase == 1 || phase == 3 || phase == 7;
+        const bool split = phase == 2 || phase == 4;
+        const bool returning = phase >= 4 && phase <= 6;
+        Banner expected(right, split);
+        if (returning) expected.returning(right,split);
+        if (phase == 4) {
+            for (int j=0; j<144; ++j) for (int i=0; i<542; ++i) {
+                auto dst=expected.data()+expected.stride*(j+19)+4*(880+i);
+                std::fill_n(dst, 3, *dst==0 ? 245 : 48);
+            }
+        }
         if (blank) std::fill(expected.bytes.begin(), expected.bytes.end(), 128);
         for (size_t i = 3; i < expected.size(); i += 4) expected.bytes[i] = 255;
         for (unsigned step = 0; step < 12; ++step) @autoreleasepool {
@@ -53,8 +63,10 @@ void exercise(FixtureTestController *app, CGFloat scale) {
             else if (!step) assert(r.status == F15_VISUAL_WAITING && !r.bgra);
             else {
                 assert(r.status == F15_VISUAL_READY && r.bgra && r.expires_ms == now + 1200);
-                assert(r.direction == (right ? F15_VISUAL_RIGHT : F15_VISUAL_LEFT));
-                assert(r.layout == (right ? F15_VISUAL_FULL : F15_VISUAL_DASHBOARD));
+                const int arrow = returning ? (right ? F15_VISUAL_UTURN_RIGHT : F15_VISUAL_UTURN_LEFT)
+                                            : (right ? F15_VISUAL_RIGHT : F15_VISUAL_LEFT);
+                assert(r.direction == arrow);
+                assert(r.layout == (split ? F15_VISUAL_DASHBOARD : F15_VISUAL_FULL));
                 assert(!std::strcmp(r.digits, "100") && !std::strcmp(r.unit, "m"));
             }
             [app advance:app.timer];

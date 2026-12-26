@@ -85,6 +85,13 @@ footer { margin-top:20px; max-width:85ch; font-size:.88rem; color:var(--sub) }
 <main>
   <header>
     <div><p class="kicker">X5 F15 · Offline simulation</p><h1>Startup rehearsal</h1></div>
+    <label><span class="counter">Example policy</span>
+      <select id="policy">
+        <option value="beta">Beta.7</option>
+        <option value="stable">v1.1.0</option>
+        <option value="safe">v1.1.0 · safe mode set</option>
+      </select>
+    </label>
     <label><span class="counter">Example cluster</span>
       <select id="profile">
         <option value="base">Base</option>
@@ -99,14 +106,14 @@ footer { margin-top:20px; max-width:85ch; font-size:.88rem; color:var(--sub) }
     </label>
   </header>
   <div class="intro">
-    <p>Explore the beta.7 startup policy for optional guidance. The cluster above is an example.</p>
+    <p id="assumption">Choose an example policy and cluster to compare optional guidance at startup.</p>
     <p class="sub">No connection to a vehicle. This rehearsal cannot protect, install or recover iDrive.</p>
   </div>
   <noscript>Enable JavaScript locally to run a rehearsal.</noscript>
   <section id="unavailable" class="panel" role="status" hidden>
     <h2 id="reason"></h2>
     <p id="limit" class="sub"></p>
-    <p>Vehicle installation remains blocked. Select a Base or 6WB example to explore the reference policy.</p>
+    <p>Vehicle installation remains blocked. These examples cannot identify an installed watcher.</p>
   </section>
   <section id="simulator" hidden>
     <div class="example counter">Load an example</div>
@@ -170,25 +177,33 @@ const examples = {
 };
 let historyEvents = examples.fails.slice();
 const profile = byId('profile');
+const policy = byId('policy');
 const timeline = byId('timeline');
 const track = byId('track');
 
 function render() {
-  const allowed = ['base', 'base_hud', '6wb', '6wb_hud', 'hud_only'].includes(profile.value);
+  const safe = policy.value === 'safe';
+  const stable = safe || policy.value === 'stable';
+  const v6 = ['6wa', '6wa_nohud'].includes(profile.value);
+  const allowed = (stable || policy.value === 'beta') &&
+    (['base', 'base_hud', '6wb', '6wb_hud', 'hud_only'].includes(profile.value) || (stable && v6));
+  byId('assumption').textContent = safe
+    ? 'This v1.1.0 example starts with safe mode already set. Normal starts cannot clear it.'
+    : stable ? 'The v1.1.0 watcher includes 6WA. Only a normal startup was reported on a 6WA X5 without a windshield HUD.'
+      : 'The beta.7 watcher covers Base and 6WB. Choose v1.1.0 to rehearse a later 6WA example.';
   byId('unavailable').hidden = allowed;
   byId('simulator').hidden = !allowed;
   timeline.replaceChildren();
   track.replaceChildren();
   byId('command').textContent = '';
   if (!allowed) {
-    const v6 = ['6wa', '6wa_nohud'].includes(profile.value);
-    byId('reason').textContent = v6 ? 'No beta.7 guard for 6WA' : 'Cluster unconfirmed';
+    byId('reason').textContent = v6 ? 'No confirmed watcher for 6WA' : 'Cluster or policy unconfirmed';
     byId('limit').textContent = v6
-      ? 'Both 6WA variants use the earlier startup behavior. This simulation does not apply.'
-      : 'Identify the actual cluster before relying on any startup policy. A factory HUD alone cannot identify it.';
+      ? 'Beta.7 lacks this guard on 6WA. Choose v1.1.0 to compare the later policy.'
+      : 'Identify the actual cluster and launcher first. A factory HUD alone cannot identify them.';
     return;
   }
-  let starts = 0, strikes = 0, pending = false, planned = false, suppressed = false;
+  let starts = 0, strikes = 0, pending = false, planned = false, suppressed = safe;
   for (const event of historyEvents) {
     const row = make('li');
     timeline.append(row);
@@ -228,9 +243,10 @@ function render() {
   }
   const length = historyEvents.length;
   byId('panel').className = suppressed || pending ? 'panel warning' : 'panel';
-  byId('outcome').textContent = suppressed ? 'Optional guidance suppressed'
+  byId('outcome').textContent = suppressed && starts ? 'Optional guidance suppressed'
     : starts ? 'Optional guidance unchanged' : 'Waiting for the first start';
-  byId('why').textContent = suppressed ? 'Three unresolved starts triggered safe mode on the following start. A stable interface does not restore guidance.'
+  byId('why').textContent = safe ? 'Safe mode was set before this sequence. It suppresses optional guidance on the next start. It cannot restore a previous build.'
+    : suppressed ? 'Three unresolved starts triggered safe mode on the following start. A stable interface does not restore guidance.'
     : planned ? 'A planned restart clears the streak on the next start.'
     : pending ? 'This start is unresolved. The next unplanned start counts it.'
     : starts ? 'The interface met the stability test. The next start resets the streak.'
@@ -238,8 +254,9 @@ function render() {
   byId('counter').textContent = length + ' / 32 events';
   byId('event').disabled = byId('add').disabled = length === 32;
   byId('undo').disabled = byId('reset').disabled = byId('replay').hidden = length === 0;
+  const flag = safe ? ['--v1.1.0-safe'] : stable ? ['--v1.1.0'] : [];
   if (length) byId('command').textContent =
-    ['python3 -I -B tools/startup_model.py', profile.value, ...historyEvents].join(' ');
+    ['python3 -I -B tools/startup_model.py', ...flag, profile.value, ...historyEvents].join(' ');
 }
 for (const [id, events] of Object.entries(examples)) {
   byId(id).onclick = () => { historyEvents = events.slice(); render(); };
@@ -247,7 +264,7 @@ for (const [id, events] of Object.entries(examples)) {
 byId('add').onclick = () => { historyEvents.push(byId('event').value); render(); };
 byId('undo').onclick = () => { historyEvents.pop(); render(); };
 byId('reset').onclick = () => { historyEvents = []; render(); };
-profile.onchange = render;
+policy.onchange = profile.onchange = render;
 render();
 </script>
 </body>
