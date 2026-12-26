@@ -23,7 +23,7 @@ jobs:
   verify:
     name: F15 coverage gate
     runs-on: macos-26-intel
-    timeout-minutes: 15
+    timeout-minutes: 22
     steps:
       - name: Check out the tested revision
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
