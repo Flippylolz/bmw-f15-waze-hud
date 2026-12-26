@@ -443,6 +443,24 @@ void strokes() {
     assert(label("110",U_YD) && label("110",U_FT));
     mark(126);
     assert(!label("1100",U_FT));
+
+    // A broad gap before the last digit of km/mi can conceal a decimal.
+    // Keep uniform letter spacing and the larger gap before a unit.
+    for(int unit:{U_KM,U_MI}) {
+        auto spaced=[&](int digits,int letters) {
+            std::fill(b.bytes.begin(),b.bytes.end(),0);
+            mark(20);
+            mark(26+digits);
+            mark(59);
+            mark(65+letters);
+            return label("11",unit);
+        };
+        assert(spaced(6,2));
+        assert(!spaced(7,3));
+        assert(!spaced(11,2));
+        assert(spaced(7,4));
+        assert(spaced(9,9));
+    }
 }
 
 void distances() {

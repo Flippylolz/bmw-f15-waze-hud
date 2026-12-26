@@ -177,14 +177,16 @@ inline bool nearby_strokes(const std::vector<unsigned char>& a,
 // Check each visible run against the proposed reading. No inferred text
 // or scores from this check can create a turn.
 inline bool distance_evidence(const cp::waze::FrameView& f,int x,int y,int w,int bg,
-                              const cp::waze::ParsedBanner& card,int max_first=24) {
+                              const cp::waze::ParsedBanner& card,int max_first=20) {
     const bool dark=bg<128;
     const int threshold=(dark ? 255-bg : bg)/2;
     const std::size_t digits=card.dist_text.size();
     const std::size_t expected=digits+(card.unit==cp::kombi::U_M ? 1 : 2);
     std::vector<std::vector<unsigned char>> shapes(digits);
     std::size_t count=0;
-    int last=-1,trail=0,faded=0;
+    int last=-1,trail=0,faded=0,lastDigitGap=0;
+    const bool wholeDistance=(card.unit==cp::kombi::U_KM || card.unit==cp::kombi::U_MI) &&
+                             card.dist_text.find('.')==std::string::npos;
     for(int i=0;i<w;++i) {
         unsigned char column[strip_height]={};
         int ink=0,faint=0,run=0,longest=0,previous=0;
@@ -235,6 +237,13 @@ inline bool distance_evidence(const cp::waze::FrameView& f,int x,int y,int w,int
             if(last<0 && i>max_first) return false;
             // A gap of 32 native pixels could hide an entire digit.
             if(last>=0 && i-last>32) return false;
+            // A covered decimal in 1.2 km can still yield a high score
+            // for 12 km. Compare the space before the last digit with
+            // the spacing inside the same label's two-letter unit.
+            const int gap=i-last-1;
+            if(last>=0 && count+1==digits) lastDigitGap=gap;
+            if(wholeDistance && count==digits+1 && lastDigitGap>=7 && lastDigitGap>=gap+4)
+                return false;
             ++count;
         }
         if(count<=digits) shapes[count-1].insert(shapes[count-1].end(),column,column+strip_height);

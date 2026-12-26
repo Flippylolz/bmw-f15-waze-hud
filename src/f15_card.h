@@ -74,7 +74,12 @@ enum {
     F15_MANEUVER_AVAILABLE = 1, F15_MANEUVER_BMW, F15_MANEUVER_WARNING,
     F15_MANEUVER_OCCUPIED
 };
-enum { F15_MANEUVER_LEFT = 1, F15_MANEUVER_RIGHT = 2 };
+/* SDK values only. U-turn side means the side of the downward arrowhead.
+   Never pass visual-reader codes, raw vehicle values or a guessed side. */
+typedef enum {
+    F15_MANEUVER_LEFT = 1, F15_MANEUVER_RIGHT = 2,
+    F15_MANEUVER_UTURN_LEFT = 11, F15_MANEUVER_UTURN_RIGHT = 12
+} f15_maneuver_direction;
 
 typedef struct {
     uint64_t session, generation; /* fresh connection and route identities */
@@ -85,7 +90,7 @@ typedef struct {
 typedef struct {
     f15_maneuver_status status;
     uint64_t observed_ms, step; /* original event time and positive maneuver index */
-    uint32_t direction, distance_m; /* ordinary left or right, whole metres 1..1500 */
+    uint32_t direction, distance_m; /* f15_maneuver_direction, whole metres 1..1500 */
 } f15_maneuver_sample;
 
 /* Private members. One fixed-address session in static or heap storage.
@@ -100,7 +105,7 @@ typedef struct {
    new route or reroute. Use one nonzero monotonic millisecond clock.
    Each sample requires route_ms <= observed_ms <= priority_ms <= now_ms.
    All three times must advance between consecutive samples. Two fresh
-   reports must agree on step, ordinary turn and exact distance. */
+   reports must agree on step, turn kind, side and exact distance. */
 int f15_maneuver_open(f15_maneuver_session *, uint64_t now_ms, uint64_t session,
                       uint64_t generation);
 f15_provider_result f15_maneuver_push(f15_maneuver_session *, uint64_t now_ms,

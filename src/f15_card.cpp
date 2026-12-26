@@ -181,15 +181,20 @@ f15_provider_result f15_maneuver_push(f15_maneuver_session *s, uint64_t now,
     card.route_ms = s->route_ms;
     card.captured_ms = sample->observed_ms;
     s->used_priority_ms = s->priority_ms;
-    if ((sample->direction != F15_MANEUVER_LEFT && sample->direction != F15_MANEUVER_RIGHT) ||
-        !sample->distance_m || sample->distance_m > 1500) {
+    f15card::Reading next = {};
+    switch (sample->direction) {
+    case F15_MANEUVER_LEFT: next.direction = cp::kombi::DIR_LEFT; break;
+    case F15_MANEUVER_RIGHT: next.direction = cp::kombi::DIR_RIGHT; break;
+    case F15_MANEUVER_UTURN_LEFT: next.direction = cp::kombi::DIR_UTURN_LEFT; break;
+    case F15_MANEUVER_UTURN_RIGHT: next.direction = cp::kombi::DIR_UTURN_RIGHT; break;
+    default: break;
+    }
+    if (!next.direction || !sample->distance_m || sample->distance_m > 1500) {
         forget(card);
         return event(F15_READ_CLEAR, true);
     }
 
     // Exact integer metres only. No rounding, geometry or fallback to OCR.
-    f15card::Reading next = {};
-    next.direction = sample->direction == F15_MANEUVER_LEFT ? cp::kombi::DIR_LEFT : cp::kombi::DIR_RIGHT;
     next.unit = cp::kombi::U_M;
     unsigned n = 0;
     for (unsigned m = sample->distance_m; m; m /= 10) next.digits[n++] = char('0' + m % 10);

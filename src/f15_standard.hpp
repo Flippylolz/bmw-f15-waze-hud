@@ -34,6 +34,10 @@ constexpr Box lower(Box b) {
 enum class Turn { none, left, right, uLeft, uRight };
 enum class Trace { absent, leftJog, rightJog, ambiguous };
 enum class Tone { unknown, light, dark };
+// Selected from Waze's own setting before each Mac test. Pixels cannot
+// distinguish a completely erased "i" in "mi" from a genuine "m".
+enum class Units { metric, imperial };
+bool accepts(Units family, int unit);
 struct Card {
     Turn turn = Turn::none, then = Turn::none;
     char digits[6] = {};

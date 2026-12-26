@@ -711,6 +711,13 @@ void sequence() {
 #include "standard_widget.hpp"
 } // namespace
 int main() {
+    using f15standard::Units;
+    for (int unit = -1; unit <= 6; ++unit) {
+        assert(accepts(Units::metric, unit) == (unit==cp::kombi::U_M || unit==cp::kombi::U_KM));
+        assert(accepts(Units::imperial, unit) == (unit==cp::kombi::U_MI || unit==cp::kombi::U_YD ||
+                                                  unit==cp::kombi::U_FT));
+        assert(!accepts(static_cast<Units>(2), unit));
+    }
     turns();
     outlines();
     shapes();

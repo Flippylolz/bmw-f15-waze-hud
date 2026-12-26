@@ -130,6 +130,12 @@ void standardController(TestController *app) {
         [app choose:nil];
         ready(1520,1416,2);
         assert(!p.standard.hidden && p.example.hidden && !p.apply.enabled && !p.manual.hidden);
+        assert(!p.units.hidden && p.units.selectedSegment==-1 && !p.standard.enabled);
+        [app testStandard:nil];
+        assert(!p.standard.hidden && !p.standard.enabled);
+        p.units.selectedSegment=0;
+        assert([NSApp sendAction:p.units.action to:p.units.target from:p.units]);
+        assert(p.standard.enabled);
         assert([p.appearanceStatus.stringValue isEqual:@"Day / night"]);
     };
     [app testStandard:nil]; // A hidden action cannot change review mode.
@@ -250,6 +256,34 @@ void standardController(TestController *app) {
     assert(!attached && [p.heading.stringValue containsString:@"finished"]);
     assert(!p.picture.image && p.standard.hidden && !p.example.hidden);
     snapshot(p,@"StandardEnd");
+    assert(!p.results.hidden && !p.forget.hidden);
+    [app readings:nil];
+    auto history = (F15ResultsPanel *)app.window.contentView;
+    assert([history.footnote.stringValue containsString:@"Stream starts 1"]);
+    assert(history.summary.stringValue.integerValue == p.counts[0].integerValue);
+    [app back:nil];
+    [app forget:nil];
+    assert(p.results.hidden && p.forget.hidden && !p.counts[0].integerValue);
+    [app readings:nil];
+    assert(app.window.contentView == p);
+    select();
+    assert(!p.units.hidden && p.units.selectedSegment==0);
+    p.units.selectedSegment=1;
+    [app testStandard:nil];
+    assert(p.units.hidden);
+    std::memset(picture.v,0,sizeof picture.v);
+    picture.example(4000);
+    push();push(0);push();
+    assert(!p.picture.image && !p.counts[1].integerValue && !p.counts[2].integerValue);
+    [app stop:nil];
+    [app readings:nil];
+    history = (F15ResultsPanel *)app.window.contentView;
+    assert([history.footnote.stringValue containsString:@"ft / yd / mi"]);
+    assert([history.footnote.stringValue containsString:@"Unit conflicts 2"]);
+    [app back:nil];
+    select();
+    assert(!p.units.hidden && p.units.selectedSegment==0);
+    [app stop:nil];
     select();[app testStandard:nil];
     badReading=true;push();badReading=false;
     assert(!attached && !p.picture.image && [p.heading.stringValue containsString:@"stopped"]);
@@ -258,6 +292,10 @@ void standardController(TestController *app) {
     ended(F15WindowInactive);
     assert(!attached && !p.picture.image && [p.heading.stringValue containsString:@"inactive"]);
     push();assert(!p.picture.image);
+    assert(!p.results.hidden);
+    [app readings:nil];
+    [app applicationWillHide:notice()];
+    assert(app.window.contentView == p && p.results.hidden && !p.counts[0].integerValue);
     simulator=false;
     [app choose:nil];ready(1520,1416,2);
     assert(p.standard.hidden);
@@ -315,15 +353,103 @@ void automaticExample(TestController *app) {
     now+=250;[app tick:nil];
     assert(!p.picture.image && [p.heading.stringValue isEqual:@"Demo complete"]);
     snapshot(p,@"DemoEnd");
+    const auto click = [](NSButton *btn) { assert([NSApp sendAction:btn.action to:btn.target from:btn]); };
+    click(p.results);
+    auto results = (F15ResultsPanel *)app.window.contentView;
+    assert([results isKindOfClass:F15ResultsPanel.class]);
+    assert(!results.previous.enabled && results.next.enabled && results.summary.integerValue == 95);
+    [app page:results.previous];
+    assert([results.page.stringValue hasPrefix:@"Page 1"]);
+    snapshot(results,@"DemoResults");
+    unsigned n=0, full=0, side=0;
+    bool dark=false, light=false, history=false;
+    for (;;) {
+        for (NSArray<NSTextField *> *line in results.rows) {
+            if (!line[0].stringValue.length) {
+                for (NSTextField *field in line) assert(field.stringValue.length==0);
+                continue;
+            }
+            n+=line[1].integerValue;
+            NSString *state = line[2].stringValue;
+            dark |= [line[3].stringValue isEqual:@"Dark"];
+            light |= [line[3].stringValue isEqual:@"Light"];
+            if ([state isEqual:@"Full screen"]) full+=line[1].integerValue;
+            else if ([state isEqual:@"Dashboard"]) {
+                assert([line[4].stringValue isEqual:@"U-turn left  100 m"]);
+                side+=line[1].integerValue;
+            } else {
+                history |= [state isEqual:@"Reminder"];
+                assert([line[4].stringValue isEqual:@"—"]);
+            }
+            assert(line[5].integerValue == 0);
+        }
+        if (!results.next.enabled) break;
+        click(results.next);
+        assert(results.previous.enabled);
+    }
+    assert(n==95 && dark && light && history && full==p.counts[1].integerValue && side==11 && p.counts[2].integerValue==11);
+    snapshot(results,@"DemoResultsLast");
+    click(results.previous);
+    click(results.back);
+    assert(app.window.contentView==p && !p.picture.image);
     play();
+    assert(p.results.hidden && p.forget.hidden);
     now+=250;[app tick:nil];now+=250;[app tick:nil];
     assert(p.picture.image);
     [app stop:nil];
     now+=500;[app tick:nil];
     assert(!attached && !p.picture.image && !p.dayDemo.hidden);
+    click(p.forget);
+    assert(p.results.hidden && p.forget.hidden);
     play();
     badReading=true;now+=250;[app tick:nil];badReading=false;
     assert(!p.picture.image && !p.dayDemo.hidden && [p.heading.stringValue isEqual:@"Demo stopped"]);
+}
+
+void trialCounts() {
+    using namespace f15standard;
+    Session session{};
+    session.begin(10000);
+    f15results::Trial trial{};
+    const auto push = [&](Phase phase, unsigned ms, unsigned delay, int direction, Turn then) {
+        session.view.phase = phase;
+        session.last = session.start + ms;
+        ++session.checked;
+        session.clock = session.last + delay;
+        // Poison text and symbols in non-matches to check exclusion.
+        session.view.full.direction = direction;
+        session.view.then = then;
+        std::strcpy(session.view.full.digits, "120");
+        std::strcpy(session.view.full.unit, "m");
+        trial.observe(session);
+        trial.observe(session);
+    };
+    push(Phase::confirmed, 4900, 9, F15_VISUAL_UTURN_RIGHT, Turn::right);
+    push(Phase::confirmed, 4940, 19, F15_VISUAL_UTURN_RIGHT, Turn::right);
+    push(Phase::confirmed, 5000, 9, F15_VISUAL_UTURN_RIGHT, Turn::right);
+    ++session.expired;
+    trial.observe(session);
+    push(Phase::confirmed, 6400, 9, F15_VISUAL_UTURN_RIGHT, Turn::right);
+    trial.restart();
+    push(Phase::confirmed, 6500, 20, F15_VISUAL_UTURN_RIGHT, Turn::right);
+    assert(trial.expiries==1 && trial.restarts==1 && trial.confirmed==5 && trial.size==4);
+    assert(trial.rows[0].count==2 && trial.rows[0].maxDelay==19);
+    push(Phase::oldMap,6600,1,F15_VISUAL_LEFT, Turn::left);
+    push(Phase::empty,6700,1,F15_VISUAL_RIGHT, Turn::right);
+    assert(trial.reminders==1 && trial.blank()==1 && trial.pictures==7);
+    for (unsigned i=4; i<6; ++i) {
+        const auto &o = trial.rows[i].outcome;
+        assert(!o.direction && o.then==Turn::none && !o.digits[0] && !o.unit[0]);
+    }
+    for (unsigned i=0;i<240;++i)
+        push(i%2 ? Phase::empty : Phase::map, 7000+i, 0, 0, Turn::none);
+    assert(trial.unlisted==6 && trial.size==trial.capacity && trial.pictures==247);
+    F15ResultsPanel *p = [F15ResultsPanel new];
+    [p render:trial at:0 reason:@"Review stopped"];
+    assert([p.footnote.stringValue containsString:@"6 extra"]);
+    assert([p.rows[0][4].stringValue containsString:@"U-turn right"] &&
+           [p.rows[0][4].stringValue containsString:@"then right"]);
+    assert([p.rows[4][4].stringValue isEqual:@"—"] && [p.rows[5][2].stringValue isEqual:@"Blank"]);
 }
 
 void exercise(TestController *app) {
@@ -593,6 +719,7 @@ int main() {
             snapshot(app.panel, @"Start");
             standardController(app);
             automaticExample(app);
+            trialCounts();
             exercise(app);
             [app close];
         }

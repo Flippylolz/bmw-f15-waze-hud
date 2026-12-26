@@ -52,6 +52,8 @@ void menu() {
     NSUInteger _checked, _full, _dashboard, _expired;
     f15_visual_review _review;
     f15standard::Session _standard;
+    f15results::Trial _trial;
+    unsigned _firstGroup;
     uint8_t _standardPixels[f15standard::bytes];
     f15_window_spec _spec;
     BOOL _accepted;
@@ -80,8 +82,13 @@ void menu() {
     panel.example.action = @selector(example:);
     panel.dayDemo.action = @selector(example:);
     panel.standard.action = @selector(testStandard:);
+    panel.units.target = self;
+    panel.units.action = @selector(confirmUnits:);
     panel.manual.action = @selector(manual:);
     panel.stop.action = @selector(stop:);
+    panel.results.target = panel.forget.target = self;
+    panel.results.action = @selector(readings:);
+    panel.forget.action = @selector(forget:);
     panel.apply.action = @selector(apply:);
     panel.left.delegate = panel.top.delegate = self;
     panel.left.target = panel.top.target = self;
@@ -96,17 +103,17 @@ void menu() {
     NSNotificationCenter *workspace = NSWorkspace.sharedWorkspace.notificationCenter;
     for (NSString *name in @[NSWorkspaceWillSleepNotification, NSWorkspaceScreensDidSleepNotification,
                               NSWorkspaceSessionDidResignActiveNotification])
-        [workspace addObserver:self selector:@selector(stop:) name:name object:nil];
+        [workspace addObserver:self selector:@selector(privacyStop:) name:name object:nil];
     [self showWindow:nil];
 }
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app { return YES; }
-- (void)windowWillMiniaturize:(NSNotification *)notification { [self stop:nil]; }
-- (void)applicationWillHide:(NSNotification *)notification { [self stop:nil]; }
-- (void)windowWillClose:(NSNotification *)notification { [self detach]; }
+- (void)windowWillMiniaturize:(NSNotification *)notification { [self privacyStop:nil]; }
+- (void)applicationWillHide:(NSNotification *)notification { [self privacyStop:nil]; }
+- (void)windowWillClose:(NSNotification *)notification { [self privacyStop:nil]; }
 - (void)applicationWillTerminate:(NSNotification *)notification {
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
-    [self detach];
+    [self privacyStop:nil];
 }
 
 - (void)resetReader {
@@ -130,16 +137,56 @@ void menu() {
     [self resetReader];
     [_panel source:@"Stopped" active:NO];
     [_panel area:_spec adjustable:NO];
+    [_panel resultsAvailable:_trial.pictures != 0];
     [_panel message:@"Review stopped" detail:@"The preview has cleared. Start a new review to examine another window."];
 }
 
 - (void)stop:(id)sender { [self detach]; }
+
+- (void)back:(id)sender { self.window.contentView = _panel; }
+
+- (void)forget:(id)sender {
+    _trial = {};
+    [self back:nil];
+    [_panel resultsAvailable:NO];
+    [_panel source:@"Stopped" active:NO];
+    [_panel area:{} adjustable:NO];
+    [_panel checked:0 full:0 dashboard:0 shapes:0 expired:0];
+    [_panel message:@"Results cleared" detail:@"No previous readings are available."];
+}
+
+- (void)privacyStop:(id)sender {
+    [self detach];
+    [self forget:nil];
+}
+
+- (void)readings:(id)sender {
+    if (_panel.results.hidden) return;
+    F15ResultsPanel *results = [F15ResultsPanel new];
+    results.previous.target = results.next.target = results.back.target = self;
+    results.previous.action = results.next.action = @selector(page:);
+    results.back.action = @selector(back:);
+    _firstGroup = 0;
+    [results render:_trial at:0 reason:_panel.heading.stringValue];
+    self.window.contentView = results;
+}
+
+- (void)page:(NSButton *)sender {
+    F15ResultsPanel *results = (F15ResultsPanel *)self.window.contentView;
+    if (!sender.enabled) return;
+    unsigned pageSize = (unsigned)results.rows.count;
+    if (sender == results.next) _firstGroup += pageSize;
+    else _firstGroup -= pageSize;
+    [results render:_trial at:_firstGroup reason:_panel.heading.stringValue];
+}
 
 - (void)totals {
     [_panel checked:_checked full:_full dashboard:_dashboard shapes:0 expired:_expired];
 }
 
 - (void)begin:(NSString *)label {
+    _trial = {};
+    [self back:nil];
     [self detach];
     _checked = _full = _dashboard = _expired = _lastSample = 0;
     [self totals];
@@ -247,8 +294,15 @@ void menu() {
     [_panel message:@"Manual area" detail:@"Use this only for an original 1440 × 540 image. Set the offsets and apply the area."];
 }
 
+- (void)confirmUnits:(id)sender {
+    const NSInteger choice = _panel.units.selectedSegment;
+    _panel.standard.enabled = choice == 0 || choice == 1;
+}
+
 - (void)testStandard:(id)sender {
-    if (_panel.standard.hidden) return;
+    [self confirmUnits:nil];
+    if (_panel.standard.hidden || !_panel.standard.enabled) return;
+    _trial.units = _panel.units.selectedSegment == 0 ? f15standard::Units::metric : f15standard::Units::imperial;
     _accepted = YES;
     _spec.x = f15standard::originX;
     _spec.y = f15standard::originY;
@@ -266,8 +320,13 @@ void menu() {
 - (void)inspectStandard:(uint64_t)stamp {
     try {
         if (_demoStart) standard_drawing::Drawing{_standardPixels}.example(stamp - _demoStart);
-        const auto reading = [self standardReading];
+        auto reading = [self standardReading];
+        const auto before = _standard.checked;
+        const bool conflict = reading.card.turn != f15standard::Turn::none &&
+            !f15standard::accepts(_trial.units, reading.card.unit);
+        if (conflict) reading = {{}, f15standard::Trace::ambiguous};
         _standard.push(_now(), stamp, reading);
+        if (conflict && _standard.checked != before) ++_trial.conflicts;
     } catch (...) {
         _standard.end(f15standard::Phase::error);
     }
@@ -295,6 +354,7 @@ void menu() {
         [_panel message:@"30-second check finished" detail:@"The display has cleared. Select the window again to repeat the test."];
         return;
     }
+    _trial.observe(_standard);
     [_panel checked:_standard.checked full:_standard.matches dashboard:_standard.widgets
              shapes:_standard.shapes expired:_standard.expired];
     [_panel showStandard:_standard.view now:now];
@@ -330,6 +390,7 @@ void menu() {
             // this boundary. Do not let them confirm the previous turn.
             _acceptedAfter = std::max(_acceptedAfter, _now());
             [self resetReader];
+            if (_standard.start) _trial.restart();
             _standard.clear();
             if (_accepted) [_panel message:@"Waiting for pictures" detail:@"Keep the CarPlay window visible while sharing starts."];
             return;
@@ -405,6 +466,7 @@ void menu() {
         return;
     }
     if (sender == _panel.dayDemo) {
+        _trial.demo = true;
         _demoStep = 0;
         [_panel startStandard:YES];
         _standard.begin(_demoStart);

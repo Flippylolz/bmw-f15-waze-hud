@@ -10,9 +10,9 @@ static f15_maneuver_session route;
 static unsigned char blank[F15_CARD_HEIGHT * F15_CARD_STRIDE];
 
 /* Synthetic owner observations, entirely independent of the visible banner. */
-static void maneuvers(void) {
+static void maneuvers(f15_maneuver_direction direction, uint32_t distance_m) {
     f15_maneuver_sample f = {{91,3,200,202,1,1,F15_MANEUVER_AVAILABLE},
-                             201,1,F15_MANEUVER_RIGHT,40};
+                             201,1,direction,distance_m};
     f15_provider_result r;
     assert(f15_maneuver_open(&route,200,91,3));
     r = f15_maneuver_push(&route,203,&f);
@@ -40,6 +40,8 @@ int main(void) {
     assert(r.display.event == F15_READ_NONE && !r.wake_ms);
     r = f15_card_stop(&card,F15_READ_FACTORY);
     assert(f15_read_terminal(r.display.event) && r.display.clear);
-    maneuvers();
+    maneuvers(F15_MANEUVER_RIGHT,40);
+    maneuvers(F15_MANEUVER_UTURN_LEFT,120);
+    maneuvers(F15_MANEUVER_UTURN_RIGHT,120);
     return 0;
 }

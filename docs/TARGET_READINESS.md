@@ -10,7 +10,7 @@
 
 | Candidate source | Required evidence | Present capability |
 | --- | --- | --- |
-| Maneuvers from the authorized session owner | Original active Waze state, step, exact turn and distance, timestamps, route changes, cancellation and display priority | The [Mac SDK](WAZE_F15.md#check-a-maneuver-without-a-visible-banner) accepts two independent agreeing reports without a foreground picture. All examples are generated. No verified producer exists here. |
+| Maneuvers from the authorized session owner | Original active Waze state, step, exact turn and distance, timestamps, route changes, cancellation and display priority | The [Mac SDK](WAZE_F15.md#check-a-maneuver-without-a-visible-banner) accepts two independent agreeing reports without a foreground picture. It handles ordinary turns and U-turns with an explicit side. All examples are generated. No verified producer exists here. |
 | Independent CarPlay navigation screen | Actual 288 × 150 top-aligned view, verified app, route, timing, pixel format and ownership even behind other apps | The [secondary receiver](CARPLAY.md) checks an independent receipt and crops a phone-drawn card. It can forward a single fresh picture. It does **not** establish two matching maneuvers. Keep it experimental. |
 | Visible center card | Authorized native 1440 × 540 BGRX pictures and independent route, visibility and priority events | The [banner provider](BANNER_PROVIDER.md) requires route evidence from this stream and two fresh agreeing pictures. It cannot cover a hidden card. |
 | [Mac window review](WINDOW_REVIEW.md) | Explicitly selected simulator window | Local visual check only. Map shape, ETA and the aged reminder cannot confirm a maneuver. No path from this app to vehicle output. |
@@ -28,7 +28,7 @@
 
 The [local profile](../vendor/clusterhud/src/profile/bmw_f15_6wa.c) is explicitly restricted to the simulator. It models a 286 × 150 HUD surface, two picture slots, type 2 for pictures and a 24,576-byte limit. [Another F15’s field guide](https://github.com/LeongKY/HUD-Plus/blob/v1.0.8/docs/F15-Wide-HUD-Field-Guide.md) describes the same surface dimensions and type 3 for factory transfers. The [generic upstream 6WA family](https://github.com/st1ng/clusterhud-service/blob/v0.5.21/docs/FAMILIES.md#L113-L124) lists bitmap support as unknown. Do not copy or guess transport settings. Review the [original F15 and separate Wraith evidence](../SOURCES.md#f15-evidence) before comparing a bench result.
 
-The [lab](../tests/lab.cpp) checks generated pairs against a simulated endpoint, an independent encoder and a decoder. [Ownership tests](../tests/arbiter_compat.c) use the upstream arbitration policy with synthetic owners. An accepted call, returned dimensions, frame acknowledgment or software label alone cannot establish visible, legible output or physical priority.
+The [lab](../tests/lab.cpp) checks generated pairs against a simulated endpoint, an independent encoder and a decoder. It scans the source artwork independently for both ordinary turns and both U-turns at each whole metre from 1 to 1,500. [Ownership tests](../tests/arbiter_compat.c) use the upstream arbitration policy with synthetic owners. An accepted call, returned dimensions, frame acknowledgment or software label alone cannot establish visible, legible output or physical priority.
 
 ## Target build and recovery
 

@@ -117,10 +117,22 @@ NSImage *rendered(const uint8_t *bgra) {
     _left = input(_offsets, 0, @"Left (px)");
     _top = input(_offsets, 96, @"Top (px)");
     _apply = button(_offsets, NSMakeRect(186, 6, 119, 39), @"Apply area");
+    _results = button(self, NSMakeRect(503, 360, 185, 43), @"Review readings…");
+    _results.bezelColor = color(0x235C9A);
+    _forget = button(self, NSMakeRect(690, 360, 105, 43), @"Clear");
+    _forget.accessibilityLabel = @"Clear test results";
+    [self resultsAvailable:NO];
 
     _automatic = [[NSView alloc] initWithFrame:_offsets.frame];
     [self addSubview:_automatic];
     _automatic.hidden = YES;
+    _units = [NSSegmentedControl segmentedControlWithLabels:@[@"m / km", @"ft / yd / mi"]
+        trackingMode:NSSegmentSwitchTrackingSelectOne target:nil action:nullptr];
+    _units.controlSize = NSControlSizeLarge;
+    _units.frame = NSMakeRect(510, 362, 280, 40);
+    _units.accessibilityLabel = @"Waze distance units";
+    _units.hidden = YES;
+    [self addSubview:_units];
     _toneIcon = [[NSImageView alloc] initWithFrame:NSMakeRect(23, 12, 42, 42)];
     _toneIcon.symbolConfiguration = [NSImageSymbolConfiguration configurationWithPointSize:25 weight:NSFontWeightMedium];
     [_automatic addSubview:_toneIcon];
@@ -213,14 +225,24 @@ NSImage *rendered(const uint8_t *bgra) {
         _counts[i].stringValue = [NSString stringWithFormat:@"%lu", (unsigned long)values[i]];
 }
 
+- (void)resultsAvailable:(BOOL)available {
+    _results.hidden = _forget.hidden = !available;
+    _offsets.hidden = available;
+    if (available) {
+        _areaTitle.stringValue = @"Test results  ·  Mac only";
+        _cropHint.stringValue = @"Compare the past readings with Waze. Starting a new test clears these results.";
+    }
+}
+
 - (void)source:(NSString *)label active:(BOOL)active {
+    _units.hidden = YES;
     _standard.hidden = _manual.hidden = YES;
     _example.hidden = _choose.hidden = NO;
     _dayDemo.hidden = active;
     _stop.hidden = !active;
     _standardMode = NO;
     _automatic.hidden = YES;
-    _offsets.hidden = NO;
+    [self resultsAvailable:NO];
     _areaTitle.stringValue = active ? @"CarPlay area  ·  1440 × 540" : @"Apple Standard or 1440 × 540";
     _active = active;
     _badge.stringValue = label;
@@ -269,9 +291,15 @@ NSImage *rendered(const uint8_t *bgra) {
     _standard.hidden = _manual.hidden = NO;
     _example.hidden = _choose.hidden = YES;
     [self standardArea];
+    _units.selectedSegment = -1;
+    _standard.enabled = NO;
+    _units.hidden = NO;
+    _automatic.hidden = YES;
+    _areaTitle.stringValue = @"Waze distance units";
+    _cropHint.stringValue = @"Match the setting in Waze. Wrong units can make miles look like metres.";
     [self showStandard:f15standard::Display{} now:0];
     [self message:@"Standard display found"
-           detail:@"Choose Test Standard for a 30-second check. The map area is set for you."];
+           detail:@"Select the units Waze uses, then choose Test Standard for a 30-second review."];
 }
 
 - (void)startStandard:(BOOL)example {
@@ -429,6 +457,110 @@ NSImage *rendered(const uint8_t *bgra) {
         default: // An invalid or failed observation must always withdraw the picture.
             [self message:@"Review stopped" detail:@"The picture or clock could not be verified. Choose the window again."];
             break;
+    }
+}
+@end
+
+@implementation F15ResultsPanel {
+    NSTextField *_where;
+}
+
+- (BOOL)isFlipped { return YES; }
+
+- (void)drawRect:(NSRect)dirty {
+    fill(self.bounds, color(0x10151E));
+    for (unsigned i = 0; i < 8; i += 2)
+        fill(NSMakeRect(26, 163+39*i, 792, 38), color(0x182432), 5);
+}
+
+- (instancetype)init {
+    self = [super initWithFrame:NSMakeRect(0,0,844,602)];
+    self.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    label(self, NSMakeRect(29,23,400,21), @"PAST READINGS    /    MAC TEST", 12, 0x9CC2F0, NSFontWeightSemibold);
+    label(self, NSMakeRect(27,44,380,43), @"Window results", 28, 0xF5F8FF, NSFontWeightSemibold);
+    _where = label(self, NSMakeRect(367,54,450,24), @"", 15, 0xC0D3EB, NSFontWeightMedium);
+    _where.alignment = NSTextAlignmentRight;
+    _summary = label(self, NSMakeRect(29,92,790,26), @"", 14, 0xDAE6F4, NSFontWeightMedium);
+    NSArray<NSString *> *keys = @[@"Elapsed (s)", @"Frames", @"State", @"Map", @"Recorded reading", @"Max lag"];
+    static const CGFloat columns[] = {33, 180, 246, 363, 442, 730, 818};
+    NSMutableArray *rows = [NSMutableArray array];
+    for (unsigned i = 0; i < 9; ++i) {
+        NSMutableArray *line = [NSMutableArray array];
+        for (unsigned k = 0; k < keys.count; ++k) {
+            NSRect r = NSMakeRect(columns[k], 133+39*i, columns[k+1]-columns[k]-4, 22);
+            auto text = label(self, r, keys[k], 12, 0x98ADC9, NSFontWeightSemibold);
+            if (i) {
+                text.stringValue = @"";
+                text.font = [NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightRegular];
+                text.textColor = color(0xDCE7F4);
+                [line addObject:text];
+            }
+        }
+        if (i) [rows addObject:line];
+    }
+    _rows = [rows copy];
+    _footnote = label(self, NSMakeRect(29,487,790,22), @"", 13, 0xB5C9E1);
+    label(self, NSMakeRect(29,509,795,22),
+          @"Check each match against Waze. Lag measures capture to review. A visual match cannot prove the route is current.",
+          13, 0xB5C9E1);
+    _previous = button(self, NSMakeRect(20,540,121,42), @"Previous");
+    _next = button(self, NSMakeRect(142,540,98,42), @"Next");
+    _page = label(self, NSMakeRect(260,552,310,21), @"", 13, 0xB3C9E5);
+    _back = button(self, NSMakeRect(666,540,157,42), @"Back to review");
+    _back.keyEquivalent = @"\e";
+    _back.bezelColor = color(0x235C9A);
+    return self;
+}
+
+- (void)render:(const f15results::Trial&)trial at:(unsigned)first reason:(NSString *)reason {
+    using namespace f15standard;
+    _where.stringValue = [NSString stringWithFormat:@"%@   /   %@", trial.demo ? @"Generated" : @"Standard", reason];
+    _summary.stringValue = [NSString stringWithFormat:
+        @"%u checked     ·     %u matches     ·     %u blank     ·     %u reminders     ·     %u map only     ·     %u expiries",
+        trial.pictures, trial.confirmed, trial.blank(), trial.reminders, trial.maps, trial.expiries];
+    const unsigned limit = (unsigned)_rows.count;
+    _previous.enabled = first != 0;
+    _next.enabled = first + limit < trial.size;
+    _page.stringValue = [NSString stringWithFormat:@"Page %u of %u    ·    %u groups",
+        1+first/limit, (trial.size+limit-1)/limit, trial.size];
+    _footnote.stringValue = trial.unlisted
+        ? [NSString stringWithFormat:@"%u extra frames included only in totals. Starting a new test clears the readings.", trial.unlisted]
+        : [NSString stringWithFormat:@"%@   ·   Unit conflicts %u   ·   Stream starts %u   ·   Groups split at changes and every 5 s.",
+           trial.units == Units::metric ? @"m / km" : @"ft / yd / mi", trial.conflicts, trial.restarts];
+    for (unsigned i = 0; i < limit; ++i) {
+        auto row = _rows[i];
+        if (first+i >= trial.size) {
+            for (NSTextField *cell in row) cell.stringValue = @"";
+            continue;
+        }
+        const auto &r = trial.rows[first+i];
+        const auto &o = r.outcome;
+        row[0].stringValue = [NSString stringWithFormat:@"%.3f – %.3f", r.from/1000., r.to/1000.];
+        row[1].stringValue = [NSString stringWithFormat:@"%u", r.count];
+        row[3].stringValue = o.tone == Tone::light ? @"Light" : o.tone == Tone::dark ? @"Dark" : @"—";
+        row[5].stringValue = [NSString stringWithFormat:@"%u ms", r.maxDelay];
+        NSString *state = @"Blank";
+        NSString *reading = @"—";
+        unsigned ink = 0xA6B8CD;
+        if (o.phase == Phase::confirmed) {
+            state = o.layout == F15_VISUAL_FULL ? @"Full screen" : @"Dashboard";
+            ink = 0x71DEBF;
+            NSString *symbol = o.direction == F15_VISUAL_LEFT ? @"Left" :
+                o.direction == F15_VISUAL_RIGHT ? @"Right" :
+                o.direction == F15_VISUAL_UTURN_RIGHT ? @"U-turn right" : @"U-turn left";
+            NSString *more = o.then == Turn::left ? @", then left" : o.then == Turn::right ? @", then right" : @"";
+            reading = [NSString stringWithFormat:@"%@  %s %s%@", symbol, o.digits.data(), o.unit.data(), more];
+        } else if (o.phase == Phase::history || o.phase == Phase::oldMap) {
+            state = @"Reminder";
+            ink = 0xF0BE7A;
+        } else if (o.phase == Phase::checking) {
+            state = @"Checking";
+        } else if (o.phase == Phase::map) {
+            state = @"Map only";
+        }
+        row[2].stringValue = state;
+        row[2].textColor = color(ink);
+        row[4].stringValue = reading;
     }
 }
 @end

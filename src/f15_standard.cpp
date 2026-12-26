@@ -220,7 +220,8 @@ Reading atPosition(const FrameView &frame, bool lowered, Turn direction, Tone to
     // Both measured card positions start the label 25–27 pixels into
     // this strip. Leave room for the first digit's side bearing, but
     // reject a whole missing glyph even if the remaining text is valid.
-    constexpr int maxFirst = 38;
+    // A wider gap can hide a clipped leading digit on compact cards.
+    constexpr int maxFirst = 34;
     if (!f15card::detail::supported_distance(parsed) ||
         !f15card::detail::distance_evidence(frame, line.x, line.y, line.w, bg, parsed, maxFirst))
         return {{}, Trace::ambiguous};
@@ -355,6 +356,12 @@ Trace mapTrace(const dashboard::Probe &p) {
     return right ? Trace::rightJog : Trace::leftJog;
 }
 } // namespace
+
+bool accepts(Units family, int unit) {
+    using namespace cp::kombi;
+    if (family == Units::metric) return unit == U_M || unit == U_KM;
+    return family == Units::imperial && (unit == U_MI || unit == U_FT || unit == U_YD);
+}
 
 Reading read(const uint8_t (&pixels)[bytes]) {
     const FrameView card(pixels, width, height, width * 4, cp::waze::FMT_BGRX);

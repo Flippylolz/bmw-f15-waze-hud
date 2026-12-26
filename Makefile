@@ -106,6 +106,8 @@ $(BUILD_TAGGED): $(D)/f15_build.h
 $(BUILD_TAGGED): COMMON += -include $(D)/f15_build.h
 CARD_OBJECTS = $(D)/src/f15_card.o $(addprefix $(D)/tests/,read_banner.o v6f1.o card_distance.o waze_flow_faults.o banner_geometry.o)
 CARD_OBJECTS += $(D)/src/f15_standard.o $(D)/tests/standard.o $(D)/src/f15_visual_review.o $(D)/tests/visual_review.o
+RECOGNITION_CASES = recognition_matrix recognition_uturn recognition_negatives
+CARD_OBJECTS += $(addprefix $(D)/tests/,$(addsuffix .o,$(RECOGNITION_CASES)))
 # Track the drawing headers even though -MMD omits -isystem dependencies.
 $(CARD_OBJECTS): vendor/ftojke/src/waze_banner.hpp vendor/ftojke/src/waze_font_data.hpp \
     vendor/ftojke/src/kombi_defs.hpp vendor/f15/src/hudshapes.h vendor/f15/src/hudglyphs.h
@@ -119,6 +121,14 @@ $(D)/waze_flow $(D)/banner_positions: $(D)/%: $(D)/tests/%.o $(D)/libf15_carplay
 .PHONY: check-banner-positions
 check-banner-positions: $(D)/banner_positions
 	@$(D)/banner_positions
+.PHONY: check-recognition
+# Keep the extended local font and raster stress tests separate from the
+# deterministic coverage job. Each executable also emits aggregate CSV.
+$(addprefix $(D)/,$(RECOGNITION_CASES)): $(D)/%: $(D)/tests/%.o $(D)/src/f15_standard.o
+	@$(CXX) $(COMMON) $^ -framework CoreText -framework CoreGraphics -framework CoreFoundation -o $@
+check-recognition: $(addprefix $(D)/,$(RECOGNITION_CASES))
+	@set -e; for suite in $^; do "$$suite"; done
+	@$(D)/recognition_negatives --occlusion --known-family
 $(D)/f15-card: $(D)/tools/waze_card.o $(D)/libf15_carplay.a $(D)/src/f15_recovery_file.o
 	@$(CXX) $(COMMON) $(BENCH_SIGN) $^ -lz -o $@
 $(D)/waze_card_faults: $(D)/tests/waze_card_faults.o $(D)/libf15_carplay.a

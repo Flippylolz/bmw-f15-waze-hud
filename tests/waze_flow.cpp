@@ -254,6 +254,65 @@ void independent_turns() {
     result(offer(turn(t+1300)),F15_READ_CLOSED);
 }
 
+// A 120 m left U-turn exercises the same cue in both reported layouts.
+// The right U-turn is a generated mirror. The owner never receives pixels.
+void independent_uturns() {
+    for (bool right:{false,true}) {
+        const auto dir=right ? F15_MANEUVER_UTURN_RIGHT : F15_MANEUVER_UTURN_LEFT;
+        const auto other=right ? F15_MANEUVER_UTURN_LEFT : F15_MANEUVER_UTURN_RIGHT;
+        const auto plain=right ? F15_MANEUVER_RIGHT : F15_MANEUVER_LEFT;
+        assert(f15_maneuver_open(&route,start,session,generation));
+        result(offer(turn(start,dir,120)),F15_READ_NONE,start+1200);
+        result(offer(turn(start+10,plain,120)),F15_READ_NONE,start+1210);
+        result(offer(turn(start+20,dir,120)),F15_READ_NONE,start+1220);
+        const auto confirmed=offer(turn(start+30,dir,120));
+        result(confirmed,F15_READ_BITMAP,start+1230);
+        assert(!std::strcmp(route.card.digits,"120"));
+        // Check the wide shoulder of the downward arrow on the correct side.
+        const uint8_t* row=confirmed.display.bgra+4*F15_READ_WIDTH*90;
+        assert(row[4*(right ? 95 : 84)]==255 && row[4*(right ? 84 : 95)]==0);
+        result(offer(turn(start+40,other,120)),F15_READ_CLEAR,start+1240);
+        result(offer(turn(start+50,other,120)),F15_READ_BITMAP,start+1250);
+        result(offer(turn(start+60,other,120,step+1)),F15_READ_CLEAR,start+1260);
+        result(offer(turn(start+70,other,120,step+1)),F15_READ_BITMAP,start+1270);
+        result(offer(turn(start+80,other,119,step+1)),F15_READ_CLEAR,start+1280);
+        result(offer(turn(start+90,other,119,step+1)),F15_READ_BITMAP,start+1290);
+        result(offer(turn(start+100,other,119,step)),F15_READ_INVALID);
+
+        assert(f15_maneuver_open(&route,start,session,generation));
+        result(offer(turn(start,dir,120)),F15_READ_NONE,start+1200);
+        result(offer(turn(start+10,dir,120)),F15_READ_BITMAP,start+1210);
+        result(offer(turn(start+20,plain,120)),F15_READ_CLEAR,start+1220);
+        result(offer(turn(start+30,dir,120)),F15_READ_NONE,start+1230);
+        result(offer(turn(start+40,dir,120)),F15_READ_BITMAP,start+1240);
+        auto warning=turn(start+50).status;
+        warning.priority=F15_MANEUVER_WARNING;
+        result(f15_maneuver_tick(&route,start+53,&warning),F15_READ_YIELD);
+        result(offer(turn(start+60,dir,120)),F15_READ_CLOSED);
+
+        // A monitor update never extends the original turn's deadline.
+        assert(f15_maneuver_open(&route,start,session,generation));
+        result(offer(turn(start,dir,120)),F15_READ_NONE,start+1200);
+        result(offer(turn(start+10,dir,120)),F15_READ_BITMAP,start+1210);
+        auto current=turn(start+1200).status;
+        result(f15_maneuver_tick(&route,start+1209,&current),F15_READ_NONE,start+1210);
+        result(f15_maneuver_tick(&route,start+1210,&current),F15_READ_EXPIRED);
+        result(offer(turn(start+1220,dir,120)),F15_READ_NONE,start+2420);
+        auto late=turn(start+2430,dir,120);
+        late.status.route_ms=start+1230;
+        result(f15_maneuver_push(&route,start+2433,&late),F15_READ_REVOKED);
+    }
+
+    // Neither visual U-turn codes nor raw renderer values are SDK turns.
+    for (unsigned invalid:{3u,4u,8u,9u,20u,267u,268u,UINT32_MAX}) {
+        begin_route();
+        result(offer(turn(start+20,invalid,120)),F15_READ_CLEAR);
+        result(offer(turn(start+30,invalid,120)),F15_READ_CLEAR);
+        result(offer(turn(start+40,F15_MANEUVER_UTURN_LEFT,120)),F15_READ_NONE,start+1240);
+        result(f15_maneuver_stop(&route,F15_READ_END),F15_READ_END);
+    }
+}
+
 void independent_limits() {
     assert(!f15_maneuver_open(nullptr,start,session,generation));
     assert(!f15_maneuver_open(&route,0,session,generation));
@@ -332,9 +391,10 @@ void independent_limits() {
 
 int main() {
     independent_turns();
+    independent_uturns();
     independent_limits();
     invalid();
     for (bool right:{true,false}) for (bool split:{false,true}) positive(right,split);
     change();
-    std::puts("Visible Waze and F15 symbols passed both layouts, freshness, handback and revocation.");
+    std::puts("Visible Waze banners and independent turns and U-turns passed freshness, handback and revocation.");
 }
