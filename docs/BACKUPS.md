@@ -1,5 +1,7 @@
 # Before changing a vehicle
 
+Start with the [parked observation guide](CAPTURE.md) and its [blank worksheet](OBSERVATIONS.md). Offline testing requires neither a coding export nor a diagnostic app. [Ask about recovery](CAPTURE.md#questions-for-the-installer) separately before planning a vehicle change.
+
 **Keep the first session read-only.** Make a separate private backup on your computer, verify it, and stop to review recovery options before authorising a change. The offline demo, CI and source refreshes never access a car. They cannot back up iDrive or the engine computer.
 
 Start with existing service records. Leave ENET disconnected for software builds, private copy comparisons, simulator work and ordinary menu observation. A parked vehicle connection needs separate approval and a documented read-only method for a specific missing observation. Only use ENET if that method expressly calls for it. [BMW’s workshop interface requirements](https://aos.bmwgroup.com/technical-requirements) list ICOM Next or a compatible J2534 interface. Do not assume a generic ENET cable can replace either one.
