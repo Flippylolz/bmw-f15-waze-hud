@@ -17,6 +17,10 @@
 
 [Waze Deep Links](https://developers.google.com/waze/deeplinks) launch navigation. [Transport SDK support ended](https://developers.google.com/waze/intro-transport) on 1 November 2026. [Navigation Connect](https://developers.google.com/maps/documentation/navigation/connect/overview) excludes CarPlay. [BMW CarData](https://www.bmwgroup.com/en/general/regulations/cardata.html) shares selected telematics through BMW’s backend and provides no direct display interface. None supplies the missing connection.
 
+### Separate a carried cue from a fresh hidden observation
+
+The [source-only owner trace test](OWNER_TRACE.md) checks independently annotated, permissioned semantic reports through the public host SDK. Run `make check-owner-trace` without any phone or vehicle. In strict mode, a retained arrow, repeat of the same label, switch without fresh reports, or a new connection cannot satisfy a hidden-change test. This is a way to test a future provider. There is no feed from the current iPhone or vehicle here.
+
 ## What must run without a Mac
 
 1. **The existing iPhone and CarPlay owner** must establish the active Waze route. Request the provider’s supported integration and evidence for the exact build, including what happens in Dashboard, Waze, the app grid and after cancellation. Vehicle-side specifications for CarPlay and iAP2 are part of [Apple’s MFi program](https://mfi.apple.com/en/how-it-works.html). If the owner offers no compatible events, leave this gate open. Do not invent observations or switch to map geometry.

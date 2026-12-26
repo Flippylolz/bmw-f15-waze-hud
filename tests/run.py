@@ -72,6 +72,7 @@ def run():
                 subprocess.run([str(build / name)], check=True, env=env, cwd=tmp, timeout=60)
         return
     if sys.argv[2:] == ["--receiver"]:
+        check_imports(build / "owner_trace")
         with tempfile.TemporaryDirectory(dir=build, prefix="pipe-suite-") as tmp:
             for exe in ("mac_decoder", "receiver_faults", "f15-receiver"):
                 check_imports(build / exe)

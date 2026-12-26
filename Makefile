@@ -142,7 +142,12 @@ $(D)/receiver_reader $(D)/receiver_writer $(D)/provider $(D)/banner_provider: $(
 $(D)/src/f15_banner_provider.o $(D)/src/f15_delivery.o $(D)/tests/banner_provider.o: $(D)/%.o: %.c
 	@mkdir -p $(@D)
 	@$(CXX) $(COMMON) -x c++ -std=c++98 -fno-rtti -fno-exceptions -pedantic-errors -MMD -MP -c $< -o $@
-$(D)/banner_owner_session $(D)/owner_watchdog: $(D)/%: $(D)/tests/%.o $(D)/libf15_carplay.a
+# A source-only qualification client. Exercise the public C interface,
+# independent monitor and display ticket, with no platform capture or I/O backend.
+$(D)/tests/owner_trace.o: tests/owner_trace.c
+	@mkdir -p $(@D)
+	@$(CC) $(COMMON) -std=c99 -pedantic-errors -MMD -MP -c $< -o $@
+$(D)/banner_owner_session $(D)/owner_watchdog $(D)/owner_trace: $(D)/%: $(D)/tests/%.o $(D)/libf15_carplay.a
 	@$(CXX) $(COMMON) $^ -o $@
 $(D)/f15-receiver: $(D)/tools/receiver.o $(D)/libf15_carplay.a $(D)/src/f15_recovery_file.o $(BENCH_HUD)
 	@$(CXX) $(COMMON) $(BENCH_SIGN) $^ $(MAC_FRAMEWORKS) -o $@
@@ -151,10 +156,14 @@ $(D)/mac_decoder: $(D)/tests/mac_decoder.o
 $(D)/receiver_faults: $(D)/tests/receiver_faults.o $(D)/libf15_carplay.a $(D)/src/f15_recovery_file.o $(BENCH_HUD)
 	@$(CXX) $(COMMON) $^ $(MAC_FRAMEWORKS) -o $@
 receiver: $(D)/f15-receiver
-receiver-test: receiver $(D)/receiver_faults $(D)/mac_decoder $(D)/card $(D)/replay $(D)/banner_owner_session $(D)/owner_watchdog
+.PHONY: check-owner-trace
+check-owner-trace: $(D)/owner_trace
+	@python3 -I -B tests/owner_trace.py $(D) docs/OWNER_TRACE.md
+receiver-test: receiver $(D)/receiver_faults $(D)/mac_decoder $(D)/card $(D)/replay $(D)/banner_owner_session $(D)/owner_watchdog $(D)/owner_trace
 	@python3 -I -B tests/run.py $(D) --receiver
 	@python3 -I -B tests/banner_owner_session.py $(D)
 	@python3 -I -B tests/owner_watchdog.py $(D)
+	@python3 -I -B tests/owner_trace.py $(D) docs/OWNER_TRACE.md
 
 # The Mac window is visual-only. It links no receiver, vehicle interface or
 # route owner. The kit for an authorized source contains no window capture.
