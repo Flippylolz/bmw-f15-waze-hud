@@ -46,6 +46,20 @@ static void maneuvers(f15_maneuver_direction direction, uint32_t distance_m) {
     assert(f15_display_stop(&monitor,F15_READ_END).display.event == F15_READ_CLOSED);
 }
 
+/* The C99 client must distinguish a new observation from a refresh on
+   the same clock, including when linked without a video provider. */
+static void clock_checks(void) {
+    static f15_provider inactive;
+    const f15_card_frame next = {91,400,401,1,1,1,1440,540,5760};
+    assert(!f15_provider_deadline(&inactive));
+    assert(!f15_card_deadline(&route.card));
+    assert(!f15_card_advances(&route.card,&next));
+    assert(f15_rx_fresh(1600,next.captured_ms));
+    assert(!f15_rx_fresh(1601,next.captured_ms));
+    assert(f15_read_terminal(F15_READ_YIELD));
+    assert(!f15_read_terminal(F15_READ_CLEAR));
+}
+
 static void paired_owner(void) {
     static f15_owner owner;
     f15_owner_ticket ticket;
@@ -93,6 +107,7 @@ int main(void) {
     maneuvers(F15_MANEUVER_RIGHT,40);
     maneuvers(F15_MANEUVER_UTURN_LEFT,120);
     maneuvers(F15_MANEUVER_UTURN_RIGHT,120);
+    clock_checks();
     paired_owner();
     return 0;
 }

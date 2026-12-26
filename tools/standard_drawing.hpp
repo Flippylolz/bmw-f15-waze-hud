@@ -132,6 +132,20 @@ struct Drawing {
         for (int y = 40; y < 100; ++y)
             for (int x = 226; x < 430; ++x)
                 set(x + 136, y + 40, b.data()[4 * (1440 * y + x)]);
+        // On the night return, change "100 m" to "120 m" by drawing a
+        // new tens digit. Leave the last 1.5 s of the full card at 100 m
+        // so the reviewer must withhold the distance and confirm it again.
+        if (elapsed >= 15000 && elapsed < 19500) {
+            for (int j = -24; j <= 24; ++j) {
+                for (int i = -19; i <= 19; ++i) {
+                    const int up = i * i + (j + 7) * (j + 7);
+                    const bool arch = (j <= -7 || (i >= 0 && j <= 0)) && up >= 9 * 9 && up <= 17 * 17;
+                    const bool diagonal = j >= -1 && j <= 19 && std::abs(5 * i + 6 * j - 52) <= 33;
+                    const bool foot = j >= 15 && j < 24 && i >= -17 && i <= 17;
+                    set(423 + i, 110 + j, arch || diagonal || foot ? 255 : 0);
+                }
+            }
+        }
         if (scene == 5) toWidget();
         if (night) tint(32, 224);
         mapBackground(night);

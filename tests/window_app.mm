@@ -524,13 +524,24 @@ void automaticExample(TestController *app) {
         }
         if (step==60) assert(!p.picture.image);
         if (step==61 || step==73) {
-            assert([p.heading.stringValue isEqual:@"U-turn left  ·  100 m"]);
+            assert([p.heading.stringValue isEqual:@"U-turn left  ·  120 m"]);
             assert([p.appearanceStatus.stringValue isEqual:@"Dark map"]);
             assert([p.layout.stringValue isEqual:(step==61 ? @"Dashboard" : @"Full screen")]);
             assert(p.counts[2].integerValue && p.counts[3].integerValue);
             snapshot(p,step==61 ? @"DemoDashboardReturn" : @"DemoFullReturn");
         }
-        if (step==72) assert([p.heading.stringValue isEqual:@"Last seen  ·  U-turn left"]);
+        // A new layout at 18 s, then a different distance at 19.5 s.
+        // On each switch the reviewer must retire the number immediately.
+        if (step>=61 && step<84) {
+            if (step==72 || step==78) {
+                assert([p.heading.stringValue isEqual:@"Last seen  ·  U-turn left"]);
+                assert(![p.note.stringValue containsString:@"120"] && ![p.note.stringValue containsString:@"100"]);
+                assert([p.layout.stringValue isEqual:@"History only"]);
+            } else {
+                assert([p.heading.stringValue isEqual:step < 78 ? @"U-turn left  ·  120 m" : @"U-turn left  ·  100 m"]);
+                assert(p.picture.image && [p.counter.stringValue isEqual:@"2 of 2"]);
+            }
+        }
         if (step==84) assert(!p.picture.image);
         if (step==85) {
             assert([p.heading.stringValue isEqual:@"Left  ·  100 m"]);
@@ -605,7 +616,7 @@ void automaticExample(TestController *app) {
             light |= [line[3].stringValue isEqual:@"Light"];
             if ([state isEqual:@"Full screen"]) full+=line[1].integerValue;
             else if ([state isEqual:@"Dashboard"]) {
-                assert([line[4].stringValue isEqual:@"U-turn left  100 m"]);
+                assert([line[4].stringValue isEqual:@"U-turn left  120 m"]);
                 side+=line[1].integerValue;
             } else {
                 history |= [state isEqual:@"Reminder"];
@@ -617,7 +628,7 @@ void automaticExample(TestController *app) {
         click(results.next);
         assert(results.previous.enabled);
     }
-    assert(n==95 && dark && light && history && full==p.counts[1].integerValue && side==11 && p.counts[2].integerValue==11);
+    assert(n==95 && dark && light && history && full==44 && full==p.counts[1].integerValue && side==11 && p.counts[2].integerValue==11);
     snapshot(results,@"DemoResultsLast");
     click(results.previous);
     click(results.back);
@@ -820,6 +831,7 @@ void exercise(TestController *app) {
     now += 100;
     input(1440,540,SCFrameStatusComplete,0,0,false);
     assert(!p.apply.enabled && [p.heading.stringValue isEqual:@"No clear turn"]);
+    assert([p.note.stringValue containsString:@"including U-turns"]);
     now += 200;
     input(1440,540,SCFrameStatusComplete);
     now += 200;

@@ -456,7 +456,7 @@ NSImage *rendered(const uint8_t *bgra) {
             [self message:@"Preview expired" detail:@"No fresh match within 1.2 seconds. Two new pictures are needed."];
             break;
         case F15_VISUAL_BLANK:
-            [self message:@"No clear turn" detail:@"Keep the full Waze banner visible. Only ordinary left and right turns can appear."];
+            [self message:@"No clear turn" detail:@"Keep the whole card visible. The reviewer checks left and right turns, including U-turns."];
             break;
         case F15_VISUAL_STALE:
             [self message:@"Late picture" detail:@"The picture arrived too late or out of order. The preview has cleared."];

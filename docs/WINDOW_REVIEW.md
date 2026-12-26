@@ -21,11 +21,11 @@ Select **Day & night demo** in **F15 Window Review**. The 24-second demo draws s
 | 6–9 s | The sun changes to a moon. The same turn and distance remain. |
 | 9–12 s | The dark Dashboard returns. **Last seen** shows just the old direction and age. |
 | 12–15 s | Another app covers the map. The appearance becomes unknown and the reminder keeps aging. |
-| 15–18 s | A dark split Dashboard shows an explicit U-turn left in 100 m above the media area. |
-| 18–21 s | The same turn moves to full screen. The reader needs two observations in this layout. |
+| 15–18 s | A dark split Dashboard shows an explicit U-turn left in 120 m above the media area. |
+| 18–21 s | The same 120 m turn moves to full screen. At 19.5 s the distance drops to 100 m. Each change briefly leaves a dated reminder without a distance until two fresh pictures agree. |
 | 21–24 s | The map turns light. Two matching pictures confirm an ordinary left in 100 m. The preview clears at the end. |
 
-Open **Review readings…** when it finishes. In the fixed-clock test, 95 pictures yielded 56 matches, 4 blanks including confirmation waits, 25 dated reminders and 10 map-only previews. On a busy Mac, the app may skip timer steps. It never fills gaps with copies.
+Open **Review readings…** when it finishes. In the fixed-clock test, 95 pictures yielded 55 matches, 4 blanks including confirmation waits, 26 dated reminders and 10 map-only previews. On a busy Mac, the app may skip timer steps. It never fills gaps with copies.
 
 **Stop** clears the demo early. The blue **Choose window…** button starts a separate sharing session.
 
