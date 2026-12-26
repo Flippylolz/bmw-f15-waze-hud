@@ -39,7 +39,7 @@ struct Trial {
     static constexpr unsigned capacity = 240;
     Row rows[capacity]{};
     unsigned size = 0, pictures = 0, confirmed = 0, reminders = 0, maps = 0;
-    unsigned expiries = 0, restarts = 0, unlisted = 0, conflicts = 0;
+    unsigned dashboard = 0, expiries = 0, restarts = 0, unlisted = 0, conflicts = 0;
     unsigned lastMs = 0, maxGap = 0;
     f15standard::Units units = f15standard::Units::metric;
     bool separate = false, demo = false;
@@ -80,6 +80,7 @@ struct Trial {
         sample.tone = view.tone;
         if (view.phase == Phase::confirmed) {
             ++confirmed;
+            dashboard += view.full.layout == F15_VISUAL_DASHBOARD;
             sample.direction = view.full.direction;
             sample.then = view.then;
             sample.layout = view.full.layout;

@@ -51,6 +51,17 @@ def probe(run):
     wrong = update.replace("check UR80", "check UL80")
     t = run(h + wrong + "70 H end -\n", 1, strict)
     assert not t["hidden_changes"] and t["H"]["wrong"] == 1
+    # A correct hidden delivery still needs a trustworthy foreground.
+    # Reject both an incorrect initial display and a later contradiction,
+    # even if a subsequent tick happens to match again.
+    for ref, finding in (("UR120", "wrong"), ("-", "unexpected")):
+        damaged = d.replace("check UL120", "check " + ref)
+        mismatch = d + check(25, ref, phase="D", op="tick")
+        for prior_match, before in enumerate((damaged, mismatch)):
+            before += check(26, "UL120", phase="D", op="tick") + check(40, "UL120", op="tick")
+            t = run(before + update + "70 H end -\n", 1, strict)
+            assert t["D"][finding] == t["H"]["local"] == 1 and not t["hidden_changes"]
+            assert t["D"]["local"] == prior_match
     # A prior session, a stale picture, and an intervening phase with
     # no local delivery must not supply the foreground baseline.
     resumed = d + "30 D disconnect -\n40 H open -\n" + update + "70 H end -\n"
@@ -107,6 +118,19 @@ def probe(run):
             + report(50, step=2) + report(60, step=2) + check(64, "UL120", 2)
             + "70 H end -\n")["H"]
     assert t["first"] == t["blank"] == t["local"] == 2
+    # A monitor can get to a new step first. It must not reset the source
+    # clocks or turn an older observation into fresh confirmation.
+    moved = "1 D open -\n50 D report L100 1 10 L100 1 10 40 45\n51 D tick - 2 11\n"
+    for observed in (15, 40):
+        t = run(moved + f"53 D report R90 2 13 R90 2 12 {observed} 52\n", 1)["D"]
+        assert t["rejected"] == 1 and not t["queued"] and not t["delivered"]
+    reused = "1 D open -\n50 D report L100 1 10 L100 1 10 40 50\n50 D tick - 2 10\n"
+    for route, priority in ((10, 52), (12, 50)):
+        t = run(reused + f"53 D report R90 2 13 R90 2 {route} 41 {priority}\n", 1)["D"]
+        assert t["rejected"] == 1 and not t["queued"]
+    fresh = moved + "53 D report R90 2 13 R90 2 12 41 52\n55 D report R90 2 17 R90 2 14 42 54\n"
+    t = run(fresh + check(60, "R90", 2, "D") + "61 D end -\n")["D"]
+    assert t["first"] == 2 and t["delivered"] == t["local"] == 1
     # A step change observed during an attempted take retires that session.
     denied = pair + check(24, "-", 2)
     run(denied + check(25, "-", 2, op="tick"), 2)

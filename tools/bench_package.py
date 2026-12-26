@@ -79,19 +79,23 @@ def assemble():
     files = inputs()
     data = {name: read(path) for name, path in files.items()}
     # Markdown is installed in one directory. Keep bundled licenses and
-    # headers reachable offline, link other source references to the repo.
+    # headers reachable offline. Unbundled paths refer to the matching
+    # source tree, which can differ from public main for local builds.
     by_path = {path.relative_to(ROOT).as_posix(): name for name, path in files.items()}
-    origin = "https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/"
     for doc, path in files.items():
         if not doc.endswith(".md"):
             continue
         folder = path.parent.relative_to(ROOT).as_posix()
 
         def link(match):
-            name, anchor, section = match[1].partition("#")
+            label = match[1]
+            name, anchor, section = match[2].partition("#")
             target = posixpath.normpath(posixpath.join(folder, name))
-            return "](" + by_path.get(target, origin + target) + anchor + section + ")"
-        data[doc] = re.sub(r"\]\((?!https?://|#)([^)]+)\)", link, data[doc].decode()).encode()
+            if target in by_path:
+                return f"[{label}]({by_path[target]}{anchor}{section})"
+            require((ROOT / target).is_file() and not target.startswith(("/", "../")))
+            return f"{label} (matching source `{target}{anchor}{section}`)"
+        data[doc] = re.sub(r"\[([^\]\n]+)\]\((?!https?://|#)([^)]+)\)", link, data[doc].decode()).encode()
     programs = (data["f15-receiver"], data["f15-card"])
     library = data["libf15_carplay.a"]
     build = runpy.run_path(str(TOOLS / "build_id.py"))["build_id"]()

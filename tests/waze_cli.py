@@ -212,7 +212,10 @@ def test(work):
         assert imperial.startswith(b"\x89PNG") and imperial != demo
         assert not run("--pair-imperial", data=meters)
         run("--pair-metric", "--supervised", data=miles, status=3)
-    run("--pair-metric", data=header(times=(10, 11, 11, 12)) + right * 2, status=2)
+    # Keep the protected replay boundary aligned with banner_evidence.py.
+    for route in (100, 125, 150):
+        run("--pair-metric", data=header(times=(100, 150, route, 200)) + right * 2, status=2)
+    assert run("--pair-metric", data=header(times=(100, 150, 151, 200)) + right * 2) == demo
     run("--pair-imperial", data=header(session=0) + right * 2, status=2)
     assert run("--pair", "--supervised", data=pair) == demo
     run("--pair", "--supervised", data=pair[:-1], status=2)

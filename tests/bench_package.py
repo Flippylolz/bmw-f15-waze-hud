@@ -842,10 +842,17 @@ def check_install(archive, *, stream):
         assert metadata["format"] == json.loads((home / "manifest.json").read_text())["format"] == 6
         assert metadata["paired_secondary"] is True and metadata["checked_units"] is True
         assert 4096 < (home / "manifest.json").stat().st_size <= 5120
-        # A missing local link would otherwise fall back to the online repo.
+        # A local release must not send readers to different code on main.
         guide = (home / "BENCH_INSTALL.md").read_text()
         assert all(f"]({name})" in guide for name in ("BANNER_PROVIDER.md", "handover.html", "startup.html"))
-        assert "](f15_banner_provider.h)" in (home / "BANNER_PROVIDER.md").read_text()
+        provider = (home / "BANNER_PROVIDER.md").read_text()
+        assert "](f15_banner_provider.h)" in provider
+        assert "matching source `tests/banner_provider.c" in provider
+        waze = (home / "WAZE_F15.md").read_text()
+        assert "matching source `docs/WINDOW_REVIEW.md" in waze
+        assert "matching source `src/f15_delivery.c" in waze
+        assert all("bmw-f15-waze-hud/blob/main/" not in doc.read_text()
+                   for doc in home.glob("*.md"))
         assert len(RULES["FILES"]) == 46
         assert {file.name for file in home.iterdir() if file.stat().st_mode & 0o111} == {"f15-receiver", "f15-card"}
         for folder, files in (("tools", ("startup_model.py", "banner_evidence.py")),

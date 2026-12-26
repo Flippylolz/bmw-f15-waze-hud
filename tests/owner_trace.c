@@ -135,6 +135,10 @@ static f15_provider_result report(char **v, cue ref, scores *s, const f15_displa
 static void score(scores *s, cue ref, int delivered) {
     ++s->checks;
     s->delivered += delivered;
+    /* A source agreement alone cannot establish the foreground reference.
+       Once a display check contradicts this delivery, a later matching tick
+       cannot rehabilitate it. A new checked delivery can. */
+    if (!same(visible.label, ref)) visible.local = 0;
     if (ref.turn) {
         ++s->expected;
         if (!visible.label.turn) ++s->missed;

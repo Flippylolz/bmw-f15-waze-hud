@@ -27,7 +27,15 @@ static bool simulator, badReading;
 @end
 
 static uint64_t now = 100000;
-static uint64_t clockNow() { return now; }
+static uint64_t nextRefresh;
+static uint64_t clockNow() {
+    const auto value = now;
+    if (nextRefresh) {
+        now = nextRefresh;
+        nextRefresh = 0;
+    }
+    return value;
+}
 static F15WindowReady ready;
 static F15WindowFrame receive;
 static F15WindowEnded ended;
@@ -301,7 +309,7 @@ void standardController(TestController *app) {
     assert(!p.results.hidden && !p.forget.hidden);
     [app readings:nil];
     auto history = (F15ResultsPanel *)app.window.contentView;
-    assert([history.footnote.stringValue containsString:@"Stream starts 1"]);
+    assert([history.footnote.stringValue containsString:@"Start notices 1"]);
     assert(history.summary.stringValue.integerValue == p.counts[0].integerValue);
     [app back:nil];
     [app forget:nil];
@@ -326,6 +334,47 @@ void standardController(TestController *app) {
     select();
     assert(!p.units.hidden && p.units.selectedSegment==0);
     [app stop:nil];
+    // The independently linked Standard implementation must reject a
+    // faded symbol sliding over a previously confirmed, crisp other card.
+    select();[app testStandard:nil];
+    for (bool back : {false,true}) {
+        picture.example(4000);
+        push();push();
+        assert([p.layout.stringValue isEqual:@"Full screen"]);
+        const auto count = p.counts[1].integerValue;
+        static uint8_t part[f15standard::bytes];
+        std::memset(part, 0, sizeof part);
+        standard_drawing::Drawing incoming{part};
+        if (back) incoming.returnTurn(false);
+        else incoming.line(false,false);
+        std::memcpy(drawingPixels+f15standard::imageBytes, part, 832*164*4);
+        for (int j=0;j<112;++j)
+            for (int i=0;i<128;++i) {
+                auto *q = drawingPixels + f15standard::imageBytes + 4*((j+50)*832+218+i);
+                std::memset(q,j>=48 && j<58 ? 0 : q[0]*7/16,3);
+            }
+        push();push();
+        assert(!p.picture.image && p.counts[1].integerValue==count);
+    }
+    [app stop:nil];
+    // Both samples pass at recognition, but the second expires before the
+    // screen refresh. The preview and report must both show zero matches.
+    select();[app testStandard:nil];
+    const uint64_t start=now;
+    picture.example(4000);
+    now=start+110;
+    input(1520,1416,SCFrameStatusComplete,0,0,false,receive,start+100,picture.v);
+    now=start+1299;
+    nextRefresh=start+1470;
+    input(1520,1416,SCFrameStatusComplete,0,0,false,receive,start+270,picture.v);
+    assert([p.heading.stringValue containsString:@"Last seen"]);
+    assert(p.counts[0].integerValue==2 && !p.counts[1].integerValue && p.counts[4].integerValue==1);
+    [app stop:nil];
+    [app readings:nil];
+    history = (F15ResultsPanel *)app.window.contentView;
+    assert([history.summary.stringValue containsString:@"0 matches"]);
+    assert([history.summary.stringValue containsString:@"1 reminders"]);
+    [app back:nil];
     select();[app testStandard:nil];
     badReading=true;push();badReading=false;
     assert(!attached && !p.picture.image && [p.heading.stringValue containsString:@"stopped"]);

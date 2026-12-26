@@ -1,6 +1,6 @@
 // Visible center-screen guidance and a separate, owner-supplied maneuver
 // path. No screen acquisition, protocol receiver or vehicle transport.
-#include "f15_card.h"
+#include "f15_card_private.h"
 #include "f15_read_banner.hpp"
 #include "f15_v6f1.hpp"
 #include "f15_card_distance.hpp"
@@ -13,13 +13,6 @@ f15_provider_result event(uint32_t code, bool clear = false) {
     result.display.event = code;
     result.display.clear = clear;
     return result;
-}
-
-void forget(f15_card &s) {
-    s.deadline_ms = 0;
-    s.direction = s.unit = s.layout = s.showing = 0;
-    std::memset(s.digits, 0, sizeof s.digits);
-    std::memset(s.surface, 0, sizeof s.surface);
 }
 
 bool valid(const f15_card &s, uint64_t now, const f15_card_frame &f, size_t size) {
@@ -42,7 +35,7 @@ f15_provider_result confirm(f15_card &s, const f15card::Reading &next, bool same
                        s.layout == next.layout && std::strcmp(s.digits, next.digits) == 0;
     if (!match) {
         if (s.showing) result = event(F15_READ_CLEAR, true);
-        forget(s);
+        f15_forget_card(&s);
         s.direction = next.direction;
         s.unit = next.unit;
         s.layout = next.layout;
@@ -50,7 +43,7 @@ f15_provider_result confirm(f15_card &s, const f15card::Reading &next, bool same
     } else if (!s.showing) {
         if (!render_v6f1(next.direction, next.exit_number, s.surface) ||
             !paint_distance(s.digits, s.unit, s.surface)) {
-            forget(s);
+            f15_forget_card(&s);
             return event(F15_READ_CLEAR, true);
         }
         s.showing = 1;
@@ -71,7 +64,7 @@ f15_provider_result observe(f15_card &s, const f15_card_frame &f, const uint8_t 
     f15card::Reading next = {};
     if (!f15card::read_banner(pixels, int(f.width), int(f.height), int(f.stride), next) ||
         (s.units && !f15card::matches_unit(next.unit, s.units == F15_CARD_METRIC))) {
-        forget(s);
+        f15_forget_card(&s);
         return event(F15_READ_CLEAR, true);
     }
     return confirm(s, next, true, result);
@@ -104,7 +97,7 @@ f15_provider_result f15_card_tick(f15_card *s, uint64_t now) {
     if (!now || now < s->clock_ms) return f15_card_stop(s, F15_READ_INVALID);
     s->clock_ms = now;
     if (s->deadline_ms && now >= s->deadline_ms) {
-        forget(*s);
+        f15_forget_card(s);
         return event(F15_READ_EXPIRED, true);
     }
     auto result = event(F15_READ_NONE);
@@ -198,7 +191,7 @@ f15_provider_result f15_maneuver_push(f15_maneuver_session *s, uint64_t now,
     default: break;
     }
     if (!next.direction || !sample->distance_m || sample->distance_m > 1500) {
-        forget(card);
+        f15_forget_card(&card);
         return event(F15_READ_CLEAR, true);
     }
 

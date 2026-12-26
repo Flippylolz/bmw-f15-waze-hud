@@ -1,6 +1,6 @@
 /* Final handoff of a semantic turn to a simulated consumer. Keep a single
    owned copy separate from the producer. Only take() may expose pixels. */
-#include "f15_card.h"
+#include "f15_card_private.h"
 #include <string.h>
 
 static f15_provider_result withdraw(uint32_t event) {
@@ -164,9 +164,12 @@ static f15_provider_result paired(f15_owner *o, uint64_t now,
     f15_maneuver_session *p = &o->producer;
     const f15_display *d = &o->consumer;
     /* A step change can arrive at the monitor first. The consumer cleared
-       its queue. Drop even an unconfirmed first sample from the old step. */
-    if (r.display.event == F15_READ_CLEAR && p->step && p->step != d->step)
-        f15_maneuver_open(p, p->opened_ms, p->card.session, p->generation);
+       its queue. Drop even an unconfirmed sample, but keep the observation
+       and priority clocks. A new step does not start a new session. */
+    if (r.display.event == F15_READ_CLEAR && p->step && p->step != d->step) {
+        f15_forget_card(&p->card);
+        p->step = d->step;
+    }
     /* Both clocks must see the latest independent monitor before another
        sample can confirm. Only the consumer's validated result can publish. */
     f15_provider_result source = f15_maneuver_tick(p, now, &status->owner);

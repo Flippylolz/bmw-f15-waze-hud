@@ -305,6 +305,39 @@ static void paired_stop() {
     }
 }
 
+static void paired_step_clocks() {
+    // At one monitor timestamp the source may be much older than its
+    // priority observation. A step change cannot reopen that time range.
+    for (unsigned i=0;i<5;++i) {
+        assert(f15_owner_open(&pair,base,101,8,epoch));
+        auto a=report(base+10);
+        a.observed_ms=base+40;
+        a.status.priority_ms=base+50;
+        auto s=current(base+50);
+        s.owner.route_ms=base+10;
+        auto r=f15_owner_push(&pair,base+50,&a,&s,&token);
+        assert(r.display.clear && r.wake_ms==base+1210 && !token.session);
+        s.step=2;
+        empty(f15_owner_tick(&pair,base+50,&s),F15_READ_CLEAR);
+        assert(!pair.producer.card.direction && !pair.producer.card.deadline_ms);
+        assert(pair.producer.card.route_ms==base+10 && pair.producer.card.captured_ms==base+40);
+        assert(pair.producer.used_priority_ms==base+50 && pair.producer.step==2);
+        auto b=report(base+12,2);
+        b.observed_ms=base+41;
+        b.status.priority_ms=base+52;
+        s=current(base+53,2);
+        switch (i) {
+        case 0: b.status.route_ms=base+10; break;
+        case 1: b.observed_ms=base+15; break;
+        case 2: b.observed_ms=base+40; break;
+        case 3: b.status.priority_ms=base+50; break;
+        case 4: b.step=1; break;
+        }
+        retired(f15_owner_push(&pair,base+53,&b,&s,&token),F15_READ_INVALID);
+        assert(!token.session && !token.display.destination);
+    }
+}
+
 static void paired_lifetime() {
     for (bool displayed:{false,true}) {
         prepare(displayed);
@@ -452,6 +485,7 @@ static void run() {
     vetoes();
     malformed();
     paired_stop();
+    paired_step_clocks();
     paired_lifetime();
     paired_rejections();
     early_retirement();

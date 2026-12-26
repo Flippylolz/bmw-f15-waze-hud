@@ -420,8 +420,10 @@ void menu() {
         return;
     }
     _trial.observe(_standard);
-    [_panel checked:_standard.checked full:_standard.matches dashboard:_standard.widgets
-             shapes:_standard.shapes expired:_standard.expired];
+    // A picture can expire between recognition and refresh. Only count
+    // turns eligible for this refresh, using the same sample as the table.
+    [_panel checked:_trial.pictures full:_trial.confirmed - _trial.dashboard dashboard:_trial.dashboard
+             shapes:_standard.shapes expired:_trial.expiries];
     [_panel showStandard:_standard.view now:now];
     const uint64_t remaining = (_demoStart ? standard_drawing::duration : duration) - (now - _standard.start);
     self.window.title = [NSString stringWithFormat:@"F15 Window Review   ·   %@   ·   %llu s left",

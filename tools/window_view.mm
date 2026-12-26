@@ -556,7 +556,7 @@ NSImage *rendered(const uint8_t *bgra) {
         1+first/limit, (trial.size+limit-1)/limit, trial.size];
     _footnote.stringValue = trial.unlisted
         ? [NSString stringWithFormat:@"%u extra frames included only in totals. Starting a new test clears the readings.", trial.unlisted]
-        : [NSString stringWithFormat:@"%@   ·   Unit conflicts %u   ·   Stream starts %u   ·   Last picture %.2f s   ·   Longest gap %u ms",
+        : [NSString stringWithFormat:@"%@   ·   Unit conflicts %u   ·   Start notices %u   ·   Last picture %.2f s   ·   Longest gap %u ms",
            trial.units == Units::metric ? @"m / km" : @"ft / yd / mi", trial.conflicts, trial.restarts,
            trial.lastMs / 1000., trial.maxGap];
     if (_comparing) {
