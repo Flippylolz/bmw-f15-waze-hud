@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 NAMES = ("approach", "near", "turn", "next", "empty")
@@ -65,11 +66,25 @@ def run():
             if ("ScreenCaptureKit" in frameworks) != (app.name == "f15-window"):
                 raise RuntimeError(f"Incorrect window sharing dependency in {app.name}")
         with tempfile.TemporaryDirectory(dir=build, prefix="window-tests-") as tmp:
-            for name in ("standard", "window_sample", "window_source", "window_app", "window_fixture"):
+            programs = ("standard", "window_sample", "window_source", "window_app", "window_fixture")
+            # Keep the five-minute total. On instrumented builds the two
+            # frame-heavy programs can borrow unused time from the others.
+            instrumented = build.name == "build-memory" or "LLVM_PROFILE_FILE" in env
+            deadline = time.monotonic() + 60 * len(programs)
+            for name in programs:
                 check_imports(build / name)
                 if "LLVM_PROFILE_FILE" in env:
                     env["LLVM_PROFILE_FILE"] = str(profiles / (name + "-%m-%p.profraw"))
-                subprocess.run([str(build / name)], check=True, env=env, cwd=tmp, timeout=60)
+                limit = 120 if instrumented and name in ("standard", "window_app") else 60
+                start = time.monotonic()
+                remaining = deadline - start
+                if remaining <= 0:
+                    raise TimeoutError(f"Window test budget exhausted before {name}")
+                subprocess.run([str(build / name)], check=True, env=env, cwd=tmp, timeout=min(limit, remaining))
+                end = time.monotonic()
+                if end > deadline:
+                    raise TimeoutError(f"Window test budget exhausted during {name}")
+                print(f"Window test {name} passed in {end - start:.1f} s", flush=True)
         return
     if sys.argv[2:] == ["--receiver"]:
         check_imports(build / "owner_trace")
