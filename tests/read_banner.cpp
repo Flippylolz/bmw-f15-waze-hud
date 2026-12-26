@@ -330,6 +330,67 @@ void unit_fragments() {
     }
 }
 
+void fading_labels() {
+    for(bool split:{false,true}) for(bool right:{false,true}) {
+        const Banner clean(right,split);
+        const int x=(split ? 880 : 122)+118, y=(split ? 19 : 12)+28;
+        const int bg=split ? 255 : 0;
+        // Move the entire 100 m label to the right as if a leading 1
+        // had been erased during an app switch. An otherwise complete
+        // arrow, digits and unit can still agree on the wrong distance.
+        Banner wiped=clean;
+        for(int j=0;j<68;++j) {
+            auto* p=wiped.data()+(y+j)*wiped.stride+x*4;
+            std::memmove(p+28*4,p,200*4);
+            std::memset(p,bg,28*4);
+        }
+        assert(parse(wiped).dist_text=="100");
+        reject(wiped);
+        // The i in "mi" fades or becomes colored while the reader still
+        // sees a strong m. Cover both polarities and a broken i with dot.
+        for(int level:{1,8,24,32,72,96,255}) {
+            Banner suffix=clean;
+            for(int j=8;j<54;++j) {
+                if(j>=16 && j<22) continue;
+                for(int i=0;i<7;++i) {
+                    auto* p=suffix.data()+(y+j)*suffix.stride+4*(x+187+i);
+                    std::memset(p,split ? 255-level : level,3);
+                    if(level==255) p[0]=bg;
+                }
+            }
+            assert(parse(suffix).unit==cp::kombi::U_M);
+            reject(suffix);
+        }
+        // A faint uniform background or scattered compression noise in
+        // the same columns has no coherent vertical stem.
+        for(bool flat:{false,true}) {
+            Banner noisy=clean;
+            for(int j=0;j<68;++j) {
+                int shade=flat ? 8 : 1+j%11;
+                std::memset(noisy.data()+(y+j)*noisy.stride+4*(x+187),split ? 255-shade : shade,7*4);
+            }
+            Reading o;
+            assert(read_banner(noisy.data(),1440,540,noisy.stride,o));
+            assert(o.unit==cp::kombi::U_M && o.distance_m==100);
+        }
+        // A soft edge contiguous with the m is not a second character.
+        // Move the same weak stem past a gap and it can be a fading i.
+        Banner edge=clean;
+        auto stripe=[&](int column,int level,int length) {
+            for(int j=33;j<33+length;++j)
+                std::memset(edge.data()+(y+j)*edge.stride+4*(x+180+column),split ? 255-level : level,3);
+        };
+        stripe(1,56,19);
+        stripe(2,4,20);
+        stripe(3,1,17);
+        Reading o;
+        assert(read_banner(edge.data(),1440,540,edge.stride,o));
+        assert(o.unit==cp::kombi::U_M && o.distance_m==100);
+        for(int i=4;i<=6;++i) stripe(i,1,17);
+        reject(edge);
+    }
+}
+
 void strokes() {
     // Test the independent column check apart from font recognition.
     // A wide empty section cannot stand in for a missing digit.
@@ -428,6 +489,7 @@ int main() {
     policy();
     numeral_shapes();
     unit_fragments();
+    fading_labels();
     strokes();
     distances();
     std::puts("Waze banner reader: synthetic full-screen and dashboard checks passed.");

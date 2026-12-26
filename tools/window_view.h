@@ -13,7 +13,8 @@ static inline NSString *F15Dimensions(uint32_t w, uint32_t h) {
 @property(readonly) NSTextField *heading, *note, *dimension, *layout, *counter, *appearanceStatus;
 @property(readonly) NSImageView *picture;
 @property(readonly) NSArray<NSTextField *> *counts;
-- (void)checked:(NSUInteger)checked full:(NSUInteger)full dashboard:(NSUInteger)dashboard expired:(NSUInteger)expired;
+- (void)checked:(NSUInteger)checked full:(NSUInteger)full dashboard:(NSUInteger)dashboard
+         shapes:(NSUInteger)shapes expired:(NSUInteger)expired;
 - (void)source:(NSString *)label active:(BOOL)active;
 - (void)area:(f15_window_spec)spec adjustable:(BOOL)adjustable;
 - (void)message:(NSString *)title detail:(NSString *)detail;

@@ -7,6 +7,8 @@
 
 @interface F15WindowSource (Testing)
 + (void)disableExtras:(id)options;
++ (BOOL)trustedProcess:(pid_t)pid simulator:(BOOL)simulator;
++ (BOOL)checkProcess:(pid_t)pid rule:(NSString *)rule;
 - (instancetype)initWithPickerClass:(Class)picker streamClass:(Class)stream bundle:(NSString *)bundle;
 @end
 
@@ -33,6 +35,7 @@
 // Only properties exposed by the window picker are present.
 @interface FixtureWindow : NSObject
 @property(nonatomic, copy) NSString *bundleIdentifier;
+@property(nonatomic) pid_t processID;
 @end
 @implementation FixtureWindow
 - (id)owningApplication { return self; }
@@ -42,6 +45,27 @@
 @end
 @implementation NamedFilter
 @end
+
+// Missing, mismatched and revoked owners must not reach stream setup.
+// Only this double can admit the two invented process values.
+static void (^duringVerification)(void);
+@interface TestOwnerSource : F15WindowSource
+@end
+@implementation TestOwnerSource
++ (BOOL)trustedProcess:(pid_t)pid simulator:(BOOL)isSimulator {
+    if (duringVerification) duringVerification();
+    return pid == (isSimulator ? 41 : 42);
+}
+@end
+
+static NamedFilter *selectionFor(BOOL simulator) {
+    NamedFilter *chosen = [NamedFilter new];
+    FixtureWindow *owner = [FixtureWindow new];
+    owner.bundleIdentifier = simulator ? @"com.apple.CarPlaySimulator" : @"io.github.flippylolz.f15-synthetic-window";
+    owner.processID = simulator ? 41 : 42;
+    chosen.includedWindows = @[owner];
+    return chosen;
+}
 
 @interface Stream : NSObject
 @property(nonatomic, strong) SCStreamConfiguration *configuration;

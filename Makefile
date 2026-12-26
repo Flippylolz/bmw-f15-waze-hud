@@ -19,6 +19,7 @@ ifeq ($(SAN),1)
 endif
 ifeq ($(RELEASE),1)
   COMMON += -O2 -g0 -mmacosx-version-min=14.0 "-ffile-prefix-map=$(CURDIR)=."
+  BENCH_SIGN = -Wl,-adhoc_codesign
 endif
 MAC_FRAMEWORKS = -framework VideoToolbox -framework CoreVideo -framework CoreMedia -framework CoreFoundation
 CP_OBJECTS = $(D)/src/f15_carplay_host.o $(D)/$(CH)/src/render/f15_6wa.o \
@@ -119,7 +120,7 @@ $(D)/waze_flow $(D)/banner_positions: $(D)/%: $(D)/tests/%.o $(D)/libf15_carplay
 check-banner-positions: $(D)/banner_positions
 	@$(D)/banner_positions
 $(D)/f15-card: $(D)/tools/waze_card.o $(D)/libf15_carplay.a $(D)/src/f15_recovery_file.o
-	@$(CXX) $(COMMON) $^ -lz -o $@
+	@$(CXX) $(COMMON) $(BENCH_SIGN) $^ -lz -o $@
 $(D)/waze_card_faults: $(D)/tests/waze_card_faults.o $(D)/libf15_carplay.a
 	@$(CXX) $(COMMON) $^ -lz -o $@
 $(D)/arbiter_compat: $(D)/tests/arbiter_compat.o $(D)/libf15_carplay.a $(BENCH_HUD)
@@ -134,7 +135,7 @@ $(D)/src/f15_banner_provider.o $(D)/tests/banner_provider.o: $(D)/%.o: %.c
 $(D)/banner_owner_session: $(D)/tests/banner_owner_session.o $(D)/libf15_carplay.a
 	@$(CXX) $(COMMON) $^ -o $@
 $(D)/f15-receiver: $(D)/tools/receiver.o $(D)/libf15_carplay.a $(D)/src/f15_recovery_file.o $(BENCH_HUD)
-	@$(CXX) $(COMMON) $^ $(MAC_FRAMEWORKS) -o $@
+	@$(CXX) $(COMMON) $(BENCH_SIGN) $^ $(MAC_FRAMEWORKS) -o $@
 $(D)/mac_decoder: $(D)/tests/mac_decoder.o
 	@$(CXX) $(COMMON) $^ $(MAC_FRAMEWORKS) -o $@
 $(D)/receiver_faults: $(D)/tests/receiver_faults.o $(D)/libf15_carplay.a $(D)/src/f15_recovery_file.o $(BENCH_HUD)
@@ -147,7 +148,7 @@ receiver-test: receiver $(D)/receiver_faults $(D)/mac_decoder $(D)/card $(D)/rep
 # The Mac window is visual-only. It links no receiver, vehicle interface or
 # route owner. The kit for an authorized source contains no window capture.
 WINDOW_FLAGS = -fobjc-arc -fblocks -mmacosx-version-min=14.0
-WINDOW_FRAMEWORKS = -framework ScreenCaptureKit -framework CoreGraphics -framework AppKit \
+WINDOW_FRAMEWORKS = -framework ScreenCaptureKit -framework Security -framework CoreGraphics -framework AppKit \
     -framework Foundation -framework CoreMedia -framework CoreVideo -framework CoreFoundation
 WINDOW_OBJECTS = $(D)/src/f15_standard.o $(D)/src/f15_visual_review.o $(D)/src/f15_window_source.o $(D)/src/f15_window_sample.o
 $(D)/src/f15_standard.o $(D)/tests/standard.o $(D)/src/f15_visual_review.o: COMMON += -mmacosx-version-min=14.0
@@ -256,10 +257,22 @@ WASM_FLAGS = -target wasm32-wasi -Oz -g0 -mbulk-memory
 # Static Linux tests for 32-bit calling conventions. Never packaged.
 CP_LINUX_FLAGS = -target arm-linux-musleabihf -mcpu=cortex_a7 -Oz -g0 -Wall -Wextra -Werror -pedantic-errors $(PORTABLE_INCLUDES)
 CP_LINUX_LINK = $(ZIG) cc $(CP_LINUX_FLAGS) -std=c99 -static -Wl,--no-gc-sections,--no-undefined
-.PHONY: check-arm-link check-arm-run
-check-arm-link:
+CARD_LINUX_LINK = $(ZIG) c++ $(CP_LINUX_FLAGS) -std=c++14 -static -Wl,--no-gc-sections,--no-undefined
+.PHONY: check-arm-card-link check-arm-link check-arm-run
+# Keep the renderer's C++ exception boundary. These are Linux test programs only.
+check-arm-card-link:
 	@mkdir -p $(D)
 	@test "$$($(ZIG) version)" = "0.15.2" || { echo 'The ARM link test requires Zig 0.15.2.'; exit 1; }
+	@$(ZIG) c++ $(CP_LINUX_FLAGS) -std=c++14 -fno-rtti -ffp-contract=off -Ivendor/ftojke/src -isystem vendor/f15/src \
+	    -c src/f15_card.cpp -o $(D)/card-linux-host.o
+	@$(ZIG) cc $(CP_LINUX_FLAGS) -std=c99 -c tests/card_caller.c -o $(D)/card-linux-c.o
+	@$(ZIG) c++ $(CP_LINUX_FLAGS) -std=c++98 -fno-rtti -fno-exceptions -x c++ \
+	    -c tests/card_caller.c -o $(D)/card-linux-cpp98.o
+	@$(CARD_LINUX_LINK) $(D)/card-linux-c.o $(D)/card-linux-host.o -o $(D)/card-arm-linux
+	@$(CARD_LINUX_LINK) $(D)/card-linux-cpp98.o $(D)/card-linux-host.o -o $(D)/card98-arm-linux
+	@$(CARD_LINUX_LINK) tests/waze_flow.cpp $(D)/card-linux-host.o -o $(D)/waze-flow-arm-linux
+	@echo 'Linked C99 and C++98 card clients and generated Waze cases for ARMv7 Linux with musl (no execution).'
+check-arm-link: check-arm-card-link
 	@$(ZIG) c++ $(CP_LINUX_FLAGS) -std=c++14 -fno-rtti -fno-exceptions \
 	    -c src/f15_carplay_host.cpp -o $(D)/carplay-linux-host.o
 	@$(ZIG) c++ $(CP_LINUX_FLAGS) -std=c++98 -fno-rtti -fno-exceptions -x c++ \
@@ -288,12 +301,15 @@ check-arm-run: check-arm-link
 	  case "$$context" in default|desktop-linux) ;; *) echo 'Select a local Docker context.'; exit 1 ;; esac; \
 	  endpoint=$$(docker context inspect "$$context" --format '{{ .Endpoints.docker.Host }}'); \
 	  case "$$endpoint" in unix:///*) ;; *) echo 'Local Unix socket required.'; exit 1 ;; esac; \
+	  test -S "$${endpoint#unix://}" || { echo 'No running local Docker socket.'; exit 1; }; \
 	  dir=$$(mktemp -d "$(D)/arm-tests.XXXXXXXX"); \
 	  trap 'for f in "$$dir"/*-arm-linux; do test ! -f "$$f" || unlink "$$f"; done; rmdir "$$dir"' EXIT; \
 	  cp $(D)/carplay-arm-linux $(D)/carplay98-arm-linux $(D)/arbiter-arm-linux "$$dir/"; \
+	  cp $(D)/card-arm-linux $(D)/card98-arm-linux $(D)/waze-flow-arm-linux "$$dir/"; \
 	  cp $(D)/reader-arm-linux $(D)/writer-arm-linux $(D)/provider-arm-linux $(D)/banner-provider-arm-linux $(D)/vehicle-arm-linux "$$dir/"; \
 	  printf '%s\n' 'FROM scratch' 'COPY *-arm-linux /' 'USER 65534:65534' \
 	    'RUN ["/carplay-arm-linux"]' 'RUN ["/carplay98-arm-linux"]' 'RUN ["/arbiter-arm-linux"]' \
+	    'RUN ["/card-arm-linux"]' 'RUN ["/card98-arm-linux"]' 'RUN ["/waze-flow-arm-linux"]' \
 	    'RUN ["/reader-arm-linux"]' 'RUN ["/writer-arm-linux"]' 'RUN ["/provider-arm-linux"]' 'RUN ["/banner-provider-arm-linux"]' 'RUN ["/vehicle-arm-linux"]' | \
 	    docker --context "$$context" buildx build --builder "$$context" --no-cache --network=none \
 	      --progress=plain --platform=linux/arm/v7 --output=type=cacheonly -f - "$$dir"

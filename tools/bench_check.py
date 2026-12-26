@@ -75,23 +75,29 @@ def playback(receiver, caller, terminal, settings, *, stream=False):
         raise PlaybackFailure(f"{mode} {terminal} {reason} {stage}") from None
 
 
+def host_info(where):
+    """Check the verified build record before using any installed program."""
+    def unique(pairs):
+        record = dict(pairs)
+        require(len(record) == len(pairs))
+        return record
+
+    meta = json.loads((where / "build.json").read_bytes(), object_pairs_hook=unique)
+    version = json.loads((where / "manifest.json").read_bytes())["format"]
+    require(type(meta["format"]) is int and meta["format"] == version)
+    require(meta["host"] == "macOS" and meta["minimum"] == "14.0")
+    require(meta["arch"] == platform.machine() and meta["arch"] in ("arm64", "x86_64"))
+    require(meta["target"] == "local-bench" and meta["vehicle"] is False)
+    return meta
+
+
 def exercise(install, parent, expected, backup, stream):
-    verify = install["manage"]
-    require(verify("status", parent, expected).startswith("READY "))
     where = Path.cwd() / parent / install["APP"] / expected
-    test = where / "receiver_check.c"
-    require(test.is_file())
-    if stream:
-        require((where / "f15_provider.h").is_file())
-    if backup:
-        # Only the independently verified tool sees the private transfer.
-        # No backup path, digest or data is forwarded to the receiver.
-        inspect = runpy.run_path(str(where / "bench_preflight.py"))["main"]
-        require(inspect(backup) == 0)
-        require(verify("verify", parent, expected) == "VERIFIED")
     with tempfile.TemporaryDirectory(prefix="f15-self-test-") as working:
         folder = Path(working).resolve()
         caller = folder / "receiver-check"
+        banner_client = folder / "banner-session"
+        version = None
         settings = {"cwd": folder, "env": {"PATH": "/usr/bin:/bin", "TMPDIR": str(folder)}}
         library = str(where / "libf15_carplay.a")
         frameworks = ["-framework", "CoreFoundation", "-framework", "CoreVideo",
@@ -102,21 +108,28 @@ def exercise(install, parent, expected, backup, stream):
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                            check=True, timeout=60, **settings)
 
-        # A compiler or toolchain failure isn't a failed receiver launch.
-        compile_client(["/usr/bin/cc", "-std=c99", "-DF15_TEST_COREVIDEO", str(test), library, "-lc++"], caller)
-        banner = where / "banner_session.cpp"
-        banner_client = folder / "banner-session"
-        version = json.loads((where / "manifest.json").read_bytes())["format"]
-        if version >= 5:
-            # The format 5 client uses the low-level wire protocol. For 6,
-            # also compile the installed header and require the sender symbol
-            # at link time. A stale archive must fail before reserving a start.
-            command = ["/usr/bin/c++", "-std=c++14", str(banner), library]
-            if version == 6:
-                command.extend(["-include", str(where / "f15_banner_provider.h"),
-                                "-Wl,-u,_f15_banner_provider_open"])
-            compile_client(command, banner_client)
-        with install["supervised_start"](parent, expected) as healthy:
+        def prepare(recheck):
+            nonlocal version
+            version = host_info(where)["format"]
+            require(version >= 2 and (not stream or version >= 3))
+            if backup:
+                # Only this verified tool sees the private transfer. Recheck
+                # the retained files before compiling the synthetic clients.
+                require(version >= 3)
+                inspect = runpy.run_path(str(where / "bench_preflight.py"))["main"]
+                require(inspect(backup) == 0)
+                recheck()
+            test = where / "receiver_check.c"
+            compile_client(["/usr/bin/cc", "-std=c99", "-DF15_TEST_COREVIDEO", str(test), library, "-lc++"], caller)
+            if version >= 5:
+                # Format 6 also requires the installed sender symbol at link time.
+                command = ["/usr/bin/c++", "-std=c++14", str(where / "banner_session.cpp"), library]
+                if version == 6:
+                    command.extend(["-include", str(where / "f15_banner_provider.h"),
+                                    "-Wl,-u,_f15_banner_provider_open"])
+                compile_client(command, banner_client)
+
+        with install["supervised_start"](parent, expected, prepare=prepare) as healthy:
             settings["pass_fds"] = (healthy.lock_fd,)
             for terminal in ("end", "factory", "yield"):
                 playback(where / "f15-receiver", caller, terminal, settings)
@@ -125,13 +138,12 @@ def exercise(install, parent, expected, backup, stream):
                     playback(where / "f15-receiver", caller, terminal, settings, stream=True)
             if version >= 5:
                 playback(where / "f15-receiver", banner_client, "banner", settings)
-            if (where / "f15-card").is_file():
+            if version >= 4:
                 proof = subprocess.run([str(where / "f15-card"), "--self-test"], stdin=subprocess.DEVNULL,
                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True,
                                        timeout=15, **settings)
                 require(proof.stdout == b"F15 card passed.\n")
             healthy()
-    require(verify("verify", parent, expected) == "VERIFIED")
     return version >= 5
 
 
@@ -142,20 +154,19 @@ def launch(install, args):
     parent, expected = args[:2]
     choice = args[2:]
     require(choice in ([], ["--pixels"], ["--card"], ["--banner"]))
-    require(install["manage"]("status", parent, expected).startswith("READY "))
     where = Path.cwd() / parent / install["APP"] / expected
-    # Format 4 added a neutral no-picture return and 5 added the banner
-    # stream. Reject incompatible choices before reserving a start.
-    require((where / "f15-card").is_file())
-    if choice == ["--banner"]:
-        require((where / "f15_card_stream.h").is_file())
+
+    def prepare(recheck):
+        # Format 4 added a neutral no-picture return, 5 the banner stream.
+        require(host_info(where)["format"] >= (5 if choice == ["--banner"] else 4))
+
     if choice == ["--card"]:
         command = [str(where / "f15-card"), "--pair"]
         limit = 30
     else:
         command = [str(where / "f15-receiver"), *(choice or ["--stream"]), "--announce"]
         limit = None  # The receiver enforces its own input and output deadlines.
-    with install["supervised_start"](parent, expected) as healthy:
+    with install["supervised_start"](parent, expected, prepare=prepare) as healthy:
         run = subprocess.run([*command, "--supervised"], cwd=parent, env={"PATH": "/usr/bin:/bin"},
                              pass_fds=(healthy.lock_fd,), timeout=limit)
         require(run.returncode in (0, 3))
@@ -163,7 +174,7 @@ def launch(install, args):
 
 
 def check(args):
-    require(sys.platform == "darwin")
+    require(sys.platform == "darwin" and int(platform.mac_ver()[0].split(".")[0]) >= 14)
     here = Path(__file__).absolute()
     script = here.with_name("bench_install.py")
     install = runpy.run_path(str(script))
@@ -194,10 +205,8 @@ def check(args):
         stage = str(Path(tmp).resolve())
         require(manage("install", stage, expected, source) == "ACTIVE")
         folder = Path(stage) / install["APP"] / expected
-        meta = json.loads((folder / "build.json").read_bytes())
-        require(meta["format"] == json.loads((folder / "manifest.json").read_bytes())["format"] == 6)
-        require(meta["arch"] == platform.machine())
-        require(meta["target"] == "local-bench" and meta["vehicle"] is False)
+        meta = host_info(folder)
+        require(meta["format"] == 6)
         require(meta["installer_sha256"] == sha256(script.read_bytes()).hexdigest())
         require(meta["checker_sha256"] == sha256(here.read_bytes()).hexdigest())
         banner = exercise(install, stage, expected, rest[1:], stream)

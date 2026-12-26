@@ -136,7 +136,7 @@ void menu() {
 - (void)stop:(id)sender { [self detach]; }
 
 - (void)totals {
-    [_panel checked:_checked full:_full dashboard:_dashboard expired:_expired];
+    [_panel checked:_checked full:_full dashboard:_dashboard shapes:0 expired:_expired];
 }
 
 - (void)begin:(NSString *)label {
@@ -176,7 +176,7 @@ void menu() {
             [_panel message:@"No window selected" detail:@"Sharing was cancelled. Try the example without sharing anything."];
             break;
         case F15WindowUnsupported:
-            [_panel message:@"Unsupported window" detail:@"Choose one simulator window up to 4096 × 2160 pixels."];
+            [_panel message:@"Unsupported window" detail:@"On macOS 15.2 or later, choose the main CarPlay Simulator window or this build’s synthetic window."];
             break;
         case F15WindowFailed:
             [_panel message:@"Sharing unavailable" detail:@"macOS could not start a window stream. Check the simulator and try again."];
@@ -295,7 +295,8 @@ void menu() {
         [_panel message:@"30-second check finished" detail:@"The display has cleared. Select the window again to repeat the test."];
         return;
     }
-    [_panel checked:_standard.checked full:_standard.matches dashboard:_standard.shapes expired:_standard.expired];
+    [_panel checked:_standard.checked full:_standard.matches dashboard:_standard.widgets
+             shapes:_standard.shapes expired:_standard.expired];
     [_panel showStandard:_standard.view now:now];
     const uint64_t remaining = (_demoStart ? standard_drawing::duration : duration) - (now - _standard.start);
     self.window.title = [NSString stringWithFormat:@"F15 Window Review   ·   %@   ·   %llu s left",

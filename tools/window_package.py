@@ -3,6 +3,7 @@ from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 import plistlib
+import re
 import subprocess
 import tempfile
 import zipfile
@@ -36,6 +37,20 @@ def verify(app, name):
         require((b"ScreenCaptureKit" in linked) == (name == "f15-window"))
 
 
+def fixture_rule(app):
+    """Bind the reviewer to both signed slices of the companion in this ZIP."""
+    hashes = []
+    for arch in ARCHES:
+        info = command("/usr/bin/codesign", "-dv", "--verbose=4", "--arch", arch, app)
+        values = re.findall(rb"^CDHash=([a-f0-9]{40})$", info, re.MULTILINE)
+        require(len(values) == 1)
+        hashes.append('cdhash H"' + values[0].decode("ascii") + '"')
+    require(len(set(hashes)) == len(ARCHES))
+    rule = 'identifier "io.github.flippylolz.f15-synthetic-window" and (' + " or ".join(hashes) + ")"
+    command("/usr/bin/codesign", "--verify", "--strict", "--all-architectures", "-R=" + rule, app)
+    return rule.encode("ascii")
+
+
 def bundle(folder, title, name, plist):
     app = folder / (title + ".app")
     contents = app / "Contents"
@@ -48,6 +63,7 @@ def bundle(folder, title, name, plist):
     (contents / "Info.plist").write_bytes(info)
     (resources / "WINDOW_REVIEW.md").write_bytes(checked(ROOT / "docs" / "WINDOW_REVIEW.md"))
     if name == "f15-window":
+        (resources / "Synthetic.req").write_bytes(fixture_rule(folder / "F15 Synthetic Window.app"))
         (resources / "SOURCES.md").write_bytes(checked(ROOT / "SOURCES.md"))
         for vendor, prefix, names in (("ftojke", "WAZE", ("LICENSE", "FONT-LICENSE", "NOTICE")),
                                       ("f15", "F15", ("LICENSE", "NOTICE"))):
@@ -62,7 +78,8 @@ def bundle(folder, title, name, plist):
     for path in slices:
         data = checked(path)
         require(all(marker not in data for marker in (b"/Users/", b"/private/var/", b"__asan_",
-                b"__llvm_prf", b"_f15_banner_provider_", b"_f15_host_", b"_f15_cp_")))
+                b"__llvm_prf", b"_f15_banner_provider_", b"_f15_host_", b"_f15_cp_", b"_f15_maneuver_",
+                b"_f15_card_", b"_f15_rx_", b"_f15_provider_")))
     command("/usr/bin/lipo", "-create", *slices, "-output", binary)
     binary.chmod(0o755)
     command("/usr/bin/codesign", "--force", "--sign", "-", "--timestamp=none", app)
@@ -75,7 +92,8 @@ def assemble():
     with tempfile.TemporaryDirectory(prefix="f15-window-") as temp:
         stage = Path(temp).resolve()
         folder = stage / "F15 Window Review"
-        for settings in APPS:
+        # Sign the companion before sealing its code hashes inside the reviewer.
+        for settings in reversed(APPS):
             bundle(folder, *settings)
         (folder / "READ ME.md").write_bytes(checked(ROOT / "docs/WINDOW_REVIEW.md"))
         stream = BytesIO()
@@ -93,6 +111,9 @@ def assemble():
         command("/usr/bin/ditto", "-x", "-k", packed, stage / "check")
         for title, name, _ in APPS:
             verify(stage / "check" / folder.name / (title + ".app"), name)
+        restored = stage / "check" / folder.name
+        pinned = restored / "F15 Window Review.app/Contents/Resources/Synthetic.req"
+        require(checked(pinned) == fixture_rule(restored / "F15 Synthetic Window.app"))
         return body
 
 

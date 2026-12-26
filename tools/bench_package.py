@@ -9,7 +9,9 @@ import posixpath
 import re
 import runpy
 import struct
+import subprocess
 import sys
+import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,6 +55,22 @@ def read(path):
     return path.read_bytes()
 
 
+def verify_programs(data, cpu, build):
+    # Check the precise bytes going into the ZIP in isolation. A valid local
+    # signature checks integrity only. It does not authenticate a publisher.
+    with tempfile.TemporaryDirectory(prefix="f15-signatures-") as tmp:
+        for name in ("f15-receiver", "f15-card"):
+            body = data[name]
+            require(body[:8] == struct.pack("<II", 0xfeedfacf, cpu))
+            require(f"{name} 1 {build} macOS bench".encode() in body)
+            path = Path(tmp) / name
+            require(path.write_bytes(body) == len(body))
+            result = subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "--all-architectures", path],
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, timeout=15)
+            require(result.returncode == 0)
+
+
 def assemble():
     require(sys.platform == "darwin")
     arch = platform.machine()
@@ -77,19 +95,19 @@ def assemble():
     programs = (data["f15-receiver"], data["f15-card"])
     library = data["libf15_carplay.a"]
     build = runpy.run_path(str(TOOLS / "build_id.py"))["build_id"]()
-    for exe in programs:
-        require(exe[:8] == struct.pack("<II", 0xfeedfacf, cpu[arch]))
-        require(build.encode() in exe)
     require(library.startswith(b"!<arch>\n"))
     # Refuse a stale SDK or an accidental capture dependency before writing
     # the ZIP. The installed client checks the real link separately.
     for symbol in (b"open", b"deadline", b"frame", b"sent", b"read", b"finish", b"abort"):
         require(b"_f15_banner_provider_" + symbol in library)
+    for symbol in (b"open", b"push", b"tick", b"stop"):
+        require(b"_f15_maneuver_" + symbol in library)
     require(("const build = '" + build + "';").encode() in data["cockpit.html"])
     for body in (*programs, library):
         for marker in (os.fsencode(ROOT), b"/Users/", b"/private/var/", b"__llvm_prf", b"__asan_",
                        b"ScreenCaptureKit", b"f15_window", b"SCShareableContent"):
             require(marker not in body)
+    verify_programs(data, cpu[arch], build)
     script = read(INSTALLER)
     checker = read(CHECKER)
     origins = read(ROOT / "vendor" / "origins.json")
@@ -136,5 +154,5 @@ def package():
 if __name__ == "__main__":
     try:
         package()
-    except (OSError, ValueError):
-        raise SystemExit("Package refused. Check the Mac build and regenerate the matching cockpit.")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise SystemExit("Package refused. Check the Mac build, signatures and matching cockpit.") from None

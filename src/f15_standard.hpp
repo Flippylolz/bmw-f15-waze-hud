@@ -1,12 +1,16 @@
 // Opt-in Apple Standard simulator review. These types never cross into the
-// route provider. Only full-screen Waze cards provide maneuver distances.
+// route provider. Only an explicit turn card can supply a distance.
 #pragma once
 #include "f15_visual_review.h"
 
 namespace f15standard {
 constexpr int windowWidth = 1520, windowHeight = 1416;
 constexpr int originX = 20, originY = 124;
-constexpr int width = 832, height = 656, bytes = width * height * 4;
+constexpr int width = 832, height = 656, imageBytes = width * height * 4;
+// Store only the symbol and distance from the Dashboard's top-right
+// widget. Its two masks use the same local coordinates as the main card.
+constexpr int widgetX = 648, widgetY = 80, widgetHeight = 164;
+constexpr int bytes = imageBytes + width * widgetHeight * 4;
 constexpr int controlsShift = 154, mapOffset = 220;
 constexpr uint64_t duration = 30000;
 
@@ -21,17 +25,20 @@ constexpr Box primary{218, 50, 128, 112};
 constexpr Box distance{344, 75, 442, 68};
 constexpr Box secondary{740, 290, 80, 62};
 constexpr Box mapArea{392, mapOffset + 128, 218, 306};
+static_assert(distance.x + distance.w + widgetX <= 1480 && distance.y + distance.h <= widgetHeight &&
+              primary.y + primary.h <= widgetHeight && widgetHeight + widgetY <= 888, "Widget extent");
 constexpr Box lower(Box b) {
     return {b.x, b.y + controlsShift, b.w, b.h};
 }
 
-enum class Turn { none, left, right };
+enum class Turn { none, left, right, uLeft, uRight };
 enum class Trace { absent, leftJog, rightJog, ambiguous };
 enum class Tone { unknown, light, dark };
 struct Card {
     Turn turn = Turn::none, then = Turn::none;
     char digits[6] = {};
     int unit = 0;
+    bool widget = false;
 };
 struct Reading {
     Card card{};
@@ -56,7 +63,7 @@ struct Session {
     Trace map = Trace::absent;
     Reading previous{};
     Display view{};
-    unsigned checked = 0, matches = 0, shapes = 0, expired = 0;
+    unsigned checked = 0, matches = 0, widgets = 0, shapes = 0, expired = 0;
     uint8_t surface[F15_VISUAL_PREVIEW_BYTES] = {};
 
     void begin(uint64_t now);
@@ -68,7 +75,7 @@ struct Session {
   private:
     void withdraw();
     void remember();
-    void fullScreen(const Card &card);
+    void observeCard(const Card &card);
     void dashboard(Trace trace);
 };
 

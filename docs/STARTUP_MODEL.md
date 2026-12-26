@@ -4,6 +4,12 @@
 
 The [desktop model](../tools/startup_model.py) compares synthetic events against the standard guidance-only startup policy. It never connects to a vehicle, reads a backup, changes an installation or waits on a real clock. Each invocation starts fresh. **No result establishes that an installation is safe or recoverable.** The [backup and recovery requirements](BACKUPS.md) still apply.
 
+## What would establish startup protection
+
+First identify the installed head unit, exact build, cluster, CarPlay provider and launcher from supported records. Treat unconfirmed hardware as `unknown`. The [CarPlay Advanced release candidate](https://github.com/st1ng/nbtevo-carplay-advanced/releases/tag/v2.0.0-rc.1) describes a guard in its own turn-by-turn installer. The [F15 beta.7 release](https://github.com/sukhk527/F15-X5-CarPlay-Plus/releases/tag/v1.1.0-beta.7) applies that change only to Base and 6WB. The presence of 6WA display graphics or a working factory HUD cannot identify the launcher.
+
+Before any vehicle change, require a supervised rehearsal with the exact candidate and matching, authorised bench equipment. Check cold startup, sleep and wake, the factory menu and controls, optional guidance failure and repeated incomplete starts. Demonstrate that factory functions and warning priority survive, a stopped provider clears its cue and the optional component stays disabled after its documented failure limit. Rehearse a partial installation, a failed dependent service and recovery when the normal menu never appears. Keep a separate verified restoration path and compare the restored configuration with the original. Never induce these failures on the vehicle.
+
 ## Explore without a terminal
 
 Open [startup.html](startup.html) in a browser from your local checkout. The self-contained
@@ -74,4 +80,4 @@ The [beta.7 guidance-only watcher](https://github.com/sukhk527/F15-X5-CarPlay-Pl
 
 The [upstream backport notes](https://github.com/sukhk527/F15-X5-CarPlay-Plus/blob/62ffe77f1c44b0669f6fb11582586ff6560a8575/docs/setup/Upstream-beta7.md#L12-L14) and [upstream simulated tests](https://github.com/sukhk527/F15-X5-CarPlay-Plus/blob/62ffe77f1c44b0669f6fb11582586ff6560a8575/tests/test_carplay_bootguard.py#L126-L175) describe the reference behavior. Run `python3 -I -B tests/startup_model.py` to check the timing boundaries and all 256 eight-boot sequences of stable and interrupted runs.
 
-The [Mac supervisor](BENCH_INSTALL.md#supervised-starts-and-recovery) independently blocks the next managed launch after three incomplete starts. It checks playback and shutdown. Simulated UI observations cannot clear that counter or change a vehicle.
+The [Mac supervisor](BENCH_INSTALL.md#supervised-starts-and-recovery) independently blocks the next managed launch after three incomplete starts. It checks playback and shutdown. [Cancelling an interrupted Mac switch](BENCH_INSTALL.md#cancel-an-interrupted-switch) preserves that count. Simulated UI observations cannot clear it or change a vehicle.

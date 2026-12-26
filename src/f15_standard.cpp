@@ -25,21 +25,22 @@ int background(const FrameView &frame, Box box) {
     return samples[7];
 }
 
-// Use only low-chroma points below both possible card positions. Colorful
-// icons, roads and mixed transition pictures must not decide the palette.
+// Prefer low-chroma points below both card positions. On a largely green
+// night map, require a dark supermajority as well as neutral shadows.
 Tone mapTone(const FrameView &frame) {
-    int light = 0, dark = 0;
+    int light = 0, dark = 0, shaded = 0;
     for (int y = 548; y < 650; y += 10)
         for (int x = 400; x < 604; x += 12) {
             int saturation;
             int luma = cp::waze::detail::pixelLumaSat(frame, x, y, saturation);
+            shaded += luma >= 8 && luma <= 98;
             if (saturation > 56) continue;
             light += luma >= 152;
             dark += luma >= 8 && luma <= 98;
         }
     // A solid black or ambiguous background supplies no appearance evidence.
     if (light >= 100) return Tone::light;
-    if (dark >= 100) return Tone::dark;
+    if (dark >= 100 || (dark >= 36 && shaded >= 162)) return Tone::dark;
     return Tone::unknown;
 }
 
@@ -124,6 +125,53 @@ Turn curved(const FrameView &f, Box b, int threshold, int bg = 0) {
     }
     return right ? Turn::right : Turn::left;
 }
+// A standalone U-turn on the Standard display has two parallel stems
+// joined by a semicircle and a downward triangle on the returning stem.
+// Check the entire silhouette against these primitives, including the
+// empty space between the stems. A roundabout, clipped tip or extra
+// branch must not count. Coordinates below are local to the icon mask.
+bool returnShape(const FrameView &f, Box box, int bg, bool right) {
+    const bool light = bg < 128;
+    const int range = light ? 255 - bg : bg;
+    // Measure registration once, without scaling. Small shifts in
+    // antialiasing and placement affect both sides equally. The complete
+    // mask still has to agree, so a detached stroke can't pass by itself.
+    auto strong = [&](int x, int y) {
+        int sat;
+        const int lum = cp::waze::detail::pixelLumaSat(f, box.x + x, box.y + y, sat);
+        return (light ? lum - bg : bg - lum) * 2 >= range;
+    };
+    int lo = box.w, hi = -1;
+    for (int i = 0; i < box.w; ++i) {
+        if (!strong(i, 60)) continue;
+        lo = std::min(lo, i);
+        hi = i;
+    }
+    if (hi - lo < 50) return false;
+    const int center = (lo + hi) / 2;
+    int top = 0;
+    while (top < 21 && !strong(center, top)) ++top;
+    const int dx = (lo + hi - (right ? 119 : 135)) / 2;
+    const int dy = top - 17;
+    if (std::abs(dx) > 2 || std::abs(dy) > 3) return false;
+    for (int j = 0; j < box.h; ++j) {
+        for (int i = 0; i < box.w; ++i) {
+            const double x = right ? box.w - 1 - (i - dx) : i - dx;
+            const double y = j - dy;
+            const double arc = std::abs(std::hypot(x - 67.5, std::min(y - 45, 0.)) - 23.5);
+            const double stem = std::hypot(arc, std::max(y - 92, 0.)) - 5;
+            const double tip = std::max(79. - y, std::abs(x - 44.) - .89 * (101. - y));
+            const double edge = std::min(stem, tip);
+            int sat;
+            const int lum = cp::waze::detail::pixelLumaSat(f, box.x + i, box.y + j, sat);
+            const int ink = (light ? lum - bg : bg - lum) * 255;
+            if (sat > 74 || (edge < -2.5 && ink < 165 * range) || (edge > 2.5 && ink >= 126 * range))
+                return false;
+        }
+    }
+    return true;
+}
+
 // The upstream reader can call a rounded, horizontal arrow a slight turn.
 // Accept the side only when the independent geometry also supports it.
 Turn agreeIcon(Turn shape, bool valid, int dir, bool arrival, int exit) {
@@ -131,6 +179,8 @@ Turn agreeIcon(Turn shape, bool valid, int dir, bool arrival, int exit) {
     if (!valid || arrival || exit) return Turn::none;
     if (shape == Turn::right && (dir == DIR_RIGHT || dir == DIR_HALF_RIGHT)) return shape;
     if (shape == Turn::left && (dir == DIR_LEFT || dir == DIR_HALF_LEFT)) return shape;
+    if (shape == Turn::uLeft && dir == DIR_UTURN_LEFT) return shape;
+    if (shape == Turn::uRight && dir == DIR_UTURN_RIGHT) return shape;
     return Turn::none;
 }
 
@@ -138,8 +188,17 @@ Turn arrow(const FrameView &f, Box b) {
     // The smaller, antialiased follow-up icon has thinner edges.
     const int bg = background(f, b);
     if (bg > 92 && bg < 164) return Turn::none;
-    const Turn v = curved(f, b, b.w <= 80 ? 156 : 165, bg);
-    if (v == Turn::none || v != curved(f, b, 126, bg)) return Turn::none;
+    Turn v = curved(f, b, b.w <= 80 ? 156 : 165, bg);
+    if (v != curved(f, b, 126, bg)) return Turn::none;
+    if (v == Turn::none) {
+        if (b.w != primary.w) return Turn::none;
+        if (returnShape(f, b, bg, false))
+            v = Turn::uLeft;
+        else if (returnShape(f, b, bg, true))
+            v = Turn::uRight;
+        else
+            return Turn::none;
+    }
     int dir = 0, exit = 0;
     bool arrival = false;
     float angle = 0;
@@ -148,7 +207,7 @@ Turn arrow(const FrameView &f, Box b) {
     return agreeIcon(v, valid, dir, arrival, exit);
 }
 
-Reading atPosition(const FrameView &frame, bool lowered, Turn direction) {
+Reading atPosition(const FrameView &frame, bool lowered, Turn direction, Tone tone, bool widget = false) {
     const Box line = lowered ? lower(distance) : distance;
     using namespace cp::waze;
     const int bg = background(frame, line);
@@ -158,16 +217,20 @@ Reading atPosition(const FrameView &frame, bool lowered, Turn direction) {
     const auto text = detail::ocrLine(frame, line.x, line.y, line.w, line.h, bg < 128, bg, kDistTemplates,
                                       kDistCount, false, parsed.dist_score, false);
     parsed.valid = detail::parseDistance(text, parsed.dist_text, parsed.unit, parsed.distance_m);
-    parsed.direction = direction == Turn::right ? cp::kombi::DIR_RIGHT : cp::kombi::DIR_LEFT;
-    if (!f15card::detail::supported(parsed) ||
-        !f15card::detail::distance_evidence(frame, line.x, line.y, line.w, bg, parsed))
+    // Both measured card positions start the label 25–27 pixels into
+    // this strip. Leave room for the first digit's side bearing, but
+    // reject a whole missing glyph even if the remaining text is valid.
+    constexpr int maxFirst = 38;
+    if (!f15card::detail::supported_distance(parsed) ||
+        !f15card::detail::distance_evidence(frame, line.x, line.y, line.w, bg, parsed, maxFirst))
         return {{}, Trace::ambiguous};
     Reading r;
     r.card.turn = direction;
-    r.card.then = arrow(frame, lowered ? lower(secondary) : secondary);
+    r.card.widget = widget;
+    if (!widget) r.card.then = arrow(frame, lowered ? lower(secondary) : secondary);
     std::memcpy(r.card.digits, parsed.dist_text.data(), parsed.dist_text.size());
     r.card.unit = parsed.unit;
-    r.tone = mapTone(frame);
+    r.tone = tone;
     return r;
 }
 
@@ -200,6 +263,14 @@ struct Probe {
         for (int x = cx - radius; x <= cx + radius; ++x)
             count += is(x, y, k);
         return count;
+    }
+    // At night the route itself can be cyan. A tight triangle check lets
+    // that line pass *beside* the position marker. Use this only to check
+    // the split-screen layout, never as the source of a turn.
+    bool widgetAnchor() const {
+        return line(501, 385, 5, Ink::marker) >= 10 && line(501, 385, 12, Ink::marker) <= 17 &&
+               line(501, 400, 12, Ink::marker) >= 24 && line(501, 400, 18, Ink::marker) <= 34 &&
+               line(501, 410, 16, Ink::marker) >= 31;
     }
     // Require a triangular cyan position marker in the Dashboard map pane.
     int marker() const {
@@ -263,8 +334,7 @@ struct Probe {
     }
 };
 } // namespace dashboard
-Trace mapTrace(const FrameView &f, Tone tone) {
-    dashboard::Probe p{f, tone == Tone::dark ? 184 : 235};
+Trace mapTrace(const dashboard::Probe &p) {
     const int x = p.marker();
     if (x < 0) return Trace::absent;
     bool left = false, right = false, connected = false;
@@ -291,12 +361,25 @@ Reading read(const uint8_t (&pixels)[bytes]) {
     const Turn top = arrow(card, primary);
     const Turn bottom = arrow(card, lower(primary));
     if (top != Turn::none && bottom != Turn::none) return {{}, Trace::ambiguous};
-    if (top != Turn::none) return atPosition(card, false, top);
-    if (bottom != Turn::none) return atPosition(card, true, bottom);
     const FrameView map(pixels + mapOffset * width * 4, width, height - mapOffset, width * 4,
                         cp::waze::FMT_BGRX);
     const auto tone = mapTone(card);
-    const auto trace = mapTrace(map, tone);
+    const dashboard::Probe probe{map, tone == Tone::dark ? 184 : 235};
+    const FrameView widget(pixels + imageBytes, width, widgetHeight, width * 4, cp::waze::FMT_BGRX);
+    const Turn side = arrow(widget, primary);
+    if (side != Turn::none) {
+        if (top != Turn::none || bottom != Turn::none || !probe.widgetAnchor())
+            return {{}, Trace::ambiguous};
+        return atPosition(widget, false, side, tone, true);
+    }
+    if (top != Turn::none || bottom != Turn::none) {
+        // A slide can retain a complete old card over the Dashboard.
+        // Its position marker vetoes the mixed picture, even without
+        // a readable path. It can never create a maneuver.
+        if (probe.marker() >= 0 || probe.widgetAnchor()) return {{}, Trace::ambiguous};
+        return atPosition(card, bottom != Turn::none, top != Turn::none ? top : bottom, tone);
+    }
+    const auto trace = mapTrace(probe);
     return {{}, trace, trace == Trace::absent ? Tone::unknown : tone};
 }
 
@@ -321,7 +404,7 @@ void Session::end(Phase reason) {
 
 void Session::begin(uint64_t now) {
     clear();
-    last = checked = matches = shapes = expired = 0;
+    last = checked = matches = widgets = shapes = expired = 0;
     start = clock = now;
     if (!now || now > UINT64_MAX - duration - F15_VISUAL_AGE_MS) end(Phase::error);
 }
@@ -354,11 +437,11 @@ void Session::tick(uint64_t now) {
     }
 }
 
-void Session::fullScreen(const Card &card) {
+void Session::observeCard(const Card &card) {
     map = Trace::absent;
     mapAt = 0;
     const Card &prior = previous.card;
-    if (card.turn != prior.turn || card.unit != prior.unit ||
+    if (card.turn != prior.turn || card.widget != prior.widget || card.unit != prior.unit ||
         std::memcmp(card.digits, prior.digits, sizeof card.digits)) {
         if (turn != card.turn) {
             turn = Turn::none;
@@ -369,22 +452,31 @@ void Session::fullScreen(const Card &card) {
         }
         return;
     }
-    const bool left = card.turn == Turn::left;
-    const int direction = left ? cp::kombi::DIR_LEFT : card.turn == Turn::right ? cp::kombi::DIR_RIGHT : -1;
+    int direction, symbol;
+    switch (card.turn) {
+    case Turn::left:   direction = cp::kombi::DIR_LEFT;        symbol = F15_VISUAL_LEFT; break;
+    case Turn::right:  direction = cp::kombi::DIR_RIGHT;       symbol = F15_VISUAL_RIGHT; break;
+    case Turn::uLeft:  direction = cp::kombi::DIR_UTURN_LEFT;  symbol = F15_VISUAL_UTURN_LEFT; break;
+    case Turn::uRight: direction = cp::kombi::DIR_UTURN_RIGHT; symbol = F15_VISUAL_UTURN_RIGHT; break;
+    default: direction = -1; symbol = 0; break;
+    }
     if (!f15card::render_v6f1(direction, 0, surface) ||
         !f15card::paint_distance(card.digits, card.unit, surface))
         return end(Phase::error);
     turnAt = last;
     turn = card.turn;
-    ++matches;
+    if (card.widget)
+        ++widgets;
+    else
+        ++matches;
     view.phase = Phase::confirmed;
     view.seenAt = last;
-    if (prior.then == card.then) view.then = card.then;
+    if (!card.widget && prior.then == card.then) view.then = card.then;
     auto &dst = view.full;
     dst.status = F15_VISUAL_READY;
-    dst.direction = left ? F15_VISUAL_LEFT : F15_VISUAL_RIGHT;
+    dst.direction = symbol;
     dst.bgra = surface;
-    dst.layout = F15_VISUAL_FULL;
+    dst.layout = card.widget ? F15_VISUAL_DASHBOARD : F15_VISUAL_FULL;
     dst.checked_ms = clock;
     dst.expires_ms = expires;
     std::memcpy(dst.digits, card.digits, sizeof dst.digits);
@@ -438,7 +530,7 @@ void Session::push(uint64_t now, uint64_t captured, const Reading &reading) {
     if (reading.map == Trace::ambiguous) return clear();
     expires = last + F15_VISUAL_AGE_MS;
     if (reading.card.turn != Turn::none)
-        fullScreen(reading.card);
+        observeCard(reading.card);
     else
         dashboard(reading.map);
     if (start) {

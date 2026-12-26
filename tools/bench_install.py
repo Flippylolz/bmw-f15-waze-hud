@@ -309,25 +309,59 @@ def interrupted_guard(app, active, attempts):
     return before
 
 
-@contextmanager
-def supervised_start(parent_path, expected):
-    """Reserve one managed check. A clean close requires explicit playback evidence."""
-    with locked(parent_path, expected) as (parent, chain), directory(parent, APP) as app:
-        def verify_location():
-            # The receiver is launched by pathname, while our lock and reads
-            # refer to open directories. Refuse a moved or replaced parent.
-            with root(parent_path) as (live_parent, current_chain):
-                require(current_chain == chain)
-                private(os.fstat(live_parent), 0o700)
-                require(os.path.samestat(lookup(live_parent, APP), os.fstat(app)))
+def verify_location(parent_path, chain, app):
+    # Programs are launched by pathname, while our lock and reads refer to
+    # open directories. Refuse a moved or replaced parent.
+    with root(parent_path) as (live_parent, current_chain):
+        require(current_chain == chain)
+        private(os.fstat(live_parent), 0o700)
+        require(os.path.samestat(lookup(live_parent, APP), os.fstat(app)))
 
+
+def discard_staged(parent_path, chain, app, previous, before):
+    require(versions(app, staging=True) == previous)
+    verify_location(parent_path, chain, app)
+    discard(app, ".next", before)
+    os.fsync(app)
+    require(versions(app) == previous)
+
+
+def abort_switch(parent_path, expected, staged):
+    """Cancel only an uncommitted install or rollback. Retain both builds and all strikes."""
+    require(staged != expected and re.fullmatch("[0-9a-f]{64}", staged))
+    with locked(parent_path, expected) as (parent, chain), directory(parent, APP) as app:
+        active, known, attempts = previous = versions(app, staging=True)
+        require(active == expected and staged in known)
+        before = stamp(lookup(app, ".next"))
+        body = read(app, ".next", MARKER_LIMIT)
+        # An install carries the strike count forward. Only a rollback
+        # can stage a reset. Neither record should be applied here.
+        require(body in (selector(staged, attempts), selector(staged, 0)))
+        discard_staged(parent_path, chain, app, previous, before)
+    return "SWITCH_ABORTED"
+
+
+@contextmanager
+def supervised_start(parent_path, expected, *, prepare=None):
+    """Run optional preparation under the same lock, then reserve a managed start."""
+    with locked(parent_path, expected) as (parent, chain), directory(parent, APP) as app:
         active, known, attempts = previous = versions(app)
         require(active == expected and attempts < MAX_STARTS)
+        if prepare is not None:
+            # A preflight script or compiler reads installed files by path.
+            # Hold the lock without charging a start until setup succeeds.
+            def recheck():
+                require(versions(app) == previous)
+                verify_location(parent_path, chain, app)
+
+            verify_location(parent_path, chain, app)
+            prepare(recheck)
+            verify_location(parent_path, chain, app)
         with ExitStack() as cleanup:
             select_build(parent, app, previous, expected, attempts + 1, cleanup)
         pending = (active, known, attempts + 1)
         require(versions(app) == pending)
-        verify_location()
+        verify_location(parent_path, chain, app)
         image_published = None
 
         def healthy_close(published=True):
@@ -343,9 +377,12 @@ def supervised_start(parent_path, expected):
         # this attempt on disk. A killed process leaves exactly the same state.
         yield healthy_close
         require(image_published is not None)
-        verify_location()
+        verify_location(parent_path, chain, app)
+        remaining = 0 if image_published else attempts
         with ExitStack() as cleanup:
-            select_build(parent, app, pending, expected, 0 if image_published else attempts, cleanup)
+            select_build(parent, app, pending, expected, remaining, cleanup)
+        require(versions(app) == (active, known, remaining))
+        verify_location(parent_path, chain, app)
 
 
 def manage(command, parent_path, expected, source=None, *, expected_active=None):
@@ -387,10 +424,7 @@ def manage(command, parent_path, expected, source=None, *, expected_active=None)
                 before = interrupted_guard(app, active, attempts)
                 if command == "status":
                     return f"INTERRUPTED {attempts}/{MAX_STARTS}"
-                require(versions(app, staging=True) == (active, known, attempts))
-                require(stamp(lookup(parent, APP)) == stamp(os.fstat(app)))
-                discard(app, ".next", before)
-                os.fsync(app)
+                discard_staged(parent_path, chain, app, (active, known, attempts), before)
             if command == "status":
                 state = "BLOCKED" if attempts == MAX_STARTS else "READY"
                 return f"{state} {attempts}/{MAX_STARTS}"
@@ -410,6 +444,9 @@ def manage(command, parent_path, expected, source=None, *, expected_active=None)
             stage = opened.enter_context(directory(app, expected))
             for name, body in data.items():
                 write(stage, name, body, cleanup)
+            os.fsync(stage)
+            os.fsync(app)
+            os.fsync(parent)
         previous = (active, known | {expected}, attempts)
         select_build(parent, app, previous, expected, 0 if command == "rollback" else attempts, cleanup)
         return "ACTIVE"
@@ -419,6 +456,8 @@ def main(args):
     try:
         if len(args) == 4 and args[0] == "install":
             status = manage(args[0], args[1], args[3], args[2])
+        elif len(args) == 4 and args[0] == "abort-switch":
+            status = abort_switch(*args[1:])
         else:
             require(len(args) == 3 and args[0] in ("verify", "rollback", "remove", "status", "recover"))
             status = manage(*args)

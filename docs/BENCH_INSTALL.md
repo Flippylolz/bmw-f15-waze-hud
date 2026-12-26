@@ -8,6 +8,8 @@ The manifest covers `build.json`, including the architecture, build identifier a
 
 Build from a reviewed checkout with `make bench-package` on macOS 14 or newer using Command Line Tools and Python 3.9 or newer. The output is `build/f15-bench-macos-ARCH-CHECKSUM.zip` for the build Mac’s architecture. The build prints separate SHA-256 digests for the ZIP and the payload manifest. Save both outside the package after review. Building from modified sources requires a matching cockpit generated with `make cockpit`.
 
+The linker adds local ad hoc signatures to both executables on Apple silicon and Intel. The packager checks each program name, build identifier and signature against the bytes going into the ZIP. The package tests repeat the signature checks after extraction and after installation. These signatures detect damage but establish no publisher identity. The ZIP, Python scripts and static library rely on the independent trust record below.
+
 For a distributed build, authenticate the complete ZIP through a trusted, independent release record **before running any Python from it**. Obtain the expected manifest digest for that exact build from the trusted record. The digest of a manifest inside the same download cannot establish who supplied it. Stop if the distribution or digest cannot be authenticated. The installer cannot authenticate itself or assess whether a receiver binary is safe or compatible with your Mac.
 
 Substitute the path to the downloaded Mac kit and check the whole archive.
@@ -78,7 +80,7 @@ This optional mode checks the active installation, runs its transfer checker and
 
 In formats 5 and 6, the short test also checks 11 generated **center** pictures in a separate process. It expects six clears and five full F15 bitmaps, a timed expiry and a simulated handback to BMW. The checker verifies this exchange before accepting a trial or upgrade. It never uses the backup as a picture source.
 
-The format 6 packager checks for the banner provider symbols and rejects known window capture dependencies. Before reserving a start, the checker compiles the installed provider header and requires the sender entry point at link time. The package tests build and run the sender from C99 and C++98 against the installed library. These checks do not confirm a live source or a physical display.
+The format 6 packager checks for the banner provider and maneuver session symbols and rejects known window capture dependencies. Before reserving a start, the checker compiles the installed provider header and requires the sender entry point at link time. The package tests build and run C99 and C++98 callers against the installed library. These checks do not confirm a live source or a physical display.
 
 ### Test a longer route
 
@@ -120,7 +122,9 @@ Every case fails the check. The 1,200 ms freshness limit, 120 ms output budget a
 
 ## Supervised starts and recovery
 
-The format 6 tools supervise installed checks and launches on the Mac. The [startup simulator](STARTUP_MODEL.md) separately models the upstream guidance-only policy. Neither tool protects iDrive at boot. Before playback, the checker locks the installation, verifies every retained build and records one pending attempt. The lock lasts through shutdown. A second managed run or installer command on the same parent refuses while the first is running. Nothing restarts automatically.
+The format 6 tools supervise installed checks and launches on the Mac. The [startup simulator](STARTUP_MODEL.md) separately models the upstream guidance-only policy. Neither tool protects iDrive at boot. The checker holds one installation lock from verification through any transfer check, compilation, playback and final verification. A competing managed command on the same parent refuses while that lock is held. Nothing restarts automatically.
+
+The checker requires macOS 14 or newer and a build record that matches the Mac architecture, local bench target, package format and minimum OS. It rejects a vehicle flag other than `false`. A copy-only install can retain a build without qualifying it for playback. Failed preparation leaves the previous count intact. After preparation, the checker verifies the retained files again and records one pending attempt before launch.
 
 **One counter covers all supervised modes in the installation.** After three failed or unfinished starts without successful playback, the next supervised launch is blocked. For example, three truncated `--card` inputs also block the receiver. A forced quit during playback leaves its pending attempt recorded. Transfer verification and compilation happen before a start is reserved, so failures at those steps do not count.
 
@@ -152,7 +156,7 @@ python3 -I -B bench_install.py recover "$parent" "$active" &&
 
 Expect `RECOVERED` followed by `READY 0/3`. Recovery verifies the selected digest and all retained files. It does not repair software or start a process. Run the short check once with the recovered digest to confirm playback. If it fails, stop and investigate.
 
-If `status` or `recover` reports `REFUSED`, first check the digest and whether another managed run is in progress. A malformed record, partial write or staged switch to a different digest cannot be recovered as a start attempt. **Preserve the folder. Never edit or delete `current` or `.next` to clear a failure.** If the installation cannot be verified, investigate before rebuilding from reviewed sources in a new private parent.
+If `status` or `recover` reports `REFUSED`, first check the digest and whether another managed run is in progress. A malformed record, partial write or staged switch to a different digest cannot be recovered as a start attempt. **Preserve the folder. Never edit or delete `current` or `.next` to clear a failure.** A known interrupted switch has a [separate recovery procedure](#cancel-an-interrupted-switch). If the installation cannot be verified, investigate before rebuilding from reviewed sources in a new private parent.
 
 The counter belongs to one installation. Reinstalling, upgrading, or selecting the same build again preserves it. A rollback to a different verified build clears it. Disposable `--trial` and `--upgrade` checks use temporary copies and keep no trial history. Direct execution outside the supervised tools has no guard. This protection applies only to the Mac bench.
 
@@ -203,6 +207,20 @@ After **VERIFIED** and **READY**, use `$second` for checks on the active build. 
 
 If a switch is interrupted or verification fails, check the selected version with `bench_install.py verify` against your saved digests before taking further action. A rename may already have completed. The copy-only `bench_install.py install` command still works independently and never runs a playback test.
 
+### Cancel an interrupted switch
+
+If either saved digest verifies, use that result to identify the active build. If neither verifies, stop other managed activity and preserve the installation. Only if you know the original and intended selections from trusted records, use the following Mac command. Here `$first` is the build active **before** the interruption and `$second` is the proposed selection. For an interrupted rollback, put the previously active digest first and the intended rollback digest second.
+
+```sh
+python3 -I -B bench_install.py abort-switch "$parent" "$first" "$second" &&
+  python3 -I -B bench_install.py verify "$parent" "$first" &&
+  python3 -I -B bench_install.py status "$parent" "$first"
+```
+
+`SWITCH_ABORTED` means the previous selection was still active and every retained build verified. The command discards only a complete pending switch to the exact second digest. It keeps both builds and the previous start count, even `BLOCKED 3/3`. It refuses a committed switch, a missing or incomplete record, a first install without a predecessor or a modified build. On refusal, preserve the folder and investigate. Do not retry with guesses.
+
+### Roll back or remove a verified installation
+
 Rollback selects any retained version by its trusted digest. It does not launch a program or stop a running process.
 
 ```sh
@@ -225,6 +243,7 @@ python3 -I -B bench_install.py remove "$parent" "$first"
 | `BLOCKED 3/3` | 2 | Further supervised starts require recovery or rollback to another verified build. |
 | `INTERRUPTED N/3` | 2 | A verified same-build transition is still staged. Inspect the cause and use explicit recovery. |
 | `RECOVERED` | 0 | The verified installation's start count is zero. |
+| `SWITCH_ABORTED` | 0 | The staged switch was cancelled. The previous build and its start count remain active. |
 | `REMOVED` | 0 | The specified installation was removed. |
 | `ABSENT` | 0 | That version was already absent. Check the digest if this was unexpected. |
 | `REFUSED` | 2 | Stop and inspect the command, permissions, digest and contents privately. |

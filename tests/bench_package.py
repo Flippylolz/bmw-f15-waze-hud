@@ -39,18 +39,33 @@ def check_script():
         else:
             raise AssertionError("Unsupported architecture accepted")
     original = PACK["read"]
+
+    def corrupt(body):
+        # Preserve the Mach-O header and build ID. Only the signature
+        # check can detect this single changed byte.
+        return body[:4096] + bytes([body[4096] ^ 1]) + body[4097:]
+
+    def swapped(body):
+        return original(ROOT / "build-release" / "f15-receiver")
+
+    def missing(symbol):
+        return lambda body: body.replace(symbol, b"_stale")
+
     # No modified native data or stale cockpit can pass through the packager.
-    for target, suffix in (("cockpit.html", b""), ("f15-receiver", b"__asan_"),
+    for target, change in (("cockpit.html", b""), ("f15-receiver", b"__asan_"),
                            ("f15-card", b""), ("f15-card", b"__llvm_prf"),
                            ("f15-receiver", b"ScreenCaptureKit"), ("f15-card", b"SCShareableContent"),
-                           ("libf15_carplay.a", b"f15_window"), ("libf15_carplay.a", None),
+                           ("libf15_carplay.a", b"f15_window"),
+                           ("libf15_carplay.a", missing(b"_f15_banner_provider_finish")),
+                           ("libf15_carplay.a", missing(b"_f15_maneuver_tick")),
+                           ("f15-card", corrupt), ("f15-receiver", corrupt), ("f15-card", swapped),
                            ("libf15_carplay.a", b"/private/var/"), (archive.name, b"other")):
         def altered(file):
             body = original(file)
             if file.name == target:
-                if suffix is None:
-                    return body.replace(b"_f15_banner_provider_finish", b"_stale")
-                return body + suffix if suffix else b"old"
+                if callable(change):
+                    return change(body)
+                return body + change if change else b"old"
             return body
 
         with patch.dict(PACK["package"].__globals__, read=altered):
@@ -59,6 +74,13 @@ def check_script():
             except ValueError:
                 continue
             raise AssertionError("Invalid input accepted")
+    with patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("codesign", 15)):
+        try:
+            runpy.run_path(str(SCRIPT), run_name="__main__")
+        except SystemExit as exc:
+            assert "Package refused" in str(exc)
+        else:
+            raise AssertionError("Signature check timed out without refusing the build")
     return archive
 
 
@@ -258,6 +280,12 @@ def check_supervision(checker, source, target, expected, home, work):
 
     status(0)
     with patch.object(subprocess, "run") as call:
+        for incompatible in (patch.object(platform, "machine", return_value="unknown"),
+                             patch.object(platform, "mac_ver", return_value=("13.6", (), ""))):
+            with incompatible:
+                denied(args)
+                denied(args[1:])
+        status(0)
         for bad in (args[:2], [*args, "--stream"], [*args, "--pixels", "--card"],
                     [*args, "--banner", "--pixels"], [*args[:2], "f" * 64]):
             denied(bad)
@@ -341,6 +369,41 @@ def check_supervision(checker, source, target, expected, home, work):
     assert manage("recover", parent, expected) == "RECOVERED"
     status(0)
     print("Guard passed. Private receiver, banner replay, three failed starts, lock and recovery.")
+
+
+def check_host_gate(source, work):
+    """Even a matching manifest cannot turn a foreign build into a Mac receiver."""
+    origin = work / "wrong-host"
+    parent = work / "host-check"
+    origin.mkdir(mode=0o700)
+    parent.mkdir(mode=0o700)
+    data = {n: (source / n).read_bytes() for n in RULES["FILES"]}
+    meta = json.loads(data["build.json"])
+    manage = RULES["manage"]
+    check = runpy.run_path(str(PACK["CHECKER"]))["check"]
+    invalid = [json.dumps({**meta, key: value}).encode() for key, value in (
+        ("format", 5), ("format", 6.0), ("host", "other"), ("minimum", "13.0"),
+        ("arch", "other"), ("vehicle", True), ("vehicle", 0), ("target", "other"))]
+    invalid.append(b'{"vehicle":true,' + data["build.json"][1:])
+    for metadata in invalid:
+        data["build.json"] = metadata
+        record = RULES["manifest"](data)
+        for name, body in {**data, "manifest.json": record}.items():
+            (origin / name).write_bytes(body)
+        expected = sha256(record).hexdigest()
+        args = [str(parent), expected]
+        assert manage("install", *args, str(origin)) == "ACTIVE"
+        with patch.object(subprocess, "run") as launch:
+            for command in (args, ["--run", *args], ["--trial", str(origin), expected]):
+                try:
+                    check(command)
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError("Incompatible metadata accepted")
+            launch.assert_not_called()
+        assert manage("status", *args) == "READY 0/3"
+        assert manage("remove", *args) == "REMOVED"
 
 
 def check_runner(target, expected, checker, home, work, stream):
@@ -475,6 +538,42 @@ def check_runner(target, expected, checker, home, work, stream):
             session(home / "f15-receiver", legacy, reason, {"cwd": work})
 
 
+def check_setup_lock(parent, expected, fallback, work):
+    """Try another managed rollback during preflight and each compiler invocation."""
+    run = subprocess.run
+    load = runpy.run_path
+    check = load(str(PACK["CHECKER"]))["check"]
+    attempts = []
+
+    def competing_rollback(stage):
+        conflict = run([sys.executable, "-I", "-B", str(PACK["INSTALLER"]), "rollback", parent, fallback],
+                       cwd=work, capture_output=True, timeout=15)
+        assert conflict.returncode == 2 and conflict.stdout.startswith(b"REFUSED ") and not conflict.stderr
+        attempts.append(stage)
+
+    def preflight(args):
+        competing_rollback("preflight")
+        return 0
+
+    def installed(path):
+        return {"main": preflight} if Path(path).name == "bench_preflight.py" else load(path)
+
+    def compile_client(command, **kwargs):
+        competing_rollback(command[0])
+        if command[0] == "/usr/bin/c++":
+            raise subprocess.TimeoutExpired("synthetic", 60)
+
+    with patch.object(runpy, "run_path", installed), patch.object(subprocess, "run", side_effect=compile_client):
+        try:
+            check([parent, expected, "--backup", "synthetic", "0" * 64])
+        except subprocess.TimeoutExpired:
+            pass
+        else:
+            raise AssertionError("Unexpected launch after setup failed")
+    assert attempts == ["preflight", "/usr/bin/cc", "/usr/bin/c++"]
+    assert RULES["manage"]("status", parent, expected) == "READY 0/3"
+
+
 def check_candidate(checker, source, expected, work, stream):
     """A real trial, failed candidates and an intervening operator switch."""
     root = work / "upgrades"
@@ -535,6 +634,7 @@ def check_candidate(checker, source, expected, work, stream):
     _, pipes = predecessor(2, RULES["PIPE_FILES"])
     prior, card = predecessor(4, RULES["CARD_FILES"])
     prior_stream, old = predecessor(5, RULES["STREAM_FILES"])
+    check_setup_lock(parent, old, card, work)
     trial = ["--trial", str(source), expected]
     upgrade = ["--upgrade", parent, old, str(source), expected]
     before = (app / RULES["MARKER"]).stat().st_ino
@@ -685,6 +785,10 @@ def check_install(archive, *, stream):
         command("install", "ACTIVE")
         command("verify", "VERIFIED")
         command("install", "ACTIVE")
+        for base_dir in (source, home):
+            for name in ("f15-card", "f15-receiver"):
+                subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "--all-architectures", base_dir / name],
+                               check=True, timeout=15, capture_output=True)
         metadata = json.loads((home / "build.json").read_text())
         assert metadata["arch"] == arch and metadata["vehicle"] is False
         assert metadata["format"] == json.loads((home / "manifest.json").read_text())["format"] == 6
@@ -731,6 +835,7 @@ def check_install(archive, *, stream):
         runpy.run_path(str(ROOT / "tests" / "run.py"))["check_imports"](card)
         assert subprocess.check_output([str(card), "--version"], cwd=work, timeout=10).decode() == (
             "f15-card 1 " + metadata["build"] + " macOS bench\n")
+        check_host_gate(source, work)
         check_supervision(checker, source, target, expected, home, work)
         check_runner(target, expected, checker, home, work, stream)
         check_candidate(checker, source, expected, work, stream)

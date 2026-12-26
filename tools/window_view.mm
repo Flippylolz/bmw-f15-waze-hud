@@ -63,7 +63,7 @@ NSImage *rendered(const uint8_t *bgra) {
 } // namespace
 
 @implementation F15ReviewPanel {
-    NSTextField *_badge, *_empty, *_cropHint, *_areaTitle, *_mapLabel;
+    NSTextField *_badge, *_empty, *_cropHint, *_areaTitle;
     BOOL _standardMode;
     NSView *_offsets, *_automatic;
     NSImageView *_toneIcon;
@@ -127,13 +127,12 @@ NSImage *rendered(const uint8_t *bgra) {
     label(_automatic, NSMakeRect(82, 33, 210, 22), @"Automatic appearance", 13, 0xB7C7DA, NSFontWeightMedium);
     _appearanceStatus = label(_automatic, NSMakeRect(82, 5, 210, 27), @"Day / night", 18,
                               0xF5F8FF, NSFontWeightSemibold);
-    NSArray<NSString *> *names = @[@"Pictures checked", @"Full-screen matches", @"Dashboard matches", @"Expiries"];
+    NSArray<NSString *> *names = @[@"Pictures checked", @"Full-screen cards", @"Dashboard cards", @"Map shapes", @"Expiries"];
     NSMutableArray *counts = [NSMutableArray array];
     for (NSUInteger i = 0; i < names.count; ++i) {
-        const CGFloat x = 25 + i*201;
-        NSTextField *key = label(self, NSMakeRect(x, 450, 174, 18), names[i], 12, 0xA7B8CF, NSFontWeightMedium);
-        if (i == 2) _mapLabel = key;
-        NSTextField *value = label(self, NSMakeRect(x, 469, 166, 25), @"0", 18, 0xF5F8FF, NSFontWeightSemibold);
+        const CGFloat x = 25 + i*163;
+        label(self, NSMakeRect(x, 450, 150, 18), names[i], 12, 0xA7B8CF, NSFontWeightMedium);
+        NSTextField *value = label(self, NSMakeRect(x, 469, 150, 25), @"0", 18, 0xF5F8FF, NSFontWeightSemibold);
         value.accessibilityLabel = names[i];
         [counts addObject:value];
     }
@@ -207,9 +206,10 @@ NSImage *rendered(const uint8_t *bgra) {
     [NSBezierPath strokeRect:area];
 }
 
-- (void)checked:(NSUInteger)checked full:(NSUInteger)full dashboard:(NSUInteger)dashboard expired:(NSUInteger)expired {
-    const NSUInteger values[] = {checked,full,dashboard,expired};
-    for (NSUInteger i = 0; i < 4; ++i)
+- (void)checked:(NSUInteger)checked full:(NSUInteger)full dashboard:(NSUInteger)dashboard
+         shapes:(NSUInteger)shapes expired:(NSUInteger)expired {
+    const NSUInteger values[] = {checked,full,dashboard,shapes,expired};
+    for (NSUInteger i = 0; i < _counts.count; ++i)
         _counts[i].stringValue = [NSString stringWithFormat:@"%lu", (unsigned long)values[i]];
 }
 
@@ -222,10 +222,6 @@ NSImage *rendered(const uint8_t *bgra) {
     _automatic.hidden = YES;
     _offsets.hidden = NO;
     _areaTitle.stringValue = active ? @"CarPlay area  ·  1440 × 540" : @"Apple Standard or 1440 × 540";
-    if (active) {
-        _mapLabel.stringValue = @"Dashboard matches";
-        _counts[2].accessibilityLabel = _mapLabel.stringValue;
-    }
     _active = active;
     _badge.stringValue = label;
     _badge.textColor = color(active ? 0x73DBBD : 0xA7B8CF);
@@ -266,8 +262,6 @@ NSImage *rendered(const uint8_t *bgra) {
     _offsets.hidden = YES;
     _areaTitle.stringValue = @"Apple Standard  ·  800 × 480";
     _cropHint.stringValue = @"Full screen or Dashboard. Only the turn card can supply a distance.";
-    _mapLabel.stringValue = @"Dashboard shapes";
-    _counts[2].accessibilityLabel = _mapLabel.stringValue;
     self.needsDisplay = YES;
 }
 
@@ -325,9 +319,11 @@ NSImage *rendered(const uint8_t *bgra) {
     // image can reappear when a timer fires or the map becomes visible.
     const BOOL turn = view.phase == Phase::history;
     const BOOL fresh = view.phase == Phase::map;
-    const BOOL right = turn ? view.lastTurn == Turn::right : view.shape == Trace::rightJog;
+    const BOOL hairpin = view.lastTurn == Turn::uLeft || view.lastTurn == Turn::uRight;
+    const BOOL right = turn ? (view.lastTurn == Turn::right || view.lastTurn == Turn::uRight)
+                            : view.shape == Trace::rightJog;
     const NSUInteger seconds = (now - view.seenAt) / 1000;
-    NSString *direction = right ? @"Right" : @"Left";
+    NSString *direction = hairpin ? (right ? @"U-turn right" : @"U-turn left") : (right ? @"Right" : @"Left");
     NSString *caption;
     if (turn) {
         caption = [NSString stringWithFormat:@"Last seen  ·  %lu s ago", (unsigned long)seconds];
@@ -356,7 +352,15 @@ NSImage *rendered(const uint8_t *bgra) {
         NSPoint (^point)(CGFloat, CGFloat) = ^NSPoint(CGFloat x, CGFloat y) {
             return NSMakePoint(right ? x : 286 - x, y);
         };
-        if (turn) {
+        if (hairpin) {
+            [path moveToPoint:point(116, 87)];
+            [path lineToPoint:point(116, 51)];
+            [path curveToPoint:point(170, 51) controlPoint1:point(116, 15) controlPoint2:point(170, 15)];
+            [path lineToPoint:point(170, 90)];
+            [path moveToPoint:point(154, 74)];
+            [path lineToPoint:point(170, 90)];
+            [path lineToPoint:point(186, 74)];
+        } else if (turn) {
             [path moveToPoint:point(114, 94)];
             [path lineToPoint:point(114, 71)];
             [path curveToPoint:point(146, 39) controlPoint1:point(114, 51) controlPoint2:point(126, 39)];
@@ -369,9 +373,6 @@ NSImage *rendered(const uint8_t *bgra) {
             [path lineToPoint:point(121, 56)];
             [path lineToPoint:point(165, 56)];
             [path lineToPoint:point(165, 19)];
-            [path moveToPoint:point(149, 35)];
-            [path lineToPoint:point(165, 19)];
-            [path lineToPoint:point(181, 35)];
         }
         path.lineWidth = 8;
         path.lineJoinStyle = NSLineJoinStyleRound;
@@ -393,6 +394,8 @@ NSImage *rendered(const uint8_t *bgra) {
 
 - (void)showTurn:(f15_visual_result)result {
     NSString *turn = result.direction == F15_VISUAL_LEFT ? @"Left" : @"Right";
+    if (result.direction == F15_VISUAL_UTURN_LEFT) turn = @"U-turn left";
+    if (result.direction == F15_VISUAL_UTURN_RIGHT) turn = @"U-turn right";
     _heading.stringValue = [NSString stringWithFormat:@"%@  ·  %s %s", turn, result.digits, result.unit];
     _note.stringValue = @"Two pictures agree. This visual match cannot confirm a route or guide a driver.";
     _picture.image = rendered(result.bgra);

@@ -35,8 +35,9 @@ inline int f15_banner_provider_ready(const f15_banner_provider *s) {
     return s && s->ready_ms && !s->size && !s->awaiting && !s->ending && !s->prefix;
 }
 
-/* Only submit when ready. Provide fresh, independent declarations and
-   one original BGRX image with exactly stride * height bytes. The SDK
+/* Only submit when ready. Observe the route at or after this stream's
+   Ready time and at or before capture. Provide fresh, independent declarations
+   and one original BGRX image with exactly stride * height bytes. The SDK
    copies the visible part of each row. A second submission before the
    previous reply terminates the stream. Expiry is never a reply. */
 f15_provider_result f15_banner_provider_frame(f15_banner_provider *, uint64_t now_ms,

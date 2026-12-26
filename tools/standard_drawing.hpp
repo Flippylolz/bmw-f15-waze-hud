@@ -6,13 +6,34 @@
 #include <cmath>
 #include <cstring>
 namespace standard_drawing {
-constexpr uint64_t duration = 18000;
+constexpr uint64_t duration = 24000;
 struct Drawing {
     using Box = f15standard::Box;
     uint8_t (&v)[f15standard::bytes];
     void set(int x, int y, int c) {
         assert(x >= 0 && y >= 0 && x < 832 && y < 656);
         std::memset(v + (832 * y + x) * 4, c, 3);
+    }
+    // Draw independently of the recognition code. A round cap joins
+    // the two legs and the arrowhead points down the returning leg.
+    void returnTurn(bool right, int shift = 0) {
+        for (int j = 0; j < 112; ++j)
+            for (int i = 0; i < 128; ++i) {
+                const int x = right ? 127 - i : i;
+                const int r2 = (x - 68) * (x - 68) + (j - 45) * (j - 45);
+                bool bend = j < 45 && r2 >= 18 * 18 && r2 <= 28 * 28;
+                bool legs = j >= 45 && ((x >= 40 && x <= 50 && j <= 81) ||
+                                        (x >= 86 && x <= 96 && j <= 92));
+                bool cap = (x - 91) * (x - 91) + (j - 92) * (j - 92) <= 25;
+                bool tip = j >= 80 && 10 * std::abs(x - 45) <= 9 * (100 - j);
+                set(218 + i, 50 + j + shift, bend || legs || cap || tip ? 255 : 0);
+            }
+    }
+
+    void toWidget() {
+        using namespace f15standard;
+        std::memcpy(v + imageBytes, v, f15standard::width * widgetHeight * 4);
+        std::memset(v, 0, imageBytes);
     }
     void line(bool right, bool small, int variant = 0, int dx = 0, int dy = 0, int level = 0) {
         double scale = small ? 0.42 : 1;
@@ -94,21 +115,27 @@ struct Drawing {
         std::memset(v, 0, sizeof v);
         const auto scene = elapsed / 3000;
         if (scene == 4) return; // Another app covers the map.
-        const bool night = scene == 2 || scene == 3;
+        const bool night = scene > 1 && scene < 7;
         if (scene == 0 || scene == 3) {
             mapBackground(night);
             make(1, 501, 348, 0, night);
             return;
         }
-        const bool right = scene != 5;
-        line(right, false);
-        line(!right, true);
+        if (scene == 5 || scene == 6) {
+            returnTurn(false);
+        } else {
+            const bool right = scene != 7;
+            line(right, false);
+            line(!right, true);
+        }
         f15card_test::Banner b;
         for (int y = 40; y < 100; ++y)
             for (int x = 226; x < 430; ++x)
                 set(x + 136, y + 40, b.data()[4 * (1440 * y + x)]);
+        if (scene == 5) toWidget();
         if (night) tint(32, 224);
         mapBackground(night);
+        if (scene == 5) make(1, 501, 348, 3, true);
     }
 };
 } // namespace standard_drawing

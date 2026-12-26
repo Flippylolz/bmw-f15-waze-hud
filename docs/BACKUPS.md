@@ -2,6 +2,8 @@
 
 **Keep the first session read-only.** Make a separate private backup on your computer, verify it, and stop to review recovery options before authorising a change. The offline demo, CI and source refreshes never access a car. They cannot back up iDrive or the engine computer.
 
+Start with existing service records. Leave ENET disconnected for software builds, private copy comparisons, simulator work and ordinary menu observation. A parked vehicle connection needs separate approval and a documented read-only method for a specific missing observation. Only use ENET if that method expressly calls for it. [BMW’s workshop interface requirements](https://aos.bmwgroup.com/technical-requirements) list ICOM Next or a compatible J2534 interface. Do not assume a generic ENET cable can replace either one.
+
 ## Preserve the starting point
 
 - [ ] **Record My Vehicle (Мой автомобиль) while parked.** Open the tile, scroll from top to bottom and list every factory row in order, including Vehicle status. An alternative is to keep cropped photos with one row overlapping between screens. Note the first selection, what appears on the right, and where Back returns. No ENET connection is needed. Use the [menu worksheet](MY_VEHICLE.md#parked-menu-worksheet). Keep photos private and remove identifiers and destinations from any shared summary.
@@ -12,11 +14,21 @@
 
 ## Check the backup before relying on it
 
-1. Store each export in its own dated folder outside this public checkout and any shared drive. Protect it with encryption and make a second, offline copy. [CISA recommends testing backups and restoration](https://www.cisa.gov/sites/default/files/publications/AA22-040A_2021_Trends_Show_Increased_Globalized_Threat_of_Ransomware_508.pdf#page=6).
+1. Store each export in its own dated folder outside this public checkout and any shared drive. Encrypt it, make a second encrypted copy on independent media and test that it can be unlocked and read without the original. Disconnect the second copy after verification. [CISA recommends testing offline, encrypted backups](https://www.cisa.gov/sites/default/files/2023-10/StopRansomware-Guide-508C-v3_1.pdf#page=5).
 2. Make a private manifest with each file’s path, size and SHA-256 digest. Compare against source hashes or a second independent read. The [local backup checker](BACKUP_CHECK.md) can compare two existing exports without printing names or digests. A hash of a single local copy cannot show whether the transfer was complete.
 3. Extract the archive into a fresh local folder. Recheck the manifest, readability and metadata. Record missing files, access failures or any mismatch. Stop if anything needed for recovery is missing.
 4. Write down who can recover the exact pre-existing installation. If the head unit still starts, identify the supported rollback for that release and prior modifications. If it cannot start or be reached, identify a qualified BMW head-unit recovery specialist before proceeding. A verified file copy alone cannot guarantee boot recovery.
 5. Review the backup location, verification results, omissions and recovery plan with the owner. Stop here for separate approval. An installer’s automatic backup can be partial, and a command labelled “status” or “dry run” can still stage files. Verify its behaviour first.
+
+## Before any supervised change
+
+Require a compatible target package, a complete list of affected components, independent restoration access and [startup and recovery evidence on matching hardware](STARTUP_MODEL.md#what-would-establish-startup-protection). A [coding backup](https://bimmercode.app/manual/) covers selected control-unit coding. A [development transfer](PREFLIGHT.md) checks saved files. Neither establishes that the head unit will boot or that the previous CarPlay installation and authorised features can be restored.
+
+This project supplies no vehicle programming procedure. If a separate BMW service operation is required, the workshop must obtain current instructions for the vehicle and its market. [BMW’s TIS guide, page 5](https://bmwtechinfo.bmwgroup.com/tisUI/assets/site_information.pdf#page=5) requires stable external programming power and refers to SI B04 23 10 for approved equipment. Have the workshop confirm the supply, settings, connection points, load capacity and monitoring before any work. A charging voltage alone cannot establish suitability.
+
+Stop before any write if power, communication, the proposed changes, backups or recovery remain uncertain. An [F15 NBT Evo service bulletin](https://static.nhtsa.gov/odi/tsbs/2018/MC-10138410-9999.pdf#page=1) illustrates that a programming plan can change multiple modules. That bulletin concerns a phone call list fault. It supplies no Waze procedure. Decline any expansion into coding, tuning or unrelated modules.
+
+If a later authorised operation fails, preserve the session record and follow the tool’s documented failure procedure with the responsible specialist. Avoid repeated restarts or interrupting an active write. If the normal menu is unavailable, the recovery plan must work without it. Avoid donor-unit swaps. [BMW SIB 65 13 16](https://static.nhtsa.gov/odi/tsbs/2023/MC-10241369-9999.pdf#page=1) describes component protection and the need for authorised restoration of enabling codes on affected head units. The Mac `recover`, `abort-switch` and `rollback` commands cannot recover iDrive.
 
 ## Private record
 

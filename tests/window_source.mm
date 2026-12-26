@@ -45,11 +45,11 @@ static void fresh(NSInteger number = 51, NSString *bundle = @"test.preview", BOO
     picker.maximumStreamCount = @3;
     picker.defaultConfiguration = [SCContentSharingPickerConfiguration new];
     picker.defaultConfiguration.allowedPickerModes = SCContentSharingPickerModeSingleDisplay;
-    filter = [Filter new];
+    filter = selectionFor(YES);
     filter.contentRect = CGRectMake(17, 81, 720, 292);
     filter.pointPixelScale = 2;
     filter.style = SCShareableContentStyleWindow;
-    source = [[F15WindowSource alloc] initWithPickerClass:Picker.class streamClass:Stream.class bundle:bundle];
+    source = [[TestOwnerSource alloc] initWithPickerClass:Picker.class streamClass:Stream.class bundle:bundle];
     request(number);
 }
 
@@ -124,10 +124,37 @@ static void start() {
 }
 
 static void readyCases() {
+    // macOS validates the calling test process against Apple's real
+    // requirement. It can never be the simulator or a bundled fixture.
+    const pid_t selfPID = NSProcessInfo.processInfo.processIdentifier;
+    assert(![F15WindowSource trustedProcess:selfPID simulator:YES]);
+    assert(![F15WindowSource trustedProcess:selfPID simulator:NO]);
+    assert(![F15WindowSource checkProcess:0 rule:@"anchor apple"]);
+    assert(![F15WindowSource checkProcess:INT_MAX rule:@"anchor apple"]);
+    assert(![F15WindowSource checkProcess:selfPID rule:@"not a requirement"]);
+    fresh();
+    Filter *missing = [Filter new];
+    missing.style = filter.style;
+    missing.pointPixelScale = filter.pointPixelScale;
+    missing.contentRect = filter.contentRect;
+    filter = missing;
+    choose(); checkEnd(F15WindowUnsupported);
+    assert(!stream);
+    fresh(); filter.contentRect = CGRectMake(0,0,144,75);
+    choose(); checkEnd(F15WindowUnsupported); assert(!stream);
+    fresh(); filter.contentRect = CGRectMake(0,0,720,269);
+    choose(); checkEnd(F15WindowUnsupported); assert(!stream);
+    fresh(); duringVerification = ^{ [source stop]; };
+    choose(); drain(); assert(!stream && !starts && !picker.active);
+    duringVerification = nil;
     FixtureWindow *apple = [FixtureWindow new], *other = [FixtureWindow new];
     apple.bundleIdentifier = @"com.apple.CarPlaySimulator";
+    apple.processID = 41;
     other.bundleIdentifier = @"test.other";
-    for (NSArray *windows in @[@[apple], @[other], @[apple,other], @[]]) {
+    FixtureWindow *copy = [FixtureWindow new], *empty = [FixtureWindow new];
+    copy.bundleIdentifier = apple.bundleIdentifier;
+    copy.processID = 42;
+    for (NSArray *windows in @[@[apple], @[other], @[apple,other], @[], @[copy], @[empty]]) {
         fresh();
         NamedFilter *one = [NamedFilter new];
         one.includedWindows = windows;
@@ -136,9 +163,25 @@ static void readyCases() {
         one.contentRect = filter.contentRect;
         filter = one;
         choose(); drain();
-        assert(source.simulatorWindow == (windows.count == 1 && windows.firstObject == apple));
+        if (windows.count == 1 && windows.firstObject == apple) {
+            assert(source.simulatorWindow && stream.started);
+        } else {
+            assert(!source.simulatorWindow && !stream && ends == 1 && cause == F15WindowUnsupported);
+        }
         [source stop];
         assert(!source.simulatorWindow);
+    }
+    for (CGSize size : {CGSizeMake(720,270),CGSizeMake(760,270),CGSizeMake(720,292)}) {
+        fresh();
+        NamedFilter *one = selectionFor(NO);
+        one.style = filter.style;
+        one.pointPixelScale = 2;
+        one.contentRect = CGRectMake(0,0,size.width,size.height);
+        filter = one;
+        choose(); drain();
+        if (size.width == 720 && size.height == 270) assert(stream.started && !source.simulatorWindow);
+        else assert(!stream && ends == 1 && cause == F15WindowUnsupported);
+        [source stop];
     }
     start();
     std::thread worker([] { @autoreleasepool { stream.started(nil); } });

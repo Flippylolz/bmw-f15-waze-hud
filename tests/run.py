@@ -57,7 +57,7 @@ def run():
         for app in (build / "f15-window", build / "f15-window-fixture"):
             check_imports(app)
             symbols = subprocess.check_output(["nm", "-g", str(app)], text=True)
-            for token in ("f15_provider_", "f15_banner_provider_", "f15_cp_", "f15_card_",
+            for token in ("f15_provider_", "f15_banner_provider_", "f15_cp_", "f15_card_", "f15_maneuver_",
                           "f15_rx_", "f15_read_", "f15_host_", "SCShareableContent", "AVCaptureDevice"):
                 if token in symbols:
                     raise RuntimeError(f"Unexpected link in {app.name}: {token}")

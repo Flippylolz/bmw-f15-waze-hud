@@ -47,7 +47,7 @@ def check():
             executables.append(binary)
             assert b"/Users/" not in archive.read(binary)
             if name == "f15-window":
-                for notice in ("F15-LICENSE", "F15-NOTICE", "WAZE-LICENSE", "WAZE-NOTICE",
+                for notice in ("Synthetic.req", "F15-LICENSE", "F15-NOTICE", "WAZE-LICENSE", "WAZE-NOTICE",
                                "WAZE-FONT-LICENSE", "MAPBOX-NOTICE", "SOURCES.md"):
                     assert archive.read(prefix + "Resources/" + notice)
         assert len(ids) == 2
@@ -55,6 +55,10 @@ def check():
         assert all(f.filename.startswith(root) and ".." not in Path(f.filename).parts for f in archive.infolist())
 
     state = PACK["assemble"].__globals__
+    one = b"CDHash=" + b"0" * 40 + b"\n"
+    for response in (b"", one, one + one, b"CDHash=" + b"z" * 40):
+        with patch.dict(state, command=lambda *args: response):
+            rejected(lambda: PACK["fixture_rule"](Path("unavailable")))
     with tempfile.TemporaryDirectory(prefix="f15-bad-zip-") as tmp:
         folder = Path(tmp).resolve()
         with patch.dict(state, ROOT=folder, assemble=lambda: b"expected"), patch("builtins.print"):
@@ -66,9 +70,14 @@ def check():
         alias.symlink_to(test)
         rejected(lambda: PACK["checked"](alias))
     for target, suffix in (("Info.plist", b"bad"), ("f15-window", b"/Users/"),
+                           ("f15-window", b"_f15_maneuver_"), ("Synthetic.req", b"bad"),
                            ("f15-window-fixture", b"__llvm_prf"), ("hudglyphs.h", b"bad")):
         def altered(file):
-            return suffix if file.name == target else PACK["checked"](file)
+            # Swap the rule after signing and restoring so the test
+            # reaches the independent companion identity comparison.
+            if file.name == target and (target != "Synthetic.req" or "check" in file.parts):
+                return suffix
+            return PACK["checked"](file)
 
         with patch.dict(state, checked=altered):
             rejected(PACK["assemble"])

@@ -144,6 +144,12 @@ static void evidence(void) {
     bad = ok; bad.stride++; reject(bad); /* missing padding */
     reject(observation(0, 106));
     reject(observation(100, 101)); /* pre-announcement capture */
+    reject(observation(99, 106)); /* new picture, route from before open */
+    reject(observation(101, 106)); /* stale route from before Ready */
+    begin();
+    send_frame(102, 102); /* equal to Ready is the first eligible millisecond */
+    clear_reply(103);
+    ended(f15_banner_provider_abort(&owner, F15_READ_EOF), F15_READ_EOF);
     reject(observation(104, 103));
     reject(observation(104, 121));
     begin();

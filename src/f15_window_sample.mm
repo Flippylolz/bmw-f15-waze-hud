@@ -52,6 +52,13 @@ void copyStandard(const uint8_t *source, size_t stride, uint8_t *dst) {
             std::memcpy(dst + 4 * (y * width + b.x),
                         source + (originY + y) * stride + 4 * (originX + b.x), b.w * 4);
     }
+    // The split Dashboard places the distance above the player. Skip
+    // the street label beneath it and never take a second instruction.
+    for (Box b : {primary, distance}) {
+        for (int y = b.y; y < b.y + b.h; ++y)
+            std::memcpy(dst + imageBytes + 4 * (y * width + b.x),
+                        source + (originY + widgetY + y) * stride + 4 * (originX + widgetX + b.x), b.w * 4);
+    }
 }
 
 bool copyCrop(CVPixelBufferRef image, const f15_window_spec &spec, uint8_t *dst, bool standard) {

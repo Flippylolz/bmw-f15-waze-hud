@@ -147,6 +147,31 @@ void transitions() {
     hidden(send(right, 30), F15_VISUAL_WAITING, 1230);
 }
 
+// A damaged second card can look identical to a previous, valid 100 m.
+// The first such picture has to withdraw the live drawing. A later clean
+// frame may start a new pair, but must never reuse the previous comparison.
+void obscured(bool right, bool split) {
+    const Banner clean(right, split);
+    auto obscured = clean;
+    const int x = (split ? 880 : 122) + 305, y = (split ? 19 : 12) + 28;
+    for (int j = 8; j < 54; ++j) {
+        if (j >= 16 && j < 22) continue;
+        std::memset(obscured.data() + (y + j) * obscured.stride + x * 4, split ? 183 : 72, 7 * 4);
+    }
+    f15_visual_reset(&review);
+    hidden(send(clean, 10), F15_VISUAL_WAITING, 1210);
+    ready(send(clean, 210), 210, right, split);
+    hidden(send(obscured, 410), F15_VISUAL_BLANK);
+    hidden(send(obscured, 610), F15_VISUAL_BLANK);
+    hidden(send(clean, 810), F15_VISUAL_WAITING, 2010);
+    hidden(send(clean, 1010, 1000), F15_VISUAL_WAITING, 2210); // Prior expires exactly on delivery.
+    ready(send(clean, 2011), 2011, right, split);
+    f15_visual_reset(&review);
+    hidden(f15_visual_tick(&review, 2012), F15_VISUAL_BLANK);
+    hidden(send(clean, 2211), F15_VISUAL_WAITING, 3411);
+    ready(send(clean, 2411), 2411, right, split);
+}
+
 // Ring with a separate incoming road and one of four outgoing arrows.
 // This replaces only the fixture's icon. Keep its original 100 m label.
 enum Exit { Rightward, Leftward, Ahead, Return };
@@ -239,6 +264,7 @@ int main() {
     for (bool right : {false, true}) for (bool split : {false, true}) lifecycle(right, split);
     for (bool split : {false, true}) roundabout_pairs(split);
     for (bool right : {false,true}) for (bool split : {false,true}) appearance(right,split);
+    for (bool right : {false,true}) for (bool split : {false,true}) obscured(right,split);
     transitions();
     bad_samples();
     faults();

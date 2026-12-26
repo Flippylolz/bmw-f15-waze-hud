@@ -34,7 +34,7 @@ static F15WindowEnded ended;
 static bool attached;
 
 // Only the macOS picker and stream services are substituted for the full loop.
-@interface PickerSource : F15WindowSource
+@interface PickerSource : TestOwnerSource
 @end
 @implementation PickerSource
 + (instancetype)new {
@@ -85,6 +85,9 @@ void input(uint32_t w, uint32_t h, NSInteger status, uint32_t x = 0, uint32_t y 
         assert(h == 1416);
         for (size_t i = 0; i < 656; ++i)
             std::memcpy(&pixels[(124+i)*stride+80], drawing+i*832*4, 832*4);
+        for (auto b : {f15standard::primary, f15standard::distance})
+            for (int j = b.y; j < b.y + b.h; ++j)
+                std::memcpy(&pixels[(204+j)*stride+4*(668+b.x)], drawing+((656+j)*832+b.x)*4, b.w*4);
     } else if (drawing) {
         assert(w == 1440 && h == 540);
         for (size_t i = 0; i < h; ++i)
@@ -218,6 +221,29 @@ void standardController(TestController *app) {
     push();
     assert([p.heading.stringValue containsString:@"Left"]);
     snapshot(p,@"LeftHistory");
+    const NSInteger dashboardCards = p.counts[2].integerValue;
+    for (bool right : {true,false}) {
+        std::memset(picture.v,0,sizeof picture.v);
+        picture.returnTurn(right);
+        f15card_test::Banner b;
+        for (int y=40;y<100;++y) for (int x=226;x<430;++x)
+            picture.set(x+136,y+40,b.data()[4*(1440*y+x)]);
+        picture.toWidget();
+        picture.tint(50,232);
+        picture.mapBackground(true);
+        picture.make(1,501,348,3,true);
+        push();assert(!p.picture.image);
+        push();
+        assert([p.layout.stringValue isEqual:@"Dashboard"]);
+        assert([p.heading.stringValue isEqual:(right ? @"U-turn right  ·  100 m" : @"U-turn left  ·  100 m")]);
+        snapshot(p,right ? @"RightReturn" : @"LeftReturn");
+        std::memset(picture.v,0,sizeof picture.v);
+        push();
+        assert([p.heading.stringValue isEqual:(right ? @"Last seen  ·  U-turn right" : @"Last seen  ·  U-turn left")]);
+        assert(![p.picture.accessibilityLabel containsString:@"100"]);
+        snapshot(p,right ? @"RightReturnHistory" : @"LeftReturnHistory");
+    }
+    assert(p.counts[2].integerValue == dashboardCards+2);
     input(1520,1416,SCFrameStatusStarted);
     assert(!p.picture.image);
     now += 30000;[app tick:nil];
@@ -249,7 +275,7 @@ void automaticExample(TestController *app) {
     play();
     [app tick:nil];
     assert(!p.counts[0].integerValue);
-    for (int step=1;step<72;++step) {
+    for (int step=1;step<96;++step) {
         now += 250;
         [app tick:nil];
         [app tick:nil]; // No repeated picture at the same time.
@@ -271,7 +297,16 @@ void automaticExample(TestController *app) {
             snapshot(p,step==37 ? @"DemoReturn" : @"DemoOther");
         }
         if (step==60) assert(!p.picture.image);
-        if (step==61) {
+        if (step==61 || step==73) {
+            assert([p.heading.stringValue isEqual:@"U-turn left  ·  100 m"]);
+            assert([p.appearanceStatus.stringValue isEqual:@"Dark map"]);
+            assert([p.layout.stringValue isEqual:(step==61 ? @"Dashboard" : @"Full screen")]);
+            assert(p.counts[2].integerValue && p.counts[3].integerValue);
+            snapshot(p,step==61 ? @"DemoDashboardReturn" : @"DemoFullReturn");
+        }
+        if (step==72) assert([p.heading.stringValue isEqual:@"Last seen  ·  U-turn left"]);
+        if (step==84) assert(!p.picture.image);
+        if (step==85) {
             assert([p.heading.stringValue isEqual:@"Left  ·  100 m"]);
             assert([p.appearanceStatus.stringValue isEqual:@"Light map"]);
             snapshot(p,@"DemoNew");
@@ -337,7 +372,7 @@ void exercise(TestController *app) {
     assert(!p.picture.image && [p.heading.stringValue isEqual:@"Example complete"] && !attached);
     snapshot(p, @"Totals");
     assert(p.counts[0].integerValue == 10 && p.counts[1].integerValue == 4 &&
-           p.counts[2].integerValue == 4 && p.counts[3].integerValue == 2);
+           p.counts[2].integerValue == 4 && !p.counts[3].integerValue && p.counts[4].integerValue == 2);
     const uint64_t goodTime = now;
     now = 0;
     [app example:nil];
@@ -485,7 +520,7 @@ void exercise(TestController *app) {
 // matching, timers and UI in one test. Only the system input is a substitute.
 void loopback(CGFloat scale) {
     picker = [Picker new];
-    filter = [Filter new];
+    filter = selectionFor(NO);
     filter.contentRect = CGRectMake(0,0,1440/scale,540/scale);
     filter.pointPixelScale = scale;
     filter.style = SCShareableContentStyleWindow;
@@ -526,7 +561,7 @@ void loopback(CGFloat scale) {
         [drawing advance:nil];
     }
     assert(p.counts[0].integerValue == 50 && p.counts[1].integerValue == 12 &&
-           p.counts[2].integerValue == 11 && !p.counts[3].integerValue);
+           p.counts[2].integerValue == 11 && !p.counts[3].integerValue && !p.counts[4].integerValue);
     assert(p.picture.image && !drawing.window.visible && !app.window.visible);
     if (scale == 1) {
         [stream.delegate stream:(SCStream *)stream didStopWithError:[NSError errorWithDomain:@"test" code:1 userInfo:nil]];

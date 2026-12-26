@@ -16,7 +16,10 @@ enum {
     F15_VISUAL_PREVIEW_BYTES = F15_VISUAL_PREVIEW_WIDTH * F15_VISUAL_PREVIEW_HEIGHT * 4,
     F15_VISUAL_AGE_MS = 1200
 };
-enum { F15_VISUAL_LEFT = 1, F15_VISUAL_RIGHT = 2 };
+/* The Standard simulator can also recognize a standalone U-turn.
+   This is a local preview enum. It does not extend the vehicle ABI. */
+enum { F15_VISUAL_LEFT = 1, F15_VISUAL_RIGHT = 2,
+       F15_VISUAL_UTURN_LEFT = 3, F15_VISUAL_UTURN_RIGHT = 4 };
 enum { F15_VISUAL_FULL = 0, F15_VISUAL_DASHBOARD = 1 };
 typedef enum {
     F15_VISUAL_BLANK, F15_VISUAL_WAITING, F15_VISUAL_READY, F15_VISUAL_EXPIRED,

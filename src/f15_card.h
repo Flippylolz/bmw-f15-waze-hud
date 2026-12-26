@@ -1,5 +1,5 @@
-/* C99 / C++98 client for a *visible* Waze banner on an authorized local
-   source. This SDK cannot discover a source, grant consent, or drive a car. */
+/* C99 / C++98 clients for a visible Waze banner or independently supplied
+   maneuver data. This SDK cannot discover a source, grant consent or drive a car. */
 #ifndef F15_CARD_H
 #define F15_CARD_H
 #include "f15_provider.h"
@@ -65,6 +65,55 @@ f15_provider_result f15_card_tick(f15_card *card, uint64_t now_ms);
 /* Hand back immediately on END, FACTORY, YIELD, EOF, IO_ERROR or REVOKED.
    Discard all queued frames and create a fresh session after retirement. */
 f15_provider_result f15_card_stop(f15_card *card, uint32_t reason);
+
+/* Separate bench session for an authorized route owner's semantic reports.
+   No video, OCR, route geometry, location, road name or raw protocol values.
+   All declarations must come from the owner. Never derive them from a map
+   or cached card. Zero-initialized permission and priority deny presentation. */
+enum {
+    F15_MANEUVER_AVAILABLE = 1, F15_MANEUVER_BMW, F15_MANEUVER_WARNING,
+    F15_MANEUVER_OCCUPIED
+};
+enum { F15_MANEUVER_LEFT = 1, F15_MANEUVER_RIGHT = 2 };
+
+typedef struct {
+    uint64_t session, generation; /* fresh connection and route identities */
+    uint64_t route_ms, priority_ms;
+    uint32_t waze_guiding, permitted, priority;
+} f15_maneuver_status;
+
+typedef struct {
+    f15_maneuver_status status;
+    uint64_t observed_ms, step; /* original event time and positive maneuver index */
+    uint32_t direction, distance_m; /* ordinary left or right, whole metres 1..1500 */
+} f15_maneuver_sample;
+
+/* Private members. One fixed-address session in static or heap storage.
+   Serialize operations. Do not copy, alias inputs or mix with video calls. */
+typedef struct {
+    f15_card card;
+    uint64_t opened_ms, generation, step;
+    uint64_t route_ms, priority_ms, used_priority_ms;
+} f15_maneuver_session;
+
+/* Open before collecting observations. Supply a fresh generation on each
+   new route or reroute. Use one nonzero monotonic millisecond clock.
+   Each sample requires route_ms <= observed_ms <= priority_ms <= now_ms.
+   All three times must advance between consecutive samples. Two fresh
+   reports must agree on step, ordinary turn and exact distance. */
+int f15_maneuver_open(f15_maneuver_session *, uint64_t now_ms, uint64_t session,
+                      uint64_t generation);
+f15_provider_result f15_maneuver_push(f15_maneuver_session *, uint64_t now_ms,
+                                      const f15_maneuver_sample *);
+
+/* On every status change and by wake_ms, check current route and priority.
+   Preserve original times. Ticks never confirm a turn or prolong its life.
+   Honor display.clear first and publish only BITMAP until expires_ms.
+   Retire on cancellation, disconnect, reroute, warning or loss of authority.
+   The stop reasons and borrowed output lifetime are the same as for a card. */
+f15_provider_result f15_maneuver_tick(f15_maneuver_session *, uint64_t now_ms,
+                                      const f15_maneuver_status *);
+f15_provider_result f15_maneuver_stop(f15_maneuver_session *, uint32_t reason);
 
 #ifdef __cplusplus
 }

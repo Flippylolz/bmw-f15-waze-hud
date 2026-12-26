@@ -444,8 +444,28 @@ static void adapter_tests(const struct chs_caps& caps,const struct chs_bitmap_in
   REQUIRE(s.rejected().decision.action==Outcome::Hold);
 }
 
-// Follow the same public banner result through the existing F15 simulator,
-// its size limit, the reference codec and both display withdrawals.
+// Present only a newly confirmed, unexpired card on our simulated display.
+// Cross-check the bitmap actually sent at the fake link against the reference.
+static unsigned present_turn(const f15_provider_result& result,uint64_t now) {
+  const auto& d=result.display;
+  REQUIRE(d.event==F15_READ_BITMAP && d.bgra && now<d.expires_ms && !d.clear);
+  REQUIRE(result.wake_ms==d.expires_ms && !result.output && !result.length);
+  Image preview(Pixels);
+  for (unsigned i=0;i<Pixels;++i) {
+    const auto* p=d.bgra+4*i;
+    preview[i]=p[0] | (uint32_t(p[1])<<8) | (uint32_t(p[2])<<16) | (uint32_t(p[3])<<24);
+  }
+  struct chs_bitmap bitmap{};
+  bitmap.format=CHS_PIX_ARGB8888;
+  bitmap.w=W;
+  bitmap.h=H;
+  bitmap.stride=W*4;
+  bitmap.pixels=preview.data();
+  observed got{};
+  REQUIRE(lab_submit(CHS_DISPLAY_HUD,CHS_AREA_MAP,&bitmap,&got)==CHS_OK);
+  return compare(preview.data(),&got);
+}
+
 static void visible_turns() {
   static f15_card card;
   uint64_t session=510;
@@ -460,14 +480,7 @@ static void visible_turns() {
     f.captured_ms+=100;
     auto second=f15_card_push(&card,4102,&f,sample.data(),sample.size());
     REQUIRE(second.display.event==F15_READ_BITMAP && second.display.bgra && second.display.expires_ms==5300);
-    Image preview(Pixels);
-    for (unsigned i=0;i<Pixels;++i) {
-      const auto* p=second.display.bgra+4*i;
-      preview[i]=p[0] | (uint32_t(p[1])<<8) | (uint32_t(p[2])<<16) | (uint32_t(p[3])<<24);
-    }
-    observed got{};
-    REQUIRE(lab_present(preview.data(),W,H,0,0,&got)==0);
-    largest=std::max(largest,compare(preview.data(),&got));
+    largest=std::max(largest,present_turn(second,4102));
     const auto stop=right ? f15_card_tick(&card,5300) : f15_card_stop(&card,F15_READ_FACTORY);
     REQUIRE(stop.display.event==(right ? F15_READ_EXPIRED : F15_READ_FACTORY));
     REQUIRE(stop.display.clear && lab_withdraw());
@@ -475,6 +488,44 @@ static void visible_turns() {
   }
   std::printf("Four recognized Waze cards passed the simulated F15 display, up to %u of %u bytes.\n",
               largest,unsigned(MaxPacket));
+}
+
+// Exercise every admitted direction and whole-metre label through the same
+// fake display. No foreground window, real route or physical connection.
+static void independent_turns() {
+  static f15_maneuver_session route;
+  uint64_t now=6000;
+  REQUIRE(f15_maneuver_open(&route,now,1,1));
+  unsigned largest=0,count=0;
+  for (unsigned direction:{F15_MANEUVER_LEFT,F15_MANEUVER_RIGHT}) {
+    for (unsigned m=1500;m>0;--m) {
+      f15_maneuver_sample report={{1,1,now,now+2,1,1,F15_MANEUVER_AVAILABLE},
+                                  now+1,count+1,direction,m};
+      const auto first=f15_maneuver_push(&route,now+3,&report);
+      REQUIRE(!first.display.bgra && first.display.event==(count ? F15_READ_CLEAR : F15_READ_NONE));
+      REQUIRE(bool(first.display.clear)==bool(count));
+      if (first.display.clear) REQUIRE(lab_withdraw());
+      report.status.route_ms+=100;
+      report.observed_ms+=100;
+      report.status.priority_ms+=100;
+      const auto second=f15_maneuver_push(&route,now+103,&report);
+      REQUIRE(second.display.expires_ms==now+1300);
+      REQUIRE(std::to_string(m)==route.card.digits);
+      largest=std::max(largest,present_turn(second,now+103));
+      ++count;
+      now+=250;
+    }
+  }
+  const uint64_t due=now-250+1300;
+  f15_maneuver_status status={1,1,due,due,1,1,F15_MANEUVER_AVAILABLE};
+  const auto expired=f15_maneuver_tick(&route,due,&status);
+  REQUIRE(expired.display.event==F15_READ_EXPIRED && expired.display.clear && lab_withdraw());
+  status.priority=F15_MANEUVER_WARNING;
+  const auto handback=f15_maneuver_tick(&route,due+1,&status);
+  REQUIRE(handback.display.event==F15_READ_YIELD && handback.display.clear && !handback.display.bgra);
+  REQUIRE(count==3000);
+  std::printf("%u generated owner turns passed the simulated F15 display, up to %u of %u bytes.\n",
+              count,largest,unsigned(MaxPacket));
 }
 
 int main(int argc,char** argv){
@@ -525,6 +576,7 @@ int main(int argc,char** argv){
     now+=450;
   }
   visible_turns();
+  independent_turns();
   stream_tests(config,first,read_frame(input+"/near.bgra"),read_frame(input+"/empty.bgra"));
   REQUIRE(lab_negative_cases()==0);
   for(unsigned scenario=0;scenario<25;scenario++) {

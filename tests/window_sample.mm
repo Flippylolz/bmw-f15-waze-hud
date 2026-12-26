@@ -252,6 +252,12 @@ void checkSamples() {
             std::memcpy(expected + (y*832 + b.x)*4, sim.pixels.data() + (124+y)*sim.stride + (20+b.x)*4, b.w*4);
     }
     std::memset(view, 0x55, sizeof view);
+    static_assert(sizeof view == 832 * (656 + 164) * 4 && sizeof view <= sizeof zero, "mask bounds");
+    for (Box b : {Box{218,50,128,112}, Box{344,75,442,68}}) {
+        for (int y = b.y; y < b.y + b.h; ++y)
+            std::memcpy(expected + ((656+y)*832 + b.x)*4,
+                        sim.pixels.data() + (204+y)*sim.stride + (668+b.x)*4, b.w*4);
+    }
     auto sample = f15_standard_sample(sim.sample, view);
     CHECK(sample.status == F15_WINDOW_FRAME && sample.captured_ms == 10500);
     CHECK(!std::memcmp(view, expected, sizeof view));

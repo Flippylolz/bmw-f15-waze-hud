@@ -35,6 +35,19 @@ The [C99 header](../src/f15_card.h) also works from C++98. Link the Mac kit’s 
 
 The library does not establish that the caller or evidence is trustworthy. Use only a reviewed local source with authorization to process the pictures. Hold any original captures and backup data outside the repository. Never attach them to a public issue.
 
+## Check a maneuver without a visible banner
+
+The [same header](../src/f15_card.h) provides a separate `f15_maneuver_session` for a CarPlay session owner that can supply independent turn data. [Apple describes sending maneuvers to a vehicle](https://developer.apple.com/videos/play/wwdc2025/216/?time=988). The project has no verified source of these events from Waze. The [C99 and C++98 example](../tests/card_caller.c) uses invented reports. This interface has no connection to Window Review, an iPhone or a display service.
+
+1. Call `f15_maneuver_open` before collecting evidence. Supply a nonzero monotonic time, a new connection ID and a fresh route generation. Keep one serial owner. Retire the previous session and all queued work before switching sources.
+2. Call `f15_maneuver_push` only with an original owner report. Require verified Waze guidance, permission and an available display. In one monotonic millisecond clock, require `route_ms ≤ observed_ms ≤ priority_ms ≤ now_ms`. All three observations must advance between reports. A repeat with a new receipt time cannot count.
+3. Use a positive, nondecreasing maneuver index. Two fresh reports must agree on the step, ordinary left or right turn and exact whole-metre distance from 1 to 1,500. A changed value withdraws the old card immediately. Pass zero for an unsupported direction or unavailable distance to clear the card. Do not round an estimate, interpret a bend or borrow an observation from the visible reader.
+4. On every priority or route change and by `wake_ms`, call `f15_maneuver_tick` with the current independent status. Preserve the actual measurement times. The timer never confirms a report or renews a cue. Both the candidate and the published card expire 1,200 ms after the latest accepted report’s route observation. A missing or stale status terminates the session.
+5. Apply `display.clear` first to **your own local preview**. Only `F15_READ_BITMAP` supplies new pixels. Recheck the deadline and ownership immediately before use. An independent timer must blank the display if the caller stalls. BMW guidance returns `F15_READ_FACTORY`. A warning or competing owner returns `F15_READ_YIELD`. Never clear another owner’s content.
+6. On cancellation, disconnect, reroute or loss of authority call `f15_maneuver_stop` immediately. Discard buffered work on every terminal result. Start a new generation for a new route and a new connection ID after disconnect. Wait for two fresh reports again.
+
+The [generated tests](../tests/waze_flow.cpp) compare the pixels with the banner renderer and exercise timestamps, changed steps and independent withdrawal. An owner that supplies one observation per turn or a continuously changing distance can leave the display blank. Confirm the real update rate and route identity before considering this path.
+
 ## Replay two recorded samples
 
 Use the verified format 4 through 6 tools in the extracted kit. The [installer guide](BENCH_INSTALL.md) defines the private parent and reviewed active manifest digest. An input should already have been produced by a trusted local owner with the required evidence. Never fabricate missing observations for a real route.

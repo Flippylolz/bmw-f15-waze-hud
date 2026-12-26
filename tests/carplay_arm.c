@@ -12,6 +12,9 @@ CHECK_LAYOUT(samples, sizeof(f15_cp_frame)==72 && offsetof(f15_cp_frame,picture)
 CHECK_LAYOUT(packet, sizeof(f15_cp_packet)==32 && offsetof(f15_cp_packet,bytes)==28);
 CHECK_LAYOUT(card_frame, sizeof(f15_card_frame)==48 && offsetof(f15_card_frame,width)==36);
 CHECK_LAYOUT(card, sizeof(f15_card)==171664 && offsetof(f15_card,surface)==56);
+CHECK_LAYOUT(maneuver_status, sizeof(f15_maneuver_status)==48 && offsetof(f15_maneuver_status,priority)==40);
+CHECK_LAYOUT(maneuver_sample, sizeof(f15_maneuver_sample)==72 && offsetof(f15_maneuver_sample,step)==56);
+CHECK_LAYOUT(maneuver_session, sizeof(f15_maneuver_session)==171712 && offsetof(f15_maneuver_session,opened_ms)==171664);
 CHECK_LAYOUT(banner_storage, sizeof(f15_banner_provider) < 4u*1024*1024);
 
 static f15_cp_host host=F15_CP_INIT;

@@ -60,7 +60,7 @@ f15_provider_result f15_banner_provider_frame(f15_banner_provider *s, uint64_t n
     size_t i;
     if (!current(s, now) || !f15_banner_provider_ready(s) || !f || !pixels ||
         f->session != s->session || f->route_ms < s->route_ms ||
-        f->captured_ms < s->ready_ms || f->captured_ms <= s->captured_ms ||
+        f->route_ms < s->ready_ms || f->captured_ms <= s->captured_ms ||
         f->stride < F15_CARD_STRIDE || f->stride > F15_CARD_MAX_STRIDE ||
         n != (size_t)f->stride * F15_CARD_HEIGHT) return retire(s, F15_READ_REVOKED, 0);
     packed = *f;

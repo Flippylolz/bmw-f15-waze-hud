@@ -1,7 +1,9 @@
 // The system picker is the only source of a filter. One request owns its
 // callbacks, so queued events from a stopped window cannot enter a new one.
 #import "f15_window_source.h"
+#import "f15_window_sample.h"
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
+#import <Security/Security.h>
 #include <atomic>
 
 // These public controls arrived in macOS 14.2 and 15.0. Ask the actual
@@ -20,18 +22,19 @@
 
 @interface F15WindowSource ()
 + (void)disableExtras:(id<F15OptionalInputs>)options;
++ (BOOL)trustedProcess:(pid_t)pid simulator:(BOOL)simulator;
 @end
 
 @interface F15WindowRequest : NSObject <SCContentSharingPickerObserver, SCStreamDelegate,
                                         SCStreamOutput>
 @property(nonatomic, readonly) BOOL simulatorWindow;
 - (void)pick:(NSInteger)number ready:(F15WindowReady)ready frame:(F15WindowFrame)frame ended:(F15WindowEnded)ended
-      picker:(Class)pickerClass stream:(Class)streamClass bundle:(NSString *)bundle;
+      picker:(Class)pickerClass stream:(Class)streamClass bundle:(NSString *)bundle verifier:(Class)verifier;
 - (void)stop;
 @end
 
 @implementation F15WindowRequest {
-    Class _streamClass;
+    Class _streamClass, _verifier;
     SCContentSharingPicker *_picker;
     SCContentSharingPickerConfiguration *_previous;
     NSNumber *_previousLimit;
@@ -78,7 +81,7 @@
 }
 
 - (void)pick:(NSInteger)number ready:(F15WindowReady)ready frame:(F15WindowFrame)frame ended:(F15WindowEnded)ended
-      picker:(Class)pickerClass stream:(Class)streamClass bundle:(NSString *)bundle {
+      picker:(Class)pickerClass stream:(Class)streamClass bundle:(NSString *)bundle verifier:(Class)verifier {
     _ended = [ended copy];
     SCContentSharingPicker *picker = [pickerClass sharedPicker];
     if (number <= 0 || number > UINT32_MAX || picker.isActive) {
@@ -88,6 +91,7 @@
     _ready = [ready copy];
     _frame = [frame copy];
     _streamClass = streamClass;
+    _verifier = verifier;
     _picker = picker;
     _previous = picker.defaultConfiguration;
     _previousLimit = picker.maximumStreamCount;
@@ -109,16 +113,26 @@
     const CGSize size = filter.contentRect.size;
     const uint32_t width = f15_window_pixels(size.width, scale, 4096);
     const uint32_t height = f15_window_pixels(size.height, scale, 2160);
-    if (filter.style != SCShareableContentStyleWindow || !width || !height) {
+    if (filter.style != SCShareableContentStyleWindow || width < F15_WINDOW_WIDTH || height < F15_WINDOW_HEIGHT) {
         [self finish:F15WindowUnsupported];
         return;
     }
     id<F15SelectedWindows> selection = (id)filter;
-    if ([selection respondsToSelector:@selector(includedWindows)]) {
-        NSArray<SCWindow *> *windows = selection.includedWindows;
-        _simulatorWindow = windows.count == 1 &&
-            [windows.firstObject.owningApplication.bundleIdentifier isEqual:@"com.apple.CarPlaySimulator"];
+    // Never use a missing owner as permission to fall back to a general
+    // window capture. Authenticate only the process the user selected.
+    NSArray<SCWindow *> *windows = [selection respondsToSelector:@selector(includedWindows)]
+        ? selection.includedWindows : nil;
+    SCRunningApplication *owner = windows.count == 1 ? windows.firstObject.owningApplication : nil;
+    NSString *bundle = owner.bundleIdentifier;
+    const BOOL simulator = [bundle isEqual:@"com.apple.CarPlaySimulator"];
+    const BOOL fixture = [bundle isEqual:@"io.github.flippylolz.f15-synthetic-window"] &&
+                         width == F15_WINDOW_WIDTH && height == F15_WINDOW_HEIGHT;
+    if ((!simulator && !fixture) || ![_verifier trustedProcess:owner.processID simulator:simulator]) {
+        [self finish:F15WindowUnsupported];
+        return;
     }
+    if (_retired.load()) return;
+    _simulatorWindow = simulator;
     SCStreamConfiguration *config = [SCStreamConfiguration new];
     config.width = width;
     config.height = height;
@@ -211,6 +225,34 @@
     F15WindowRequest *_request;
 }
 
+// Verify the running code, not just its self-declared bundle identifier.
+// The signed reviewer contains the code-directory hashes of the two
+// architectures of its own synthetic companion. A missing rule refuses
+// capture. No PID, title or path is retained.
++ (BOOL)checkProcess:(pid_t)pid rule:(NSString *)rule {
+    if (pid <= 0 || !rule.length) return NO;
+    SecRequirementRef requirement = nullptr;
+    if (SecRequirementCreateWithString((__bridge CFStringRef)rule, kSecCSDefaultFlags, &requirement)
+            != errSecSuccess) return NO;
+    SecCodeRef code = nullptr;
+    NSDictionary *attributes = @{(__bridge NSString *)kSecGuestAttributePid: @(pid)};
+    OSStatus status = SecCodeCopyGuestWithAttributes(nullptr, (__bridge CFDictionaryRef)attributes,
+                                                     kSecCSDefaultFlags, &code);
+    if (status == errSecSuccess) {
+        status = SecCodeCheckValidity(code, kSecCSDefaultFlags, requirement);
+        CFRelease(code);
+    }
+    CFRelease(requirement);
+    return status == errSecSuccess;
+}
+
++ (BOOL)trustedProcess:(pid_t)pid simulator:(BOOL)simulator {
+    NSString *path = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"Contents/Resources/Synthetic.req"];
+    NSString *rule = simulator ? @"anchor apple and identifier \"com.apple.CarPlaySimulator\""
+        : [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+    return [self checkProcess:pid rule:rule];
+}
+
 + (void)disableExtras:(id<F15OptionalInputs>)options {
     if ([options respondsToSelector:@selector(setIncludeChildWindows:)]) [options setIncludeChildWindows:NO];
     if ([options respondsToSelector:@selector(setCaptureMicrophone:)]) [options setCaptureMicrophone:NO];
@@ -235,7 +277,7 @@
     if (_request) return;
     _request = [F15WindowRequest new];
     [_request pick:number ready:ready frame:frame ended:ended
-            picker:_pickerClass stream:_streamClass bundle:_bundle];
+            picker:_pickerClass stream:_streamClass bundle:_bundle verifier:self.class];
 }
 
 - (BOOL)simulatorWindow { return _request.simulatorWindow; }

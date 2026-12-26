@@ -376,7 +376,54 @@ static void visible_banner() {
   assert(!p.status.accept(event(F15_READ_BITMAP,p.now+1)));
 }
 
+// An independent route owner can keep reporting while the menu is hidden.
+// Hidden results cannot revive a label on focus or after a new connection.
+static void independent_owner() {
+  static f15_maneuver_session session;
+  Page p;
+  f15_maneuver_sample f={{77,31,p.now,p.now,1,1,F15_MANEUVER_AVAILABLE},
+                         p.now,1,F15_MANEUVER_LEFT,320};
+  assert(f15_maneuver_open(&session,p.now,77,31));
+  assert(p.app.show(true) && p.app.labels.back()==off);
+  for (int i=0;i<5;++i) {
+    p.now+=100;
+    f.status.route_ms=f.status.priority_ms=f.observed_ms=p.now;
+    if (i==2) assert(p.app.show(false));
+    if (i==4) {
+      assert(p.app.show(true) && p.app.labels.back()==off);
+      assert(p.status.accept(f15_maneuver_tick(&session,p.now,&f.status)));
+      assert(p.app.labels.back()==off); // an active monitor alone cannot paint
+    }
+    const f15_provider_result r=f15_maneuver_push(&session,p.now,&f);
+    assert(r.display.event==(i ? F15_READ_BITMAP : F15_READ_NONE));
+    assert(p.status.accept(r));
+    if (i==2 || i==3) assert(p.app.labels.size()==2);
+    else assert(p.app.labels.back()==(i ? active : off));
+  }
+  f.status.priority=F15_MANEUVER_WARNING;
+  assert(p.status.accept(f15_maneuver_tick(&session,++p.now,&f.status)));
+  assert(p.app.labels.back()==off);
+  assert(p.entry.disconnect() && p.app.show(true) && p.app.labels.back()==off);
+
+  Status next(p.entry,p.now);
+  assert(f15_maneuver_open(&session,p.now,78,32));
+  f.status.session=78;
+  f.status.generation=32;
+  f.status.priority=F15_MANEUVER_AVAILABLE;
+  for (int i=0;i<2;++i) {
+    p.now+=100;
+    f.status.route_ms=f.status.priority_ms=f.observed_ms=p.now;
+    const f15_provider_result r=f15_maneuver_push(&session,p.now,&f);
+    assert(!p.status.accept(r) && next.accept(r));
+    assert(p.app.labels.back()==(i ? active : off));
+  }
+  f.status.priority=F15_MANEUVER_BMW;
+  assert(next.accept(f15_maneuver_tick(&session,++p.now,&f.status)));
+  assert(p.app.labels.back()==off && !next.accept(event(F15_READ_BITMAP,p.now+500)));
+}
+
 int main() {
+  independent_owner();
   visible_banner();
   banner_reader();
   provider();

@@ -1,9 +1,10 @@
-// Visible center-screen guidance. Independent of the CarPlay secondary
-// decoder and its screen handshake. No screen acquisition or transport.
+// Visible center-screen guidance and a separate, owner-supplied maneuver
+// path. No screen acquisition, protocol receiver or vehicle transport.
 #include "f15_card.h"
 #include "f15_read_banner.hpp"
 #include "f15_v6f1.hpp"
 #include "f15_card_distance.hpp"
+#include <algorithm>
 #include <cstring>
 
 namespace {
@@ -30,19 +31,14 @@ bool valid(const f15_card &s, uint64_t now, const f15_card_frame &f, size_t size
            size == size_t(f.stride) * f.height;
 }
 
-f15_provider_result observe(f15_card &s, const f15_card_frame &f, const uint8_t *pixels,
+// Both sources have separate state and admission checks. Only the matching
+// rule and drawing are shared. The same turn on a different step starts over.
+f15_provider_result confirm(f15_card &s, const f15card::Reading &next, bool same_step,
                             f15_provider_result result) {
     using namespace f15card;
-    s.route_ms = f.route_ms;
-    s.captured_ms = f.captured_ms;
-    Reading next = {};
-    if (!read_banner(pixels, int(f.width), int(f.height), int(f.stride), next)) {
-        forget(s);
-        return event(F15_READ_CLEAR, true);
-    }
     // A changed distance, unit, layout or maneuver needs a fresh second
     // picture too. Never leave a previously confirmed turn underneath.
-    const bool match = s.direction == next.direction && s.unit == next.unit &&
+    const bool match = same_step && s.direction == next.direction && s.unit == next.unit &&
                        s.layout == next.layout && std::strcmp(s.digits, next.digits) == 0;
     if (!match) {
         if (s.showing) result = event(F15_READ_CLEAR, true);
@@ -61,11 +57,23 @@ f15_provider_result observe(f15_card &s, const f15_card_frame &f, const uint8_t 
     }
     // The independently observed route is the oldest required sample.
     // OCR and repeated calls to tick never extend it.
-    result.wake_ms = s.deadline_ms = f.route_ms + F15_RX_MAX_AGE_MS;
+    result.wake_ms = s.deadline_ms = s.route_ms + F15_RX_MAX_AGE_MS;
     if (s.showing) {
         result.display = {0, F15_READ_BITMAP, 0, s.surface, s.deadline_ms};
     }
     return result;
+}
+
+f15_provider_result observe(f15_card &s, const f15_card_frame &f, const uint8_t *pixels,
+                            f15_provider_result result) {
+    s.route_ms = f.route_ms;
+    s.captured_ms = f.captured_ms;
+    f15card::Reading next = {};
+    if (!f15card::read_banner(pixels, int(f.width), int(f.height), int(f.stride), next)) {
+        forget(s);
+        return event(F15_READ_CLEAR, true);
+    }
+    return confirm(s, next, true, result);
 }
 }  // namespace
 
@@ -111,4 +119,80 @@ f15_provider_result f15_card_push(f15_card *s, uint64_t now, const f15_card_fram
         // Allocation or renderer errors must never escape across the C ABI.
         return f15_card_stop(s, F15_READ_IO_ERROR);
     }
+}
+
+int f15_maneuver_open(f15_maneuver_session *s, uint64_t now, uint64_t session,
+                      uint64_t generation) {
+    if (!s) return 0;
+    std::memset(s, 0, sizeof *s);
+    if (!now || now > UINT64_MAX - F15_RX_MAX_AGE_MS || !session || !generation) return 0;
+    s->card.session = session;
+    s->generation = generation;
+    s->opened_ms = s->card.clock_ms = now;
+    return 1;
+}
+
+f15_provider_result f15_maneuver_stop(f15_maneuver_session *s, uint32_t reason) {
+    if (!s) return event(F15_READ_CLOSED, true);
+    const auto result = f15_card_stop(&s->card, reason);
+    std::memset(s, 0, sizeof *s);
+    return result;
+}
+
+f15_provider_result f15_maneuver_tick(f15_maneuver_session *s, uint64_t now,
+                                      const f15_maneuver_status *status) {
+    if (!s) return event(F15_READ_CLOSED, true);
+    const auto result = f15_card_tick(&s->card, now);
+    if (f15_read_terminal(result.display.event)) {
+        std::memset(s, 0, sizeof *s);
+        return result;
+    }
+    if (!status || status->session != s->card.session || status->generation != s->generation)
+        return f15_maneuver_stop(s, F15_READ_REVOKED);
+    // Handback is immediate, even between maneuvers or during a feed stall.
+    if (status->priority == F15_MANEUVER_BMW) return f15_maneuver_stop(s, F15_READ_FACTORY);
+    if (status->priority == F15_MANEUVER_WARNING || status->priority == F15_MANEUVER_OCCUPIED)
+        return f15_maneuver_stop(s, F15_READ_YIELD);
+    if (status->priority != F15_MANEUVER_AVAILABLE || status->waze_guiding != 1 ||
+        status->permitted != 1 || status->route_ms < s->opened_ms || status->priority_ms < s->opened_ms ||
+        status->route_ms < s->route_ms || status->priority_ms < s->priority_ms ||
+        !f15_rx_fresh(now, status->route_ms) || !f15_rx_fresh(now, status->priority_ms))
+        return f15_maneuver_stop(s, F15_READ_REVOKED);
+    // Monitor observations can veto queued work, never confirm it or move
+    // an existing picture's expiry. Keep their clocks separate from samples.
+    s->route_ms = status->route_ms;
+    s->priority_ms = status->priority_ms;
+    return result;
+}
+
+f15_provider_result f15_maneuver_push(f15_maneuver_session *s, uint64_t now,
+                                      const f15_maneuver_sample *sample) {
+    if (!s || !sample) return f15_maneuver_stop(s, F15_READ_INVALID);
+    const auto result = f15_maneuver_tick(s, now, &sample->status);
+    if (f15_read_terminal(result.display.event)) return result;
+    auto &card = s->card;
+    if (s->route_ms <= card.route_ms || sample->observed_ms <= card.captured_ms ||
+        s->priority_ms <= s->used_priority_ms || s->route_ms > sample->observed_ms ||
+        sample->observed_ms > s->priority_ms || s->route_ms > UINT64_MAX - F15_RX_MAX_AGE_MS ||
+        !sample->step || sample->step < s->step)
+        return f15_maneuver_stop(s, F15_READ_INVALID);
+    const bool same_step = sample->step == s->step;
+    s->step = sample->step;
+    card.route_ms = s->route_ms;
+    card.captured_ms = sample->observed_ms;
+    s->used_priority_ms = s->priority_ms;
+    if ((sample->direction != F15_MANEUVER_LEFT && sample->direction != F15_MANEUVER_RIGHT) ||
+        !sample->distance_m || sample->distance_m > 1500) {
+        forget(card);
+        return event(F15_READ_CLEAR, true);
+    }
+
+    // Exact integer metres only. No rounding, geometry or fallback to OCR.
+    f15card::Reading next = {};
+    next.direction = sample->direction == F15_MANEUVER_LEFT ? cp::kombi::DIR_LEFT : cp::kombi::DIR_RIGHT;
+    next.unit = cp::kombi::U_M;
+    unsigned n = 0;
+    for (unsigned m = sample->distance_m; m; m /= 10) next.digits[n++] = char('0' + m % 10);
+    std::reverse(next.digits, next.digits + n);
+    return confirm(card, next, same_step, result);
 }

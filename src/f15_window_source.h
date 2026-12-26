@@ -39,7 +39,8 @@ inline uint32_t f15_window_pixels(double points, double scale, uint32_t limit) {
 // Validate every sample independently. Stop on app exit, sleep or lost access.
 API_AVAILABLE(macos(14.0))
 @interface F15WindowSource : NSObject
-// Picker metadata only. Never infer route identity or read the title.
+// Verified simulator application identity. Never infer route identity
+// or read the window title. Missing selection metadata prevents capture.
 @property(nonatomic, readonly) BOOL simulatorWindow;
 - (void)pickExcludingWindow:(NSInteger)windowNumber
                       ready:(F15WindowReady)ready

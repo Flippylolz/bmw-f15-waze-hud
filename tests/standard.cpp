@@ -291,6 +291,177 @@ void expect(Phase phase) {
             assert(!byte);
     }
 }
+
+// An intact retained card over a Dashboard marker is a mixed picture.
+// Neither the marker nor the path is ever an instruction to turn.
+void overlays() {
+    int total = 0;
+    for (bool right : {false, true})
+        for (int level : {0, 154})
+            for (bool night : {false, true})
+                for (int side : {-1, 1})
+                    for (int gap : {0, 3}) {
+                        reset();
+                        image.line(right, false, 0, 0, 0, level);
+                        label("130 m", level);
+                        if (night) image.tint(32, 224);
+                        image.mapBackground(night);
+                        auto clear = f15standard::read(image.v);
+                        assert(!strcmp(clear.card.digits, "130"));
+                        session.begin(100);
+                        session.push(201, 200, clear);
+                        session.push(351, 350, clear);
+                        expect(Phase::confirmed);
+                        image.make(side, 501, 348, gap, night);
+                        for (uint64_t time : {500, 650}) {
+                            auto mixed = f15standard::read(image.v);
+                            assert(mixed.card.turn == Turn::none && mixed.map == Trace::ambiguous);
+                            session.push(time + 1, time, mixed);
+                            expect(Phase::empty);
+                            assert(!session.turnAt && !session.mapAt);
+                        }
+                        ++total;
+                    }
+    std::printf("Mixed full card and Dashboard marker: %d pairs withdrawn on the first frame.\n", total);
+}
+
+void maskedDistance() {
+    for (bool right : {false, true})
+        for (int level : {0, 154})
+            for (bool night : {false, true})
+                for (int intensity : {0, 32, 96}) {
+                    reset();
+                    image.line(right, false, 0, 0, 0, level);
+                    label("130 m", level);
+                    // Strip the first glyph without disturbing the 30 m
+                    // suffix. This used to pass even two observations.
+                    for (int y = 75 + level; y < 143 + level; ++y)
+                        for (int x = 369; x < 390; ++x)
+                            image.set(x, y, image.v[4 * (832 * y + x)] * intensity / 255);
+                    if (night) image.tint(32, 224);
+                    image.mapBackground(night);
+                    auto damaged = f15standard::read(image.v);
+                    assert(damaged.card.turn == Turn::none && damaged.map == Trace::ambiguous);
+                }
+}
+
+void expiryRecovery() {
+    // All times are source clock milliseconds. A slow callback gets only
+    // the remainder of the original 1.2 s, even without an intervening tick.
+    const auto turn = full(Turn::left, "40", Turn::right);
+    session.begin(10000);
+    session.push(10100, 10100, turn);
+    session.push(11299, 10200, turn);
+    expect(Phase::confirmed);
+    assert(session.view.full.expires_ms == 11400);
+    session.tick(11399);
+    expect(Phase::confirmed);
+    session.tick(11400);
+    expect(Phase::history);
+    assert(session.view.seenAt == 10200);
+    session.push(11500, 11500, turn);
+    expect(Phase::history);
+    session.push(12700, 12600, turn); // The prior sample just expired.
+    expect(Phase::history);
+    assert(session.view.seenAt == 10200 && session.expired == 2);
+    session.push(12710, 12600, turn); // Duplicate.
+    expect(Phase::history);
+    session.push(12800, 12800, turn);
+    expect(Phase::confirmed);
+    session.end(); // Explicit Stop, e.g. after route cancellation.
+    expect(Phase::ended);
+    session.push(13000, 12900, turn);
+    expect(Phase::ended);
+    session.begin(13200);
+    session.push(13300, 13100, turn); // Still young, but from before the restart.
+    expect(Phase::empty);
+    session.push(13301, 13300, turn);
+    expect(Phase::checking);
+    session.end(); // Disconnect after only the first observation.
+    session.begin(13400);
+    session.push(13501, 13500, turn);
+    expect(Phase::checking);
+    session.push(13601, 13600, turn);
+    expect(Phase::confirmed);
+    assert(session.checked == 2 && session.matches == 1 && session.expired == 0);
+    session.end();
+    expect(Phase::ended);
+}
+
+// Run actual generated pixels at 6 Hz, five seconds per scene. Appearance
+// changes midway through each. Repeat with the card positions exchanged.
+void appSwitch() {
+    int exact = 0, acquiring = 0, withheld = 0, wrong = 0, stale = 0;
+    for (bool right : {false, true})
+        for (bool nightFirst : {false, true})
+            for (bool lowerFirst : {false, true}) {
+                constexpr uint64_t base = 9000;
+                uint64_t lastTurn = 0;
+                session.begin(base);
+                for (int scene = 0; scene < 5; ++scene)
+                    for (int n = 0; n < 30; ++n) {
+                        const bool night = nightFirst != (n >= 15);
+                        const bool turn = scene == 1 || scene == 4;
+                        const bool direction = scene == 1 ? right : !right;
+                        const char *number = scene == 1 ? "40" : "30";
+                        if (n % 15 == 0) {
+                            reset();
+                            if (turn) {
+                                const int level = lowerFirst != (scene == 4) ? 154 : 0;
+                                image.line(direction, false, 0, 0, 0, level);
+                                if (scene == 1) image.line(!direction, true, 0, 0, 0, level);
+                                label(std::string(number) + " m", level);
+                                if (night) image.tint(32, 224);
+                                image.mapBackground(night);
+                            } else if (scene == 3) {
+                                // An unrelated app grid has colored tiles
+                                // and no turn card, map or route signal.
+                                for (int y = 78; y < 600; y += 163)
+                                    for (int x = 100; x < 800; x += 155)
+                                        image.rect(x, y - 220, 48, 48, night ? 0x184274 : 0x3fadd8);
+                            } else {
+                                image.mapBackground(night);
+                                image.make(right ? 1 : -1, 501, 348, 0, night);
+                            }
+                        }
+                        const uint64_t t = base + scene * 5000 + n * 1000 / 6 + 1;
+                        session.push(t + 2, t, f15standard::read(image.v));
+                        const auto &v = session.view;
+                        if (v.phase == Phase::confirmed) {
+                            if (!turn || !n || !f15_visual_visible(&v.full, t + 2)) {
+                                ++stale;
+                            } else if (v.full.direction != (direction ? F15_VISUAL_RIGHT : F15_VISUAL_LEFT) ||
+                                       strcmp(v.full.digits, number) || strcmp(v.full.unit, "m") ||
+                                       v.then != (scene == 1 ? (right ? Turn::left : Turn::right) : Turn::none)) {
+                                ++wrong;
+                            } else {
+                                ++exact;
+                                lastTurn = t;
+                            }
+                        } else {
+                            assert(!v.full.bgra && !v.full.digits[0] && !v.full.unit[0] && v.then == Turn::none);
+                            if (turn) {
+                                ++acquiring;
+                                assert(!n && v.phase == Phase::checking);
+                            } else {
+                                ++withheld;
+                                if (scene == 0) {
+                                    assert(v.phase == (n ? Phase::map : Phase::empty));
+                                } else {
+                                    assert(v.phase == Phase::history && v.seenAt == lastTurn);
+                                }
+                            }
+                        }
+                    }
+                assert(session.checked == 150 && session.shapes == 58 && session.matches == 58);
+                session.end();
+                expect(Phase::ended);
+            }
+    std::printf("Generated switches: %d exact, %d waiting, %d no card, %d wrong, %d stale.\n",
+                exact, acquiring, withheld, wrong, stale);
+    assert(exact == 464 && acquiring == 16 && withheld == 720 && !wrong && !stale);
+}
+
 // Independent day/night inputs. A day map can have a black card. Night
 // tests also dim the card and the colored path rather than just the map.
 void automatic() {
@@ -537,6 +708,7 @@ void sequence() {
     push(500, near);
     expect(Phase::history);
 }
+#include "standard_widget.hpp"
 } // namespace
 int main() {
     turns();
@@ -545,5 +717,10 @@ int main() {
     palette();
     sequence();
     automatic();
+    overlays();
+    maskedDistance();
+    expiryRecovery();
+    appSwitch();
+    checkDashboardCards();
     std::puts("Standard display passed. Card positions, split map, app switches, expiry and recovery.");
 }

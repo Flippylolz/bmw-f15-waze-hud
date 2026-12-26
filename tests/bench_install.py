@@ -395,6 +395,72 @@ def staged_starts(parent, app, first, second):
     check("remove", parent, a, expect="REMOVED")
 
 
+def interrupted_switches(parent, app, first, second, third):
+    """Kill a real installer between staging and rename. Never execute the payload."""
+    _, a = first
+    _, b = second
+    _, c = third
+    marker = app / "current"
+    staged = app / ".next"
+    check("install", parent, *third, expect="ACTIVE")
+    check("install", parent, *first, expect="ACTIVE")
+    for _ in range(3):
+        abrupt_start(parent, a, "reserved")
+    check("status", parent, a, expect="BLOCKED 3/3")
+    current = CODE["stamp"](marker.stat())
+
+    def interrupt(*args):
+        stop = ("import os,runpy,sys\n"
+                "install=runpy.run_path(sys.argv[1])['main']\n"
+                "os.replace=lambda *args,**kwargs: os._exit(74)\n"
+                "install(sys.argv[2:])\n")
+        result = subprocess.run([sys.executable, "-I", "-B", "-c", stop, str(TOOL), *map(str, args)],
+                                timeout=15, capture_output=True)
+        assert result.returncode == 74 and not result.stdout and not result.stderr
+
+    interrupt("install", parent, *second)
+    held = snapshot(parent)
+    body = staged.read_bytes()
+    assert body == CODE["selector"](b, 3)
+    for args in ((a,), (b, a), (a, a), (a, c), (c, b), (a, UNKNOWN), (a, b.upper())):
+        check("abort-switch", parent, *args)
+    for command in ("status", "recover", "rollback", "verify"):
+        check(command, parent, a)
+    no_launch(parent, a)
+    with CODE["locked"](str(parent), a):
+        check("abort-switch", parent, a, b)
+    for bad in (b"", b"partial", body[:-1], CODE["selector"](a, 0), CODE["selector"](b, 2)):
+        staged.write_bytes(bad)
+        check("abort-switch", parent, a, b)
+        assert staged.read_bytes() == bad
+    staged.write_bytes(body)
+    for version in (a, b, c):
+        payload = app / version / "f15-receiver"
+        original = payload.read_bytes()
+        payload.write_bytes(b"changed")
+        check("abort-switch", parent, a, b)
+        payload.write_bytes(original)
+    assert snapshot(parent) == held
+    check("abort-switch", parent, a, b, expect="SWITCH_ABORTED", cli=True)
+    del held[staged.relative_to(parent)]
+    assert snapshot(parent) == held and CODE["stamp"](marker.stat()) == current
+    check("status", parent, a, expect="BLOCKED 3/3")
+    check("abort-switch", parent, a, b)
+
+    # A rollback stages a clean selector, but cancelling that rollback
+    # must never clear the currently blocked build.
+    interrupt("rollback", parent, b)
+    assert staged.read_bytes() == CODE["selector"](b, 0)
+    check("abort-switch", parent, a, b, expect="SWITCH_ABORTED")
+    assert snapshot(parent) == held and CODE["stamp"](marker.stat()) == current
+    no_launch(parent, a)
+    check("rollback", parent, b, expect="ACTIVE")
+    check("abort-switch", parent, a, b)
+    check("status", parent, b, expect="READY 0/3")
+    for digest in (a, c, b):
+        check("remove", parent, digest, expect="REMOVED")
+
+
 def no_image_starts(parent, app, first):
     start = CODE["supervised_start"]
     _, digest = first
@@ -667,6 +733,17 @@ def failures(parent, app, first, second):
     check("rollback", parent, a)
     check("install", parent, *first, expect="ACTIVE")
     assert snapshot(app) == before
+    # A failure syncing the new directory, its entry or the installation
+    # parent must leave the selected generation intact.
+    for level in (app / b, app, parent):
+        def unsynced(fd):
+            if os.path.samestat(os.fstat(fd), level.stat()):
+                fail()
+            os.fsync(fd)
+
+        with patch.dict(SCOPE, os=Shim(fsync=unsynced)):
+            check("install", parent, *second)
+        assert snapshot(app) == before
     with patch.dict(SCOPE, os=Shim(replace=fail)):
         check("install", parent, *second)
     assert snapshot(app) == before
@@ -863,6 +940,7 @@ if __name__ == "__main__":
         managed_starts(parent, app, package(base, "guard-card", version=4), guarded_stream)
         managed_starts(parent, app, guarded_stream, second)
         staged_starts(parent, app, first, second)
+        interrupted_switches(parent, app, first, second, third)
         no_image_starts(parent, app, first)
         interrupted_starts(parent, app, first)
         previous_builds(base, parent, app, first)

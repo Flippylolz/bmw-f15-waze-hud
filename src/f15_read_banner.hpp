@@ -47,13 +47,17 @@ inline bool distance_matches(const cp::waze::ParsedBanner& p) {
     }
 }
 
-inline bool supported(const cp::waze::ParsedBanner& p) {
-    using namespace cp::kombi;
+inline bool supported_distance(const cp::waze::ParsedBanner& p) {
     // dist_score measures glyph correlation only. The icon classifier can
     // read a solid bar as straight, and infer a roundabout direction from
     // an exit number alone. Neither is sufficient to issue a turn.
     return p.valid && p.dist_score>=0.80f && p.dist_score<=1.0f &&
-           distance_matches(p) && !p.roundabout_exit && !p.arrival &&
+           distance_matches(p) && !p.roundabout_exit && !p.arrival;
+}
+
+inline bool supported(const cp::waze::ParsedBanner& p) {
+    using namespace cp::kombi;
+    return supported_distance(p) &&
            (p.direction==DIR_LEFT || p.direction==DIR_RIGHT);
 }
 
@@ -173,27 +177,49 @@ inline bool nearby_strokes(const std::vector<unsigned char>& a,
 // Check each visible run against the proposed reading. No inferred text
 // or scores from this check can create a turn.
 inline bool distance_evidence(const cp::waze::FrameView& f,int x,int y,int w,int bg,
-                              const cp::waze::ParsedBanner& card) {
+                              const cp::waze::ParsedBanner& card,int max_first=24) {
     const bool dark=bg<128;
     const int threshold=(dark ? 255-bg : bg)/2;
     const std::size_t digits=card.dist_text.size();
     const std::size_t expected=digits+(card.unit==cp::kombi::U_M ? 1 : 2);
     std::vector<std::vector<unsigned char>> shapes(digits);
     std::size_t count=0;
-    int last=-1,trail=0;
+    int last=-1,trail=0,faded=0;
     for(int i=0;i<w;++i) {
         unsigned char column[strip_height]={};
-        int ink=0;
+        int ink=0,faint=0,run=0,longest=0,previous=0;
         for(int j=0;j<strip_height;++j) {
             int sat;
             const int lum=cp::waze::detail::pixelLumaSat(f,x+i,y+j,sat);
-            if(sat<75 && (dark ? lum-bg : bg-lum)>threshold) {
+            const int contrast=dark ? lum-bg : bg-lum;
+            // A colored overlay can hide a character even when its
+            // luminance matches the card. Only neutral ink can confirm
+            // a stroke, but both colored and faint marks can veto it.
+            if(sat>=75) {
+                ++faint;
+                run=0;
+                continue;
+            }
+            run=contrast==previous ? run+1 : 1;
+            previous=contrast;
+            if(contrast>0) longest=std::max(longest,run);
+            if(contrast>threshold/5) ++faint;
+            if(contrast>threshold) {
                 // Another Dashboard position can clip the end of a unit.
                 if(!j || j==strip_height-1) return false;
                 ++ink;
                 column[j]=1;
             }
         }
+        // Check just after a candidate m for a fading i. Even a very
+        // dim stem can reveal miles instead of metres. A uniform vertical
+        // stroke excludes scattered noise and an entire solid column.
+        // The last edge of the m can leave up to three dim columns.
+        const bool suffix=card.unit==cp::kombi::U_M && count==expected && i-last>3 &&
+                          i-last<=24 && longest>=16 && longest<=strip_height-8;
+        // Allow up to two antialiased edge columns around a solid stroke.
+        faded=ink<3 && (faint>=3 || suffix) ? faded+1 : 0;
+        if(faded>=3) return false;
         if(ink<3) {
             // A thin remnant of an i after m can turn miles into metres.
             if(!ink) trail=0;
@@ -202,6 +228,11 @@ inline bool distance_evidence(const cp::waze::FrameView& f,int x,int y,int w,int
         }
         trail=0;
         if(last<0 || i!=last+1) {
+            // Native crops start halfway across the icon/text gap. When
+            // the first glyph is covered, the remaining label can still
+            // score perfectly (130 m -> 30 m). Fixed crops pass their own
+            // limit, measured from the left edge of the distance strip.
+            if(last<0 && i>max_first) return false;
             // A gap of 32 native pixels could hide an entire digit.
             if(last>=0 && i-last>32) return false;
             ++count;
