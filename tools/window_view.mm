@@ -545,15 +545,18 @@ NSImage *rendered(const uint8_t *bgra) {
     [_readingHeading setFrameOrigin:NSMakePoint(_comparing ? 363 : 442, 133)];
     _lagHeading.stringValue = _comparing ? @"Your check" : @"Max lag";
     [_lagHeading setFrameOrigin:NSMakePoint(_comparing ? 642 : 730, 133)];
-    _where.stringValue = [NSString stringWithFormat:@"%@   /   %@", trial.demo ? @"Generated" : @"Standard", reason];
+    NSString *profile = trial.native ? @"1440 × 540" : @"Standard";
+    _where.stringValue = [NSString stringWithFormat:@"%@%@   /   %@", trial.demo ? @"Generated  ·  " : @"", profile, reason];
     _summary.stringValue = [NSString stringWithFormat:
-        @"%u checked     ·     %u matches     ·     %u blank     ·     %u reminders     ·     %u map only     ·     %u expiries",
-        trial.pictures, trial.confirmed, trial.blank(), trial.reminders, trial.maps, trial.expiries];
+        @"%u checked     ·     %u match%@     ·     %u blank     ·     %u reminder%@     ·     %u map only     ·     %u expir%@",
+        trial.pictures, trial.confirmed, trial.confirmed == 1 ? @"" : @"es", trial.blank(),
+        trial.reminders, trial.reminders == 1 ? @"" : @"s", trial.maps,
+        trial.expiries, trial.expiries == 1 ? @"y" : @"ies"];
     const unsigned limit = (unsigned)_rows.count;
     _previous.enabled = first != 0;
     _next.enabled = first + limit < trial.size;
-    _page.stringValue = [NSString stringWithFormat:@"Page %u of %u    ·    %u groups",
-        1+first/limit, (trial.size+limit-1)/limit, trial.size];
+    _page.stringValue = [NSString stringWithFormat:@"Page %u of %u    ·    %u group%@",
+        1+first/limit, (trial.size+limit-1)/limit, trial.size, trial.size == 1 ? @"" : @"s"];
     _footnote.stringValue = trial.unlisted
         ? [NSString stringWithFormat:@"%u extra frames included only in totals. Starting a new test clears the readings.", trial.unlisted]
         : [NSString stringWithFormat:@"%@   ·   Unit conflicts %u   ·   Start notices %u   ·   Last picture %.2f s   ·   Longest gap %u ms",
@@ -598,7 +601,8 @@ NSImage *rendered(const uint8_t *bgra) {
                 rating.lastItem.tag = Missed;
             }
             [rating selectItemWithTag:r.verdict];
-            rating.accessibilityLabel = [NSString stringWithFormat:@"Compare group %u, %u frames", first+i+1, r.count];
+            rating.accessibilityLabel = [NSString stringWithFormat:@"Compare group %u, %u frame%@", first+i+1, r.count,
+                r.count == 1 ? @"" : @"s"];
         }
         row[0].stringValue = [NSString stringWithFormat:@"%.3f – %.3f", r.from/1000., r.to/1000.];
         row[1].stringValue = [NSString stringWithFormat:@"%u", r.count];

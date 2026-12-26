@@ -1,4 +1,4 @@
-// Redacted, bounded counts for one Standard review. Never copy a frame,
+// Redacted, bounded counts for one local window review. Never copy a frame,
 // surface pointer, raw clock, screen title or text from a video source.
 // The owner displays these numbers only after closing the stream.
 #pragma once
@@ -42,7 +42,7 @@ struct Trial {
     unsigned dashboard = 0, expiries = 0, restarts = 0, unlisted = 0, conflicts = 0;
     unsigned lastMs = 0, maxGap = 0;
     f15standard::Units units = f15standard::Units::metric;
-    bool separate = false, demo = false;
+    bool separate = false, demo = false, native = false;
 
     unsigned blank() const { return pictures - confirmed - reminders - maps; }
 
@@ -73,8 +73,28 @@ struct Trial {
             separate = true;
         }
         if (session.checked == pictures) return;
+        record(session.view, unsigned(session.last - session.start), unsigned(session.clock - session.last));
+    }
+
+    // Only the native reader's result at preview time counts. Its pixels
+    // are borrowed and stay with the reader. It has no map appearance,
+    // route history or follow-on data.
+    void observeNative(const f15_visual_result &result, unsigned at, unsigned delay) {
+        f15standard::Display view;
+        if (result.status == F15_VISUAL_READY) {
+            view.phase = Phase::confirmed;
+            view.full = result;
+        } else if (result.status == F15_VISUAL_WAITING) {
+            view.phase = Phase::checking;
+        } else if (result.status == F15_VISUAL_UNIT_CONFLICT) {
+            ++conflicts;
+        }
+        record(view, at, delay);
+    }
+
+private:
+    void record(const f15standard::Display &view, unsigned at, unsigned delay) {
         ++pictures;
-        const auto &view = session.view;
         Outcome sample;
         sample.phase = view.phase;
         sample.tone = view.tone;
@@ -91,8 +111,6 @@ struct Trial {
         } else if (view.phase == Phase::map) {
             ++maps;
         }
-        const unsigned at = unsigned(session.last - session.start);
-        const unsigned delay = unsigned(session.clock - session.last);
         if (pictures > 1) maxGap = std::max(maxGap, at - lastMs);
         lastMs = at;
         // Keep five-second test intervals separate even for identical cues.

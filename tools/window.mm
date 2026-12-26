@@ -48,8 +48,7 @@ void menu() {
     NSTimer *_timer;
     uint64_t _generation, _acceptedAfter, _expires, _demoStart;
     NSInteger _demoStep;
-    uint64_t _lastSample;
-    NSUInteger _checked, _full, _dashboard, _expired;
+    uint64_t _nativeStart, _lastSample;
     f15_visual_review _review;
     f15standard::Session _standard;
     f15results::Trial _trial;
@@ -128,7 +127,7 @@ void menu() {
     _timer = nil;
     [_source stop];
     _source = nil;
-    _demoStart = _acceptedAfter = 0;
+    _demoStart = _acceptedAfter = _nativeStart = _lastSample = 0;
     _spec = {};
     _accepted = NO;
     _standard.end();
@@ -210,14 +209,14 @@ void menu() {
 }
 
 - (void)totals {
-    [_panel checked:_checked full:_full dashboard:_dashboard shapes:0 expired:_expired];
+    [_panel checked:_trial.pictures full:_trial.confirmed - _trial.dashboard dashboard:_trial.dashboard
+             shapes:0 expired:_trial.expiries];
 }
 
 - (void)begin:(NSString *)label {
     _trial = {};
     [self back:nil];
     [self detach];
-    _checked = _full = _dashboard = _expired = _lastSample = 0;
     [self totals];
     [_panel source:label active:YES];
     _timer = [NSTimer timerWithTimeInterval:0.05 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
@@ -294,6 +293,25 @@ void menu() {
     [_panel message:@"Area changed" detail:@"Review is paused. Apply the new offsets to begin with two fresh pictures."];
 }
 
+// Separately accepted crops are different tests. Only the user's unit
+// choice carries over. Restart notices must never extend the check.
+- (BOOL)beginNative:(uint64_t)start {
+    if (!start) {
+        [self detach];
+        [_panel message:@"Clock unavailable" detail:@"No monotonic time was available. Start a new review to retry."];
+        return NO;
+    }
+    const auto units = _trial.units;
+    _trial = {};
+    _trial.native = true;
+    _trial.demo = !_source.simulatorWindow;
+    _trial.units = units;
+    _lastSample = 0;
+    _nativeStart = _acceptedAfter = start;
+    [self totals];
+    return YES;
+}
+
 - (void)apply:(id)sender {
     if (!_panel.apply.enabled) return;
     f15_window_spec area = _spec;
@@ -305,7 +323,7 @@ void menu() {
         return;
     }
     _accepted = YES;
-    _acceptedAfter = _now();
+    if (![self beginNative:_now()]) return;
     _spec = area;
     [_panel source:@"Sharing one window" active:YES];
     [_panel area:_spec adjustable:YES];
@@ -336,7 +354,7 @@ void menu() {
 - (void)nativeArea {
     [self resetReader];
     _accepted = _spec.width == F15_WINDOW_WIDTH && _spec.height == F15_WINDOW_HEIGHT;
-    _acceptedAfter = _now();
+    if (_accepted && ![self beginNative:_now()]) return;
     [_panel area:_spec adjustable:!_accepted];
     if (_accepted) [_panel message:@"Waiting for pictures" detail:@"Keep the selected window visible. Two fresh pictures are needed."];
     else [_panel message:@"Set the image area" detail:@"Exclude the toolbar and borders. Apply the offsets before checking a turn."];
@@ -457,7 +475,7 @@ void menu() {
             // this boundary. Do not let them confirm the previous turn.
             _acceptedAfter = std::max(_acceptedAfter, _now());
             [self resetReader];
-            if (_standard.start) _trial.restart();
+            if (_standard.start || _nativeStart) _trial.restart();
             _standard.clear();
             if (_accepted) [_panel message:@"Waiting for pictures" detail:@"Keep the CarPlay window visible while sharing starts."];
             return;
@@ -487,12 +505,26 @@ void menu() {
 - (void)display:(f15_visual_result)result {
     if (result.status == F15_VISUAL_ERROR || result.status == F15_VISUAL_INVALID)
         [self detach];
-    if (result.status == F15_VISUAL_EXPIRED) {
-        ++_expired;
-        [self totals];
-    }
     _expires = result.expires_ms;
     [_panel show:result];
+}
+
+- (BOOL)endNativeAt:(uint64_t)now {
+    if (_trial.demo) return NO;
+    if (now < _nativeStart) {
+        [self detach];
+        [_panel message:@"Clock unavailable" detail:@"The Mac clock changed. Select the window again to start a new review."];
+        return YES;
+    }
+    const auto elapsed = now - _nativeStart;
+    if (elapsed >= f15standard::duration) {
+        [self detach];
+        [_panel message:@"30-second check finished" detail:@"The display has cleared. Select the window again to repeat the test."];
+        return YES;
+    }
+    self.window.title = [NSString stringWithFormat:@"F15 Window Review   ·   1440 × 540   ·   %llu s left",
+        (unsigned long long)((f15standard::duration - elapsed + 999) / 1000)];
+    return NO;
 }
 
 - (void)inspect:(const uint8_t *)image time:(uint64_t)time {
@@ -501,16 +533,15 @@ void menu() {
     [self expire];
     if (session != _generation) return;
     f15_visual_push(&_review, _now(), time, image, F15_WINDOW_BYTES);
-    const auto result = f15_visual_tick(&_review, _now());
+    const auto checked = _now();
+    const auto result = f15_visual_tick(&_review, checked);
+    if ([self endNativeAt:checked]) return;
     [self display:result];
     if (session != _generation) return;
     if (time > _lastSample) {
         _lastSample = time;
-        ++_checked;
-        if (result.status == F15_VISUAL_READY) {
-            if (result.layout == F15_VISUAL_FULL) ++_full;
-            else ++_dashboard;
-        }
+        if (result.status == F15_VISUAL_EXPIRED) ++_trial.expiries;
+        _trial.observeNative(result, unsigned(time - _nativeStart), unsigned(checked - time));
         [self totals];
     }
     [self expire];
@@ -518,9 +549,19 @@ void menu() {
 
 - (void)expire {
     if (_standard.start) [self refreshStandard];
+    if (!_nativeStart) return;
+    const auto now = _now();
+    if ([self endNativeAt:now]) return;
     if (_expires) {
-        const auto result = f15_visual_tick(&_review, _now());
-        if (!result.expires_ms) [self display:result];
+        const auto result = f15_visual_tick(&_review, now);
+        if (!result.expires_ms) {
+            if (result.status == F15_VISUAL_EXPIRED) {
+                ++_trial.expiries;
+                _trial.separate = true;
+                [self totals];
+            }
+            [self display:result];
+        }
     }
 }
 
@@ -540,6 +581,7 @@ void menu() {
         [self refreshStandard];
         return;
     }
+    [self beginNative:_demoStart];
     _demoStep = -1;
     [_panel area:{F15_WINDOW_WIDTH, F15_WINDOW_HEIGHT, 1, 0, 0} adjustable:NO];
     [self tick:nil];

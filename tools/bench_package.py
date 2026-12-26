@@ -82,6 +82,7 @@ def assemble():
     # headers reachable offline. Unbundled paths refer to the matching
     # source tree, which can differ from public main for local builds.
     by_path = {path.relative_to(ROOT).as_posix(): name for name, path in files.items()}
+    public_main = "https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/"
     for doc, path in files.items():
         if not doc.endswith(".md"):
             continue
@@ -90,12 +91,13 @@ def assemble():
         def link(match):
             label = match[1]
             name, anchor, section = match[2].partition("#")
-            target = posixpath.normpath(posixpath.join(folder, name))
+            target = posixpath.normpath(name[1:] if name.startswith("/") else posixpath.join(folder, name))
             if target in by_path:
                 return f"[{label}]({by_path[target]}{anchor}{section})"
             require((ROOT / target).is_file() and not target.startswith(("/", "../")))
             return f"{label} (matching source `{target}{anchor}{section}`)"
-        data[doc] = re.sub(r"\[([^\]\n]+)\]\((?!https?://|#)([^)]+)\)", link, data[doc].decode()).encode()
+        text = data[doc].decode().replace("](" + public_main, "](/")
+        data[doc] = re.sub(r"\[([^\]\n]+)\]\((?!https?://|#)([^)]+)\)", link, text).encode()
     programs = (data["f15-receiver"], data["f15-card"])
     library = data["libf15_carplay.a"]
     build = runpy.run_path(str(TOOLS / "build_id.py"))["build_id"]()

@@ -28,9 +28,11 @@ static bool simulator, badReading;
 
 static uint64_t now = 100000;
 static uint64_t nextRefresh;
+static unsigned beforeRefresh;
 static uint64_t clockNow() {
     const auto value = now;
-    if (nextRefresh) {
+    if (beforeRefresh) --beforeRefresh;
+    else if (nextRefresh) {
         now = nextRefresh;
         nextRefresh = 0;
     }
@@ -193,7 +195,100 @@ void standardController(TestController *app) {
         input(w,h,SCFrameStatusStarted);
         picture(250);picture(200);
         assert((p.picture.image!=nil)==metric && p.counts[1].integerValue==2*metric);
+        now += 1200;
+        [app tick:nil];
+        assert(!p.picture.image && p.counts[4].integerValue==metric);
+        input(w,h,SCFrameStatusComplete,x,y,true,receive,now-1200);
+        assert(p.counts[0].integerValue==4 && p.counts[4].integerValue==metric);
         [app stop:nil];
+        assert(!p.results.hidden);
+        [app readings:nil];
+        auto native = (F15ResultsPanel *)app.window.contentView;
+        assert([native.summary.stringValue containsString:@"4 checked"]);
+        assert([native.summary.stringValue containsString:metric ? @"2 matches" : @"0 matches"]);
+        assert([native.footnote.stringValue containsString:metric ? @"Unit conflicts 0" : @"Unit conflicts 4"]);
+        assert([native.footnote.stringValue containsString:@"Start notices 1"]);
+        assert([native.rows[0][3].stringValue isEqual:@"—"]);
+        if (metric) {
+            assert([native.rows[1][4].stringValue containsString:@"100 m"]);
+            [app compare:native.compare];
+            auto choice = native.ratings[1];
+            assert([choice selectItemWithTag:f15results::Wrong]);
+            [app mark:choice];
+            assert([native.summary.stringValue containsString:@"1 wrong"]);
+            [app compare:native.compare];
+        }
+        [app back:nil];
+        [app forget:nil];
+        assert(p.results.hidden && !p.counts[0].integerValue);
+    }
+    [app choose:nil];
+    ready(1440,540,2);
+    p.units.selectedSegment=0;
+    [app testStandard:nil];
+    now+=100;
+    input(1440,540,SCFrameStatusComplete);
+    [app stop:nil];
+    [app readings:nil];
+    auto single = (F15ResultsPanel *)app.window.contentView;
+    assert([single.page.stringValue hasSuffix:@"1 group"]);
+    [app back:nil];
+    // A native review has the same 30 s boundary as Standard. Neither
+    // restart notices nor a stalled callback can extend it.
+    const auto nativeReview = [&] {
+        [app choose:nil];
+        ready(1440,540,2);
+        p.units.selectedSegment=0;
+        [app testStandard:nil];
+        assert(attached && !p.apply.enabled);
+    };
+    nativeReview();
+    now += 100;
+    input(1440,540,SCFrameStatusComplete);
+    now += 200;
+    beforeRefresh=1; nextRefresh=now+1200;
+    input(1440,540,SCFrameStatusComplete);
+    assert(!p.picture.image && !p.counts[1].integerValue && p.counts[4].integerValue==1);
+    now += 28499;
+    input(1440,540,SCFrameStatusStarted);
+    [app tick:nil];
+    assert(attached);
+    ++now;
+    [app tick:nil];
+    assert(!attached && [p.heading.stringValue containsString:@"finished"]);
+    [app readings:nil];
+    auto late = (F15ResultsPanel *)app.window.contentView;
+    assert([late.summary.stringValue containsString:@"2 checked"]);
+    assert([late.summary.stringValue containsString:@"0 matches"]);
+    assert([late.summary.stringValue containsString:@"1 expiry"]);
+    [app back:nil];
+    nativeReview();
+    now+=29999;
+    beforeRefresh=1;nextRefresh=now+1;
+    input(1440,540,SCFrameStatusComplete);
+    assert(!attached && !p.counts[0].integerValue && p.results.hidden);
+    nativeReview();
+    now+=30000;
+    input(1440,540,SCFrameStatusComplete);
+    assert(!attached && p.results.hidden);
+    nativeReview();
+    --now;
+    [app tick:nil];
+    assert(!attached && [p.heading.stringValue isEqual:@"Clock unavailable"]);
+    ++now;
+    // Refuse to start a timed review without an initial clock in both
+    // exact-pixel and adjustable-area paths.
+    for (unsigned w : {1440u, 1500u}) {
+        [app choose:nil];
+        ready(w,540,2);
+        p.units.selectedSegment=0;
+        const auto saved = now;
+        now = 0;
+        [app testStandard:nil];
+        if (w != 1440) [app apply:nil];
+        now = saved;
+        assert(!attached && [p.heading.stringValue isEqual:@"Clock unavailable"]);
+        assert(!p.counts[0].integerValue && p.results.hidden);
     }
     select();
     assert([NSApp sendAction:p.manual.action to:p.manual.target from:p.manual]);
@@ -373,7 +468,7 @@ void standardController(TestController *app) {
     [app readings:nil];
     history = (F15ResultsPanel *)app.window.contentView;
     assert([history.summary.stringValue containsString:@"0 matches"]);
-    assert([history.summary.stringValue containsString:@"1 reminders"]);
+    assert([history.summary.stringValue containsString:@"1 reminder"]);
     [app back:nil];
     select();[app testStandard:nil];
     badReading=true;push();badReading=false;
@@ -385,6 +480,8 @@ void standardController(TestController *app) {
     push();assert(!p.picture.image);
     assert(!p.results.hidden);
     [app readings:nil];
+    history = (F15ResultsPanel *)app.window.contentView;
+    assert([history.summary.stringValue containsString:@"1 match "]);
     [app applicationWillHide:notice()];
     assert(app.window.contentView == p && p.results.hidden && !p.counts[0].integerValue);
     simulator=false;
@@ -861,6 +958,14 @@ void loopback(CGFloat scale) {
         assert([p.heading.stringValue isEqual:@"Review stopped"]);
     }
     assert(!p.picture.image && !picker.active && !stream.output && !picker.observer);
+    assert(!p.results.hidden);
+    [app readings:nil];
+    auto native = (F15ResultsPanel *)app.window.contentView;
+    assert([native.summary.stringValue containsString:@"98 checked"]);
+    assert([native.summary.stringValue containsString:@"56 matches"]);
+    assert([native.summary.stringValue containsString:@"42 blank"]);
+    if (scale == 1) snapshot(native, @"NativeResults");
+    [app back:nil];
     [app close];
     assert([NSApp sendAction:drawing.exitButton.action to:drawing.exitButton.target from:drawing.exitButton]);
     assert(!drawing.timer.valid && !drawing.window.visible);
