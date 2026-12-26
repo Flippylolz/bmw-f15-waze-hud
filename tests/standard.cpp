@@ -79,7 +79,32 @@ void outlines() {
     reset();
     image.line(true, false);
     image.set(302, 81, 0); // A gap across the head invalidates even the veto.
-    assert(curved(frame, primary, 126, 0, true) == Turn::none);
+    bool fragment = false;
+    assert(curved(frame, primary, 126, 0, &fragment) == Turn::none && !fragment);
+
+    // A branch below the bend or the horizontal shaft is not a
+    // continuous rising curve, even if the remaining tip is clear.
+    for (int x : {280, 294}) {
+        image.line(true, false);
+        for (int y = 84; y <= 110; ++y) image.set(x, y, 255);
+        assert(curved(frame, primary, 126, 0, &fragment) == Turn::none && !fragment);
+    }
+    // A reply-like arrow without a long stem, an interrupted rise, a
+    // pinched shaft and a step in the head cannot veto the main card.
+    image.line(true, false, 9);
+    image.set(250, 137, 255); // A lone dot cannot replace a stem.
+    assert(curved(frame, primary, 126, 0, &fragment) == Turn::none && !fragment);
+    for (int x : {276, 296, 304}) {
+        image.line(true, false);
+        for (int y = 67; y < 102; ++y)
+            if (x == 276 ? y < 86 : std::abs(y - 84) > 1) image.set(x, y, 0);
+        assert(curved(frame, primary, 126, 0, &fragment) == Turn::none && !fragment);
+    }
+    reset();
+    image.returnTurn(false);
+    for (int y = 45; y < 65; ++y)
+        for (int x = 0; x < 128; ++x) image.set(218 + x, y + 50, 0);
+    assert(!returnShape(frame, primary, 0, false, Placement::obscured));
     image.line(true, false);
     image.set(219, 70, 148); // A conflicting pixel at the lower threshold.
     assert(arrow(frame, primary) == Turn::none);
@@ -332,7 +357,7 @@ void overlays() {
 // slides into place. A displaced icon may veto it but cannot confirm it.
 void slidingDashboard() {
     using namespace f15standard;
-    enum class Layer { marker, tile, both, obscured };
+    enum class Layer { marker, tile, both, obscured, ordinary };
     for (bool right : {false, true})
         for (int level : {0, controlsShift}) {
             reset();
@@ -365,10 +390,16 @@ void slidingDashboard() {
             label("40 m", level);
             assert(read(storage).map == Trace::ambiguous);
             for (int dx : {-36, -24, -15, 4, 15, 25, 36})
-                for (auto layer : {Layer::marker, Layer::tile, Layer::both, Layer::obscured}) {
+                for (auto layer : {Layer::marker, Layer::tile, Layer::both, Layer::obscured,
+                                   Layer::ordinary}) {
                     reset();
                     if (layer != Layer::marker) {
-                        image.returnTurn(right);
+                        // Same ordinary turn but a different distance.
+                        // A clipped edge still makes the older card unsafe.
+                        if (layer == Layer::ordinary)
+                            image.line(!right, false);
+                        else
+                            image.returnTurn(right);
                         if (layer == Layer::obscured)
                             for (int y = 52; y < 62; ++y)
                                 for (int x = 0; x < 128; ++x) image.set(218 + x, 50 + y, 0);

@@ -6,7 +6,7 @@
 
 [ftojke's RC7 reader](https://github.com/ftojke/BMW-iDrive6-CarPlay-HUD/blob/c803d18c03e77c09e36f431811e6d553e2958c1e/src/waze_daemon.cpp#L1-L15) samples pictures already shown on the center display through QNX's display service. Its [two layouts](https://github.com/ftojke/BMW-iDrive6-CarPlay-HUD/blob/c803d18c03e77c09e36f431811e6d553e2958c1e/src/waze_banner.hpp#L1863-L1889) put the Waze card near the upper left in full screen or upper right in CarPlay Dashboard. Recognition depends on visibility. A [repeated result](https://github.com/ftojke/BMW-iDrive6-CarPlay-HUD/blob/c803d18c03e77c09e36f431811e6d553e2958c1e/src/waze_daemon.cpp#L717-L772) can describe an older observation.
 
-Our Mac code uses the [reviewed reader and F15 artwork](../SOURCES.md) for ordinary left and right turns. It requires explicit evidence from its caller on every picture. It cannot infer route ownership from a visible arrow, elapsed time or the absence of another navigation feed.
+Our Mac code uses the [reviewed reader and F15 artwork](../SOURCES.md) for ordinary turns and U-turns with an explicit side. It requires explicit evidence from its caller on every picture. It cannot infer route ownership from a visible arrow, elapsed time or the absence of another navigation feed.
 
 | Available input | What to use |
 | --- | --- |

@@ -1,6 +1,6 @@
 # Waze banner recognition on the F15 bench
 
-**The offline banner reader recognizes ordinary left and right turns.** The Mac reads a [continuous sequence](BANNER_STREAM.md) or an offline pair of Waze pictures. After two matching observations it draws a 286 × 150 preview. The [cockpit](cockpit.html) includes a generated example under **Waze HUD → Waze banner recognition**. It works offline in English and Russian. The browser shows the result of the native test. It does no banner recognition itself.
+**The offline banner reader checks ordinary turns and U-turns in either direction.** The Mac reads a [continuous sequence](BANNER_STREAM.md) or an offline pair of Waze pictures. After two matching observations it draws a 286 × 150 preview. The [cockpit](cockpit.html) includes a generated example under **Waze HUD → Waze banner recognition**. It works offline in English and Russian. The browser shows the result of the native test. It does no banner recognition itself.
 
 The [separate owner interface](#check-a-maneuver-without-a-visible-banner) also accepts explicit left and right U-turns in generated tests. A supported source of independent Waze reports remains unverified.
 
@@ -21,10 +21,16 @@ The example shows a **right turn in 100 m**. The self-test makes two synthetic o
 ## How a card is confirmed
 
 1. A local owner supplies a nonzero session identifier, the time Waze guidance was observed, the original capture time, and independent confirmation of guidance, visibility and permission to present. The image alone proves none of these. Stop on lost permission or factory navigation.
-2. The [pinned ftojke reader](https://github.com/ftojke/BMW-iDrive6-CarPlay-HUD/blob/c803d18c03e77c09e36f431811e6d553e2958c1e/src/waze_banner.hpp) reads the visible full-screen or dashboard banner. The [local filter](../src/f15_read_banner.hpp) requires an ordinary left or right, a distance glyph score of at least 0.80, a consistent number and unit, and independent evidence of the turn shape. Simultaneous conflicting cards are rejected. The score measures glyph similarity. It is not a probability.
+2. The [pinned ftojke reader](https://github.com/ftojke/BMW-iDrive6-CarPlay-HUD/blob/c803d18c03e77c09e36f431811e6d553e2958c1e/src/waze_banner.hpp) reads the visible full-screen or dashboard banner. The [local filter](../src/f15_read_banner.hpp) requires an ordinary turn or U-turn with a known side, a distance glyph score of at least 0.80, a consistent number and unit, and independent evidence of the turn shape. Simultaneous conflicting cards are rejected. The score measures glyph similarity. It is not a probability.
 3. Two consecutive captures must agree on layout, turn, number and units. A change immediately withdraws the old card. The next matching sample can confirm the new one. Blank or uncertain readings clear the display. This deliberately trades availability for fewer false instructions.
 4. The [F15 drawing code](../src/f15_v6f1.hpp) uses [sukhk527’s beta.7 shapes](https://github.com/sukhk527/F15-X5-CarPlay-Plus/blob/62ffe77f1c44b0669f6fb11582586ff6560a8575/src/hudshapes.h). It places the symbol inside the V6F1 box from (40, 20) to (140, 120), exclusive at the far edges. Our [distance lettering](../src/f15_card_distance.hpp) occupies the right side. The canvas is a local approximation. Physical cluster and windshield placement are unverified.
-5. The picture expires 1,200 ms after its oldest required observation. Repeating the route time never extends it. Ending a session, losing access or yielding to BMW clears the image. This banner reader publishes no lane selection, road name, speed, arrival, straight, slight turn, U-turn or roundabout guidance. Additional upstream glyphs are tested separately.
+5. The picture expires 1,200 ms after its oldest required observation. Repeating the route time never extends it. Ending a session, losing access or yielding to BMW clears the image. This banner reader publishes no lane selection, road name, speed, arrival, straight, slight turn or roundabout guidance. Additional upstream glyphs are tested separately.
+
+### U-turns on a native-size picture
+
+The upstream classifier proposes a side. The [independent silhouette check](../src/f15_read_banner.hpp) must find the same downward point, two separate stems, clear center and closed bend across the entire icon band. The 1440 × 540 profile accepts a height of 50–74 pixels and rejects clipped edges. A roundabout exit that points back is a separate, unsupported symbol.
+
+On four [generated cases](../tests/read_banner.cpp) with a small U-turn, the upstream reader named the opposite side. All four stay blank. A displaced Dashboard crop can also veto a correct answer when two positions disagree. The [Mac SDK test](../tests/waze_flow.cpp) compares the resulting card with a separately supplied semantic U-turn. Both use the same renderer. No native-size CarPlay picture from this X5 was available. The [Standard simulator](WINDOW_REVIEW.md) uses a separate registration check at its own scale.
 
 ## Use the local SDK
 

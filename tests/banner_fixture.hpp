@@ -52,6 +52,22 @@ struct Banner {
         }
     }
 
+    // Independent integer construction. Two strokes meet a half ring.
+    // The triangular point is on the downward, returning leg only.
+    void returning(bool right,bool split) {
+        const int x=split ? 880 : 122, y=split ? 19 : 12;
+        for(int j=18;j<96;++j) for(int i=14;i<104;++i) {
+            const int a=right ? 116-i : i;
+            const int d=(a-58)*(a-58)+(j-43)*(j-43);
+            const bool bend=j<=43 && d>=14*14 && d<=22*22;
+            const bool legs=j>43 && j<=79 && ((a>=36 && a<=44) || (a>=72 && a<=80));
+            const bool cap=(a-76)*(a-76)+(j-79)*(j-79)<=16;
+            const int delta=a<40 ? 40-a : a-40;
+            const bool point=j>=69 && 10*delta<=9*(86-j);
+            put(x+i,y+j,(bend || legs || cap || point)!=split ? 255 : 0);
+        }
+    }
+
     // Add only the suffix's dot and stem. Removing this character makes
     // "100 mi" exactly the same bitmap as our original "100 m" fixture.
     void miles(bool split) {

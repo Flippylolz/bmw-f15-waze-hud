@@ -44,7 +44,50 @@ Tone mapTone(const FrameView &frame) {
     return Tone::unknown;
 }
 
-Turn curved(const FrameView &f, Box b, int threshold, int bg = 0, bool vetoOnly = false) {
+// During a slide the tip or the entry stem may lie outside the widget.
+// Look for the visible part of a turn in either orientation. A fragment
+// can only veto an older card. It supplies neither a direction nor text.
+bool partialBend(const std::array<f15card::detail::Column, 160> &columns, int width) {
+    // At Standard scale require 36 visible columns behind the shoulder
+    // and at least six more columns showing the taper toward the tip.
+    constexpr int arc = 36, shaft = 14, taper = 6;
+    for (bool mirror : {false, true}) {
+        for (int x = arc; x + taper < width; ++x) {
+            auto col = [&](int d) -> const f15card::detail::Column & {
+                return columns[mirror ? width - 1 - (x + d) : x + d];
+            };
+            const auto &head = col(0);
+            const int mid = (head.top + head.bottom) / 2;
+            if (head.ink < 22 || head.ink > 44 || head.bottom > 62 ||
+                col(taper).ink >= head.ink || col(-arc).top <= mid)
+                continue;
+            // A reply icon has a similar curved top but no long entry leg.
+            // If that leg is entirely out of view, leave the card alone.
+            bool leg = false;
+            for (int i = arc; i <= std::min(x, arc + 20); ++i)
+                if (col(-i).bottom >= mid + 44 && col(-i).ink >= 22) leg = true;
+            if (!leg) continue;
+            bool valid = true;
+            for (int d = -arc; d <= taper; ++d) {
+                const auto &a = col(d);
+                if (a.bottom - a.top + 1 != a.ink) valid = false;
+                if (d < -shaft) {
+                    // The bend rises smoothly into the horizontal shaft.
+                    if (a.ink > 22 || std::abs(a.top - col(d + 1).top - 1) > 2) valid = false;
+                } else {
+                    if (std::abs(a.top + a.bottom - 2 * mid) > 5) valid = false;
+                    if (d < 0 && (a.ink < 5 || 2 * a.ink > head.ink)) valid = false;
+                    if (d > 0 && std::abs(a.ink - col(d - 1).ink + 2) > 3) valid = false;
+                }
+            }
+            if (valid) return true;
+        }
+    }
+    return false;
+}
+
+Turn curved(const FrameView &f, Box b, int threshold, int bg = 0, bool *fragment = nullptr) {
+    if (fragment) *fragment = false;
     const bool lightInk = bg < 128;
     const int range = lightInk ? 255 - bg : bg;
     threshold = threshold * range / 255;
@@ -65,6 +108,7 @@ Turn curved(const FrameView &f, Box b, int threshold, int bg = 0, bool vetoOnly 
             y0 = std::min(y0, y);
             y1 = std::max(y1, y);
         }
+    if (fragment) *fragment = partialBend(c, b.w);
     const int w = x1 - x0 + 1, h = y1 - y0 + 1;
     if (x0 < 2 || x1 >= b.w - 2 || y0 < 2 || y1 >= b.h - 2 || w < 24 || h < 28 || w * 100 < 65 * h ||
         w * 100 > 104 * h || ink * 100 < 12 * w * h || ink * 100 > 34 * w * h)
@@ -72,7 +116,7 @@ Turn curved(const FrameView &f, Box b, int threshold, int bg = 0, bool vetoOnly 
     // A single, narrow vertical stem must enter from the bottom. Opposite
     // extrema to the stem must form a horizontal, symmetric arrowhead.
     int first = x1, last = x0, n = 0;
-    const int gap = vetoOnly ? h / 6 : 0;
+    const int gap = fragment ? h / 6 : 0;
     for (int x = x0; x <= x1; x++) {
         auto &a = c[x];
         if (!a.ink || a.bottom - a.top + 1 > a.ink + gap) return Turn::none;
@@ -89,7 +133,7 @@ Turn curved(const FrameView &f, Box b, int threshold, int bg = 0, bool vetoOnly 
     auto col = [&](int i) -> const f15card::detail::Column & { return c[right ? x0 + i : x1 - i]; };
     // A small gap is permitted only at the stem end of a competing
     // icon. Its horizontal shaft and arrowhead must remain intact.
-    if (vetoOnly)
+    if (fragment)
         for (int i = w / 4; i < w; ++i)
             if (col(i).bottom - col(i).top + 1 != col(i).ink) return Turn::none;
     for (int i = first; i <= last; i++)
@@ -185,20 +229,19 @@ bool returnShape(const FrameView &f, Box box, int bg, bool right, Placement plac
     // Blur may leave a partial stroke. Only the rejection pass uses
     // the same foreground threshold inside and outside the silhouette.
     const int requiredInk = (obscured ? 126 : 165) * range;
+    // Allow half a pixel of additional blur only for an obscured return.
+    const double tolerance = obscured ? 3.0 : 2.5;
     int firstGap = box.h;
     for (int j = 0; j < box.h; ++j) {
         for (int i = start; i < stop; ++i) {
             const double x = right ? box.w - 1 - (i - dx) : i - dx;
             const double y = j - dy;
-            const double arc = std::abs(std::hypot(x - 67.5, std::min(y - 45, 0.)) - 23.5);
-            const double stem = std::hypot(arc, std::max(y - 92, 0.)) - 5;
-            const double tip = std::max(79. - y, std::abs(x - 44.) - .89 * (101. - y));
-            const double edge = std::min(stem, tip);
+            const double edge = f15card::detail::return_edge(x, y);
             int sat;
             const int lum = cp::waze::detail::pixelLumaSat(f, box.x + i, box.y + j, sat);
             const int ink = (light ? lum - bg : bg - lum) * 255;
-            if (sat > 74 || (edge > 2.5 && ink >= 126 * range)) return false;
-            if (edge < -2.5 && ink < requiredInk) {
+            if (sat > 74 || (edge > tolerance && ink >= 126 * range)) return false;
+            if (edge < -tolerance && ink < requiredInk) {
                 // A missing band of at most one eighth of the mask can
                 // only invalidate an old card. Extra branches never pass.
                 firstGap = std::min(firstGap, j);
@@ -432,7 +475,9 @@ Reading read(const uint8_t (&pixels)[bytes]) {
         for (auto mode : {Placement::sliding, Placement::obscured})
             if (returnShape(widget, primary, bg, false, mode) || returnShape(widget, primary, bg, true, mode))
                 return {{}, Trace::ambiguous};
-        if (curved(widget, primary, 126, bg, true) != Turn::none) return {{}, Trace::ambiguous};
+        bool fragment = false;
+        if (curved(widget, primary, 126, bg, &fragment) != Turn::none || fragment)
+            return {{}, Trace::ambiguous};
         return atPosition(card, bottom != Turn::none, top != Turn::none ? top : bottom, tone);
     }
     const auto trace = mapTrace(probe);

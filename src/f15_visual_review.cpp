@@ -27,14 +27,20 @@ bool advance(f15_visual_review *s, uint64_t now) {
     return true;
 }
 
-f15_visual_result current(const f15_visual_review &s) {
+f15_visual_result current(f15_visual_review &s) {
     f15_visual_result result = {};
     result.status = s.status;
     result.expires_ms = s.expires_ms;
     result.checked_ms = s.clock_ms;
     if (s.status == F15_VISUAL_READY) {
         result.bgra = s.surface;
-        result.direction = s.direction == cp::kombi::DIR_LEFT ? F15_VISUAL_LEFT : F15_VISUAL_RIGHT;
+        switch (s.direction) {
+        case cp::kombi::DIR_LEFT:        result.direction = F15_VISUAL_LEFT; break;
+        case cp::kombi::DIR_RIGHT:       result.direction = F15_VISUAL_RIGHT; break;
+        case cp::kombi::DIR_UTURN_LEFT:  result.direction = F15_VISUAL_UTURN_LEFT; break;
+        case cp::kombi::DIR_UTURN_RIGHT: result.direction = F15_VISUAL_UTURN_RIGHT; break;
+        default: return clear_candidate(&s, F15_VISUAL_ERROR);
+        }
         result.layout = s.layout;
         std::memcpy(result.digits, s.digits, sizeof result.digits);
         std::strncpy(result.unit, cp::kombi::unitName(s.unit), sizeof result.unit - 1);

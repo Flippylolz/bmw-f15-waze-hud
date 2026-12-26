@@ -164,8 +164,10 @@ void expire() {
 // shapes, so fail the trial if the independently selected family is ignored.
 void selected_units() {
     static f15_card card;
-    for (bool split : {false,true}) for (bool metric : {false,true}) {
-        f15card_test::Banner m(true,split), mi=m;
+    for (bool split : {false,true}) for (bool metric : {false,true}) for (bool uturn : {false,true}) {
+        f15card_test::Banner m(true,split);
+        if (uturn) m.returning(metric,split);
+        auto mi=m;
         mi.miles(split);
         const uint32_t units=metric ? F15_CARD_METRIC : F15_CARD_IMPERIAL;
         check(f15_card_open_units(&card,session,units),Handshake);

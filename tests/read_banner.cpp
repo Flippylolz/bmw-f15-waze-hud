@@ -40,6 +40,82 @@ void accept(bool right,bool split,int padding) {
     assert(b.bytes==original);
 }
 
+// A U-turn needs agreement between topology and a complete downward
+// point. The small counterexample is why an upstream direction alone
+// cannot establish the returning side.
+void returning() {
+    using namespace cp::kombi;
+    for(bool right:{false,true}) for(bool split:{false,true}) {
+        const int x=split ? 880 : 122, y=split ? 19 : 12;
+        Banner b(right,split,8);
+        b.returning(right,split);
+        const auto ref=b.bytes;
+        const cp::waze::FrameView f(b.data(),b.width,b.height,b.stride,cp::waze::FMT_BGRX);
+        auto shape=[&](int left,int last,int first,int end,bool side) {
+            return f15card::detail::return_shape(f,x+left,last-left,y+first,y+end,split ? 255 : 0,side);
+        };
+        assert(shape(14,104,18,96,right));
+        assert(!shape(14,104,18,96,!right));
+        // A plausible symbol touching any edge might be clipped.
+        assert(!shape(14,104,21,96,right));
+        assert(!shape(14,104,18,87,right));
+        assert(!shape(right ? 36 : 25,104,18,96,right));
+        assert(!shape(14,right ? 92 : 81,18,96,right));
+        assert(!shape(14,104,18,62,right));
+
+        // At two thirds size the pinned reader has returned the opposite
+        // side in all four cases. Never trust a side without a full fit.
+        Banner small=b;
+        for(int j=18;j<96;++j) for(int i=14;i<104;++i) {
+            const int a=58+(i-58)*3/2, c=54+(j-54)*3/2;
+            auto p=small.data()+(y+j)*small.stride+4*(x+i);
+            p[0]=p[1]=p[2]=(a>=14 && a<104 && c>=18 && c<96)
+                ? b.data()[(y+c)*b.stride+4*(x+a)] : (split ? 255 : 0);
+        }
+        reject(small);
+
+        // Mask the crest, either leg or the entire point. No fallback
+        // to an ordinary arrow, a roundabout or the opposite U-turn.
+        for(int row:{26,55,72,78}) {
+            for(int j=row-4;j<=row+4;++j)
+                std::memset(b.data()+(y+j)*b.stride+4*(x+14),split ? 255 : 0,4*90);
+            assert(!shape(14,104,18,96,right));
+            reject(b);
+            std::copy(ref.begin(),ref.end(),b.bytes.begin());
+        }
+        // Extra strokes and saturated replacement pixels in the shaft.
+        auto pixel=[&](int i,int j) { return b.data()+(y+j)*b.stride+4*(x+i); };
+        std::memset(pixel(58,95),split ? 0 : 255,4);
+        assert(!shape(14,104,18,98,right));
+        std::copy(ref.begin(),ref.end(),b.bytes.begin());
+        pixel(40,52)[0]=split ? 255 : 0;
+        assert(!shape(14,104,18,96,right));
+        std::copy(ref.begin(),ref.end(),b.bytes.begin());
+
+        for(bool imperial:{false,true}) {
+            if(imperial) b.miles(split);
+            for(int offset:{0,10,19,37,55}) {
+                if(bool(offset)!=split) continue;
+                for(bool dark:{false,true}) {
+                    if(!split && !dark) continue;
+                    Banner moved;
+                    std::fill(moved.bytes.begin(),moved.bytes.end(),128);
+                    for(int j=0;j<(split ? 144 : 167);++j) for(int i=0;i<(split ? 542 : 487);++i) {
+                        auto dst=moved.data()+((split ? offset : 12)+j)*moved.stride+4*(x+i);
+                        const bool ink=(pixel(i,j)[0]==255)!=split;
+                        dst[0]=dst[1]=dst[2]=dark ? (ink ? 245 : (split ? 48 : 0)) : (ink ? 0 : 255);
+                    }
+                    Reading out;
+                    assert(read_banner(moved.data(),moved.width,moved.height,moved.stride,out));
+                    assert(out.direction==(right ? DIR_UTURN_RIGHT : DIR_UTURN_LEFT));
+                    assert(out.unit==(imperial ? U_MI : U_M) && out.layout==int(split));
+                    assert(!out.exit_number && !std::strcmp(out.digits,"100"));
+                }
+            }
+        }
+    }
+}
+
 void dark_dashboard(bool right) {
     const Banner original(right,true);
     Banner b;
@@ -247,7 +323,7 @@ void policy() {
     for(int d=0;d<=39;++d) {
         p.direction=d;
         p.arrival=d==DIR_DESTINATION;
-        assert(supported(p)==(d==6 || d==7));
+        assert(supported(p)==(d==DIR_LEFT || d==DIR_RIGHT || d==DIR_UTURN_LEFT || d==DIR_UTURN_RIGHT));
     }
     p=valid; p.arrival=true; assert(!supported(p));
     p=valid; p.valid=false; assert(!supported(p));
@@ -494,6 +570,7 @@ int main() {
     accept(false,true,65536-5760);
     dark_dashboard(false);
     dark_dashboard(true);
+    returning();
     four_digit_labels();
     dashboard_transitions();
     impostors(false);

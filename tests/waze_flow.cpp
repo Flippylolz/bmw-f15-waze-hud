@@ -44,6 +44,34 @@ void fresh() {
     assert(!f15_card_deadline(&card));
 }
 
+void visible_uturns() {
+    for(bool split:{false,true}) for(bool right:{false,true}) {
+        Banner b(right,split);
+        assert(f15_card_open_units(&card,session,F15_CARD_METRIC));
+        check(push(b,start),F15_READ_NONE,start+1200);
+        b.returning(right,split);
+        check(push(b,start+1),F15_READ_NONE,start+1201);
+        check(push(b,start+2),F15_READ_BITMAP,start+1202);
+        // The authorized semantic path should draw exactly the same glyph
+        // and lettering. These independent inputs have the same meaning.
+        static f15_maneuver_session reference;
+        assert(f15_maneuver_open(&reference,start,session,1));
+        for(unsigned i=1;i<=2;++i) {
+            const auto time=start+i;
+            const f15_maneuver_sample turn={{session,1,time,time,1,1,F15_MANEUVER_AVAILABLE},
+                time,1,right ? F15_MANEUVER_UTURN_RIGHT : F15_MANEUVER_UTURN_LEFT,100};
+            const auto actual=f15_maneuver_push(&reference,time,&turn).display;
+            if(i==1) assert(actual.event==F15_READ_NONE);
+            else assert(actual.event==F15_READ_BITMAP && !std::memcmp(card.surface,actual.bgra,F15_READ_BYTES));
+        }
+        f15_maneuver_stop(&reference,F15_READ_END);
+        b.returning(!right,split);
+        check(push(b,start+3),F15_READ_CLEAR,start+1203);
+        check(push(b,start+4),F15_READ_BITMAP,start+1204);
+        check(f15_card_tick(&card,start+1204),F15_READ_EXPIRED);
+    }
+}
+
 void selected_units() {
     assert(!f15_card_open_units(nullptr,session,F15_CARD_METRIC));
     assert(!f15_card_open_units(&card,0,F15_CARD_IMPERIAL));
@@ -421,6 +449,7 @@ void independent_limits() {
 int main() {
     delivery_test::run();
     selected_units();
+    visible_uturns();
     independent_turns();
     independent_uturns();
     independent_limits();

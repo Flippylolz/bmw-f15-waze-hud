@@ -5,6 +5,7 @@
 
 #include <waze_banner.hpp>
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <vector>
 
@@ -58,7 +59,8 @@ inline bool supported_distance(const cp::waze::ParsedBanner& p) {
 inline bool supported(const cp::waze::ParsedBanner& p) {
     using namespace cp::kombi;
     return supported_distance(p) &&
-           (p.direction==DIR_LEFT || p.direction==DIR_RIGHT);
+           (p.direction==DIR_LEFT || p.direction==DIR_RIGHT ||
+            p.direction==DIR_UTURN_LEFT || p.direction==DIR_UTURN_RIGHT);
 }
 
 inline bool agree(const cp::waze::ParsedBanner& a,const cp::waze::ParsedBanner& b) {
@@ -259,6 +261,50 @@ inline bool distance_evidence(const cp::waze::FrameView& f,int x,int y,int w,int
     return true;
 }
 
+// A returning arrow has a semicircular bend and a separate downward
+// point on one stem. Positive recognition tests both the interior and
+// the clear space around the silhouette in local 84-unit coordinates.
+inline double return_edge(double x,double y) {
+    const double arc=std::abs(std::hypot(x-67.5,std::min(y-45,0.))-23.5);
+    const double stem=std::hypot(arc,std::max(y-92,0.))-5;
+    const double tip=std::max(79.-y,std::abs(x-44.)-.89*(101.-y));
+    return std::min(stem,tip);
+}
+
+// The upstream direction nominates one side. Fit one uniformly scaled
+// silhouette to all ink in the native icon band. Never try the opposite
+// side as a fallback or reconstruct a point outside the picture.
+inline bool return_shape(const cp::waze::FrameView& f,int ix,int iw,int first,int end,
+                         int bg,bool right) {
+    const bool light=bg<128;
+    const int range=light ? 255-bg : bg;
+    auto ink=[&](int x,int y) {
+        int sat;
+        const int lum=cp::waze::detail::pixelLumaSat(f,ix+x,y,sat);
+        return sat<75 ? (light ? lum-bg : bg-lum)*255 : 0;
+    };
+    int left=iw,rightmost=-1,top=end,bottom=first-1;
+    for(int y=first;y<end;++y) for(int x=0;x<iw;++x) {
+        if(ink(x,y)<145*range) continue;
+        top=std::min(top,y);
+        bottom=std::max(bottom,y);
+        left=std::min(left,x);
+        rightmost=std::max(rightmost,x);
+    }
+    const int height=bottom-top+1;
+    if(height<50 || height>74 || top==first || bottom==end-1 ||
+       left==0 || rightmost==iw-1) return false;
+    const double scale=84./height,center=(left+rightmost)*.5;
+    for(int y=first;y<end;++y) for(int x=0;x<iw;++x) {
+        const double u=60.2+(right ? center-x : x-center)*scale;
+        const double v=17.+(y-top+.5)*scale;
+        const double edge=return_edge(u,v);
+        const int pixel=ink(x,y);
+        if((edge>2.5 && pixel>=145*range) || (edge< -2.5 && pixel<165*range)) return false;
+    }
+    return true;
+}
+
 inline bool turn_evidence(const cp::waze::FrameView& f,int dashboard,
                           const cp::waze::ParsedBanner& card) {
     using namespace cp::waze::detail;
@@ -273,12 +319,14 @@ inline bool turn_evidence(const cp::waze::FrameView& f,int dashboard,
     int ix=0,iw=0,dx=0,dw=0,left=0;
     findIconAndDistSpans(f,cx,cy,cw,dark,bg,false,ix,iw,dx,dw,left);
     if(!distance_evidence(f,dx,cy+28,dw,bg,card)) return false;
-    std::vector<Column> columns(iw);
     const int threshold=(dark ? 255-bg : bg)*2/3;
     const bool right=card.direction==cp::kombi::DIR_RIGHT;
     // A wipe between two Dashboard positions can leave part of the old
     // arrow just outside this position. Inspect the combined icon band.
     const int first=dashboard ? 5+18 : cy+18, end=dashboard ? 55+18+88 : cy+96;
+    if(card.direction==cp::kombi::DIR_UTURN_LEFT || card.direction==cp::kombi::DIR_UTURN_RIGHT)
+        return return_shape(f,ix,iw,first,end,bg,card.direction==cp::kombi::DIR_UTURN_RIGHT);
+    std::vector<Column> columns(iw);
     for(int x=0;x<iw;++x) for(int y=first;y<end;++y) {
         const int luma=pixelLumaSat(f,ix+x,y,sat);
         if(sat<75 && (dark ? luma-bg : bg-luma)>threshold)

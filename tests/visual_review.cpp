@@ -111,6 +111,29 @@ void appearance(bool right, bool split) {
     }
 }
 
+void returning() {
+    for(bool split : {false,true}) for(bool right : {false,true}) {
+        Banner b(right,split);
+        b.returning(right,split);
+        f15_visual_begin(&review,1);
+        hidden(send(b,10),F15_VISUAL_WAITING,1210);
+        const auto v=send(b,11);
+        assert(v.status==F15_VISUAL_READY && v.bgra);
+        assert(v.direction==(right ? F15_VISUAL_UTURN_RIGHT : F15_VISUAL_UTURN_LEFT));
+        assert(v.layout==(split ? F15_VISUAL_DASHBOARD : F15_VISUAL_FULL));
+        assert(!std::strcmp(v.digits,"100") && !std::strcmp(v.unit,"m"));
+        assert(f15_visual_tick(&review,1210).direction==v.direction);
+        hidden(f15_visual_tick(&review,1211),F15_VISUAL_EXPIRED);
+        hidden(send(b,1220),F15_VISUAL_WAITING,2420);
+        Banner ordinary(right,split);
+        hidden(send(ordinary,1221),F15_VISUAL_WAITING,2421);
+        ready(send(ordinary,1222),1222,right,split);
+        // A corrupt status can never become an apparent ordinary right.
+        review.direction=-1;
+        hidden(f15_visual_tick(&review,1223),F15_VISUAL_ERROR);
+    }
+}
+
 void transitions() {
     Banner right, left(false), dash(false, true), blank;
     std::fill(blank.bytes.begin(), blank.bytes.end(), 0);
@@ -287,6 +310,7 @@ int main() {
     for (bool split : {false, true}) roundabout_pairs(split);
     for (bool right : {false,true}) for (bool split : {false,true}) appearance(right,split);
     for (bool right : {false,true}) for (bool split : {false,true}) obscured(right,split);
+    returning();
     transitions();
     unit_selection();
     bad_samples();
