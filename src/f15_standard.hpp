@@ -50,7 +50,7 @@ struct Reading {
     Tone tone = Tone::unknown;
 };
 
-enum class Phase { empty, checking, confirmed, history, map, oldMap, ended, error };
+enum class Phase { empty, checking, confirmed, history, map, oldMap, ended, error, late, unitConflict };
 struct Display {
     Phase phase = Phase::empty;
     Turn lastTurn = Turn::none, then = Turn::none;

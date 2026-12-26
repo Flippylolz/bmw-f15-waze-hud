@@ -339,9 +339,10 @@ NSImage *rendered(const uint8_t *bgra) {
         }
         return;
     }
-    if (view.phase == Phase::checking) {
+    if (view.phase == Phase::checking || view.phase == Phase::late || view.phase == Phase::unitConflict) {
         f15_visual_result first = {};
-        first.status = F15_VISUAL_WAITING;
+        first.status = view.phase == Phase::late ? F15_VISUAL_STALE :
+                       view.phase == Phase::unitConflict ? F15_VISUAL_UNIT_CONFLICT : F15_VISUAL_WAITING;
         [self show:first];
         return;
     }
@@ -558,9 +559,9 @@ NSImage *rendered(const uint8_t *bgra) {
     _page.stringValue = [NSString stringWithFormat:@"Page %u of %u    ·    %u group%@",
         1+first/limit, (trial.size+limit-1)/limit, trial.size, trial.size == 1 ? @"" : @"s"];
     _footnote.stringValue = trial.unlisted
-        ? [NSString stringWithFormat:@"%u extra frames included only in totals. Starting a new test clears the readings.", trial.unlisted]
-        : [NSString stringWithFormat:@"%@   ·   Unit conflicts %u   ·   Start notices %u   ·   Last picture %.2f s   ·   Longest gap %u ms",
-           trial.units == Units::metric ? @"m / km" : @"ft / yd / mi", trial.conflicts, trial.restarts,
+        ? [NSString stringWithFormat:@"%u extra frames in totals only.   Unit conflicts %u   ·   Late frames %u", trial.unlisted, trial.conflicts, trial.late]
+        : [NSString stringWithFormat:@"%@  ·  Unit conflicts %u  ·  Late frames %u  ·  Start notices %u  ·  Last picture %.2f s  ·  Longest gap %u ms",
+           trial.units == Units::metric ? @"m / km" : @"ft / yd / mi", trial.conflicts, trial.late, trial.restarts,
            trial.lastMs / 1000., trial.maxGap];
     if (_comparing) {
         const auto totals = trial.counts();
@@ -624,6 +625,10 @@ NSImage *rendered(const uint8_t *bgra) {
             ink = 0xF0BE7A;
         } else if (o.phase == Phase::checking) {
             state = @"Checking";
+        } else if (o.phase == Phase::late) {
+            state = @"Late frame";
+        } else if (o.phase == Phase::unitConflict) {
+            state = @"Units differ";
         } else if (o.phase == Phase::map) {
             state = @"Map only";
         }

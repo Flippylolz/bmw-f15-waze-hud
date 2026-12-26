@@ -5,8 +5,6 @@ import json
 import os
 from pathlib import Path
 import platform
-import posixpath
-import re
 import runpy
 import struct
 import subprocess
@@ -20,6 +18,7 @@ INSTALLER = TOOLS / "bench_install.py"
 CHECKER = TOOLS / "bench_check.py"
 RULES = runpy.run_path(str(INSTALLER))
 require = RULES["require"]
+package_guide = runpy.run_path(str(TOOLS / "package_guides.py"))["package_guide"]
 
 
 def inputs():
@@ -78,26 +77,10 @@ def assemble():
     require(arch in cpu)
     files = inputs()
     data = {name: read(path) for name, path in files.items()}
-    # Markdown is installed in one directory. Keep bundled licenses and
-    # headers reachable offline. Unbundled paths refer to the matching
-    # source tree, which can differ from public main for local builds.
     by_path = {path.relative_to(ROOT).as_posix(): name for name, path in files.items()}
-    public_main = "https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/"
     for doc, path in files.items():
-        if not doc.endswith(".md"):
-            continue
-        folder = path.parent.relative_to(ROOT).as_posix()
-
-        def link(match):
-            label = match[1]
-            name, anchor, section = match[2].partition("#")
-            target = posixpath.normpath(name[1:] if name.startswith("/") else posixpath.join(folder, name))
-            if target in by_path:
-                return f"[{label}]({by_path[target]}{anchor}{section})"
-            require((ROOT / target).is_file() and not target.startswith(("/", "../")))
-            return f"{label} (matching source `{target}{anchor}{section}`)"
-        text = data[doc].decode().replace("](" + public_main, "](/")
-        data[doc] = re.sub(r"\[([^\]\n]+)\]\((?!https?://|#)([^)]+)\)", link, text).encode()
+        if doc.endswith(".md"):
+            data[doc] = package_guide(ROOT, path, data[doc], by_path, require)
     programs = (data["f15-receiver"], data["f15-card"])
     library = data["libf15_carplay.a"]
     build = runpy.run_path(str(TOOLS / "build_id.py"))["build_id"]()

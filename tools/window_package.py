@@ -4,6 +4,7 @@ from io import BytesIO
 from pathlib import Path
 import plistlib
 import re
+import runpy
 import subprocess
 import tempfile
 import zipfile
@@ -12,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 APPS = (("F15 Window Review", "f15-window", "Info.plist"),
         ("F15 Synthetic Window", "f15-window-fixture", "Fixture.plist"))
 ARCHES = ("arm64", "x86_64")
+package_guide = runpy.run_path(str(ROOT / "tools/package_guides.py"))["package_guide"]
 
 
 def require(ok):
@@ -64,11 +66,16 @@ def bundle(folder, title, name, plist):
     (resources / "WINDOW_REVIEW.md").write_bytes(checked(ROOT / "docs" / "WINDOW_REVIEW.md"))
     if name == "f15-window":
         (resources / "Synthetic.req").write_bytes(fixture_rule(folder / "F15 Synthetic Window.app"))
-        (resources / "SOURCES.md").write_bytes(checked(ROOT / "SOURCES.md"))
+        by_path = {"docs/WINDOW_REVIEW.md": "WINDOW_REVIEW.md", "SOURCES.md": "SOURCES.md"}
         for vendor, prefix, names in (("ftojke", "WAZE", ("LICENSE", "FONT-LICENSE", "NOTICE")),
                                       ("f15", "F15", ("LICENSE", "NOTICE"))):
             for file in names:
-                (resources / (prefix + "-" + file)).write_bytes(checked(ROOT / "vendor" / vendor / file))
+                original = ROOT / "vendor" / vendor / file
+                local = prefix + "-" + file
+                (resources / local).write_bytes(checked(original))
+                by_path[original.relative_to(ROOT).as_posix()] = local
+        sources = ROOT / "SOURCES.md"
+        (resources / sources.name).write_bytes(package_guide(ROOT, sources, checked(sources), by_path, require))
         glyphs = checked(ROOT / "vendor/f15/src/hudglyphs.h")
         notice, separator, _ = glyphs.partition(b"#pragma once")
         require(separator and b"Permission to use" in notice)

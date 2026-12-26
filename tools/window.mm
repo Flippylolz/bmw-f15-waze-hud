@@ -409,7 +409,9 @@ void menu() {
             !f15standard::accepts(_trial.units, reading.card.unit);
         if (conflict) reading = {{}, f15standard::Trace::ambiguous};
         _standard.push(_now(), stamp, reading);
-        if (conflict && _standard.checked != before) ++_trial.conflicts;
+        // A late frame is already unusable, regardless of its units.
+        if (conflict && _standard.checked != before && _standard.view.phase == f15standard::Phase::empty)
+            _standard.view.phase = f15standard::Phase::unitConflict;
     } catch (...) {
         _standard.end(f15standard::Phase::error);
     }

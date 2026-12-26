@@ -39,7 +39,7 @@ struct Trial {
     static constexpr unsigned capacity = 240;
     Row rows[capacity]{};
     unsigned size = 0, pictures = 0, confirmed = 0, reminders = 0, maps = 0;
-    unsigned dashboard = 0, expiries = 0, restarts = 0, unlisted = 0, conflicts = 0;
+    unsigned dashboard = 0, expiries = 0, restarts = 0, unlisted = 0, conflicts = 0, late = 0;
     unsigned lastMs = 0, maxGap = 0;
     f15standard::Units units = f15standard::Units::metric;
     bool separate = false, demo = false, native = false;
@@ -87,7 +87,9 @@ struct Trial {
         } else if (result.status == F15_VISUAL_WAITING) {
             view.phase = Phase::checking;
         } else if (result.status == F15_VISUAL_UNIT_CONFLICT) {
-            ++conflicts;
+            view.phase = Phase::unitConflict;
+        } else if (result.status == F15_VISUAL_STALE) {
+            view.phase = Phase::late;
         }
         record(view, at, delay);
     }
@@ -110,6 +112,10 @@ private:
             ++reminders;
         } else if (view.phase == Phase::map) {
             ++maps;
+        } else if (view.phase == Phase::unitConflict) {
+            ++conflicts;
+        } else if (view.phase == Phase::late) {
+            ++late;
         }
         if (pictures > 1) maxGap = std::max(maxGap, at - lastMs);
         lastMs = at;

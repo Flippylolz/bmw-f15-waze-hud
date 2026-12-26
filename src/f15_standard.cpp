@@ -731,13 +731,21 @@ void Session::dashboard(Trace trace) {
 void Session::push(uint64_t now, uint64_t captured, const Reading &reading) {
     tick(now);
     if (!start) return;
-    if (captured <= start || captured > now || captured < last || now - captured >= F15_VISUAL_AGE_MS) {
+    if (captured <= start || captured > now || captured < last) {
         clear();
         return;
     }
     if (captured == last) return;
     last = captured;
     ++checked;
+    // Count each advancing, in-session timestamp exactly once, even
+    // when the frame already missed its deadline. Never count duplicates
+    // or let a late frame contribute a symbol, a unit or history.
+    if (now - captured >= F15_VISUAL_AGE_MS) {
+        clear();
+        view.phase = Phase::late;
+        return;
+    }
     withdraw();
     if (reading.map == Trace::ambiguous) return clear();
     expires = last + F15_VISUAL_AGE_MS;

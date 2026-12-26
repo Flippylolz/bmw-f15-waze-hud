@@ -536,6 +536,52 @@ void maskedDistance() {
                 }
 }
 
+// The generated 24 s Mac example is also a timed regression. Score
+// every observation against the storyboard, including the first frame
+// after a layout change and the 120 m to 100 m update in full screen.
+void demoReplay() {
+    using f15standard::Tone;
+    const uint64_t origin = 10000;
+    session.begin(origin);
+    unsigned matches = 0, reminders = 0, maps = 0, blanks = 0;
+    for (unsigned ms = 250; ms < standard_drawing::duration; ms += 250) {
+        image.example(ms);
+        const auto now = origin + ms;
+        session.push(now, now, f15standard::read(image.v));
+        const auto &v = session.view;
+        const bool night = ms >= 6000 && ms < 21000;
+        const bool hidden = ms >= 12000 && ms < 15000;
+        assert(v.tone == (hidden ? Tone::unknown : (night ? Tone::dark : Tone::light)));
+        if (ms == 250 || ms == 3000 || ms == 15000 || ms == 21000) {
+            expect(ms == 250 ? Phase::empty : Phase::checking);
+            ++blanks;
+        } else if (ms < 3000) {
+            expect(Phase::map);
+            ++maps;
+        } else if ((ms >= 9000 && ms < 15000) || ms == 18000 || ms == 19500) {
+            expect(Phase::history);
+            assert(v.lastTurn == (ms < 15000 ? Turn::right : Turn::uLeft));
+            assert(now - v.seenAt == (ms < 15000 ? ms - 8750 : 250));
+            ++reminders;
+        } else {
+            expect(Phase::confirmed);
+            const bool returning = ms >= 15000 && ms < 21000;
+            const int direction = ms < 9000 ? F15_VISUAL_RIGHT :
+                                  returning ? F15_VISUAL_UTURN_LEFT : F15_VISUAL_LEFT;
+            const bool widget = returning && ms < 18000;
+            assert(v.full.direction == direction && v.full.expires_ms == now + 1200);
+            assert(v.full.layout == (widget ? F15_VISUAL_DASHBOARD : F15_VISUAL_FULL));
+            assert(!std::strcmp(v.full.digits, returning && ms < 19500 ? "120" : "100"));
+            assert(!std::strcmp(v.full.unit, "m"));
+            ++matches;
+        }
+    }
+    assert(session.checked == 95 && matches == 55 && reminders == 26 && maps == 10 && blanks == 4);
+    session.end();
+    expect(Phase::ended);
+    std::puts("Automatic demo. 95 pictures, 55 exact, 26 dated reminders, 10 map only, 4 blank.");
+}
+
 void expiryRecovery() {
     // All times are source clock milliseconds. A slow callback gets only
     // the remainder of the original 1.2 s, even without an intervening tick.
@@ -826,7 +872,11 @@ void sequence() {
     push(500, turn);
     push(630, turn);
     session.push(base + 2001, base + 801, turn);
-    expect(Phase::empty);
+    expect(Phase::late);
+    assert(session.checked == 5 && session.last == base + 801);
+    session.push(base + 2002, base + 801, turn);
+    expect(Phase::late);
+    assert(session.checked == 5 && !session.expires && session.turn == Turn::none);
     push(2400, turn);
     push(2600, turn);
     session.push(base + 2800, base + 2801, turn);
@@ -920,6 +970,7 @@ int main() {
     switchFragments();
     maskedDistance();
     expiryRecovery();
+    demoReplay();
     appSwitch();
     checkDashboardCards();
     std::puts("Standard display passed. Card positions, split map, app switches, expiry and recovery.");

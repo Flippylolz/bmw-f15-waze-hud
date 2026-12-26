@@ -419,12 +419,14 @@ void standardController(TestController *app) {
     std::memset(picture.v,0,sizeof picture.v);
     picture.example(4000);
     push();push(0);push();
+    assert([p.heading.stringValue isEqual:@"Check Waze units"]);
     assert(!p.picture.image && !p.counts[1].integerValue && !p.counts[2].integerValue);
     [app stop:nil];
     [app readings:nil];
     history = (F15ResultsPanel *)app.window.contentView;
     assert([history.footnote.stringValue containsString:@"ft / yd / mi"]);
     assert([history.footnote.stringValue containsString:@"Unit conflicts 2"]);
+    assert([history.rows[0][2].stringValue isEqual:@"Units differ"]);
     [app back:nil];
     select();
     assert(!p.units.hidden && p.units.selectedSegment==0);
@@ -452,6 +454,54 @@ void standardController(TestController *app) {
         assert(!p.picture.image && p.counts[1].integerValue==count);
     }
     [app stop:nil];
+    // Identical aged observations on both capture paths must be visible
+    // as blanks in the results, even if a run never gets a usable frame.
+    for (bool standard : {false,true}) for (bool wrongUnits : {false,true}) {
+        if (standard) select();
+        else { [app choose:nil]; ready(1440,540,2); }
+        p.units.selectedSegment=wrongUnits ? 1 : 0;
+        [app testStandard:nil];
+        picture.example(4000);
+        const auto delayed = [&](unsigned lag) {
+            input(standard ? 1520 : 1440, standard ? 1416 : 540, SCFrameStatusComplete,
+                  0,0,true,receive,now-lag,standard ? picture.v : nullptr);
+        };
+        now += 1400;
+        for (int n=1;n<=5;++n) {
+            delayed(1200);
+            assert(!p.picture.image && [p.heading.stringValue isEqual:@"Late picture"]);
+            delayed(1200);
+            delayed(1210);
+            assert(p.counts[0].integerValue==n && !p.counts[1].integerValue);
+            if (n<5) now+=180;
+        }
+        [app stop:nil];
+        assert(!p.results.hidden);
+        [app readings:nil];
+        history = (F15ResultsPanel *)app.window.contentView;
+        assert([history.summary.stringValue containsString:@"5 checked"] &&
+               [history.summary.stringValue containsString:@"5 blank"]);
+        assert([history.rows[0][2].stringValue isEqual:@"Late frame"]);
+        assert([history.rows[0][5].stringValue isEqual:@"1200 ms"]);
+        assert([history.footnote.stringValue containsString:@"Late frames 5"]);
+        if (standard && wrongUnits) snapshot(history,@"LateResults");
+        assert([history.footnote.stringValue containsString:@"Unit conflicts 0"]);
+        assert([history.footnote.stringValue containsString:@"Longest gap 180 ms"]);
+        [app compare:history.compare];
+        assert(![history.ratings[0] selectItemWithTag:f15results::Stale]);
+        assert([history.ratings[0] selectItemWithTag:f15results::Missed]);
+        [app back:nil];
+        if (wrongUnits) continue;
+        if (standard) select();
+        else { [app choose:nil]; ready(1440,540,2); p.units.selectedSegment=0; }
+        [app testStandard:nil];
+        now+=1400;
+        delayed(1200); delayed(1199);
+        assert(!p.picture.image && [p.counter.stringValue isEqual:@"1 of 2"]);
+        delayed(10);
+        assert(p.picture.image && p.counts[0].integerValue==3 && p.counts[1].integerValue==1);
+        [app stop:nil];
+    }
     // Both samples pass at recognition, but the second expires before the
     // screen refresh. The preview and report must both show zero matches.
     select();[app testStandard:nil];

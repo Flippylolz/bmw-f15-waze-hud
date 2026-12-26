@@ -3,6 +3,7 @@ from hashlib import sha256
 from pathlib import Path
 from unittest.mock import patch
 import plistlib
+import re
 import runpy
 import subprocess
 import tempfile
@@ -50,10 +51,19 @@ def check():
                 for notice in ("Synthetic.req", "F15-LICENSE", "F15-NOTICE", "WAZE-LICENSE", "WAZE-NOTICE",
                                "WAZE-FONT-LICENSE", "MAPBOX-NOTICE", "SOURCES.md"):
                     assert archive.read(prefix + "Resources/" + notice)
+                credits = archive.read(prefix + "Resources/SOURCES.md").decode()
+                assert "matching source `vendor/f15/src/hudglyphs.h`" in credits
+                assert "/bmw-f15-waze-hud/blob/main/" not in credits
+                local = re.findall(r"\]\((?!https?://|#)([^)]+)\)", credits)
+                assert {"F15-LICENSE", "WAZE-NOTICE"} <= set(local)
+                for target in local:
+                    assert archive.read(prefix + "Resources/" + target.split("#")[0])
         assert len(ids) == 2
         assert sorted(f.filename for f in archive.infolist() if f.external_attr >> 16 == 0o100755) == sorted(executables)
         assert all(f.filename.startswith(root) and ".." not in Path(f.filename).parts for f in archive.infolist())
 
+    for broken in (b"[file](../outside)", b"[file](docs/missing-guide.md)"):
+        rejected(lambda: PACK["package_guide"](ROOT, ROOT / "SOURCES.md", broken, {}, PACK["require"]))
     state = PACK["assemble"].__globals__
     one = b"CDHash=" + b"0" * 40 + b"\n"
     for response in (b"", one, one + one, b"CDHash=" + b"z" * 40):
