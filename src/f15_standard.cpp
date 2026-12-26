@@ -44,6 +44,96 @@ Tone mapTone(const FrameView &frame) {
     return Tone::unknown;
 }
 
+// During an app switch the old card can remain perfectly legible while
+// a second symbol slides in, partly faded or covered across the middle.
+// Compare sparse inner and outer silhouettes in the *existing* icon box.
+// The only possible effect is to withdraw the older card. No pixels or
+// direction leave this check and it never searches the map or any text.
+double bendEdge(double x, double y) {
+    // At Standard scale the straight entry joins a quarter circle and
+    // short horizontal shaft. The point is on the left before reflection.
+    const double arc = std::hypot(std::max(x - 61., 0.), std::min(y - 67., 0.)) - 33.;
+    const double path = std::hypot(arc, std::max({45. - x, y - 96., 0.})) - 5.;
+    const double tip = std::max(x - 48., std::abs(y - 34.) - .88 * (x - 27.));
+    return std::min(path, tip);
+}
+
+// Sample every third pixel. 43 columns fit in one word. A single
+// registration must account for both the core and the surrounding space.
+constexpr int cols = 43, rows = 37;
+static_assert(primary.w == 128 && primary.h == 112, "Standard icon grid");
+struct Fragment {
+    uint64_t core[rows]{}, outer[rows]{};
+    Fragment(bool back, bool right, double scale) {
+        for (int j = 0; j < rows; ++j) {
+            for (int i = 0; i < cols; ++i) {
+                const double x = 64 + (right ? -1 : 1) * (3 * i - 63) / scale;
+                const double y = 56 + (3 * j - 55) / scale;
+                const double edge = back ? f15card::detail::return_edge(x, y) : bendEdge(x, y);
+                core[j] |= uint64_t(edge < -2.25) << i;
+                outer[j] |= uint64_t(edge <= 4.5) << i;
+            }
+        }
+    }
+};
+
+bool incomingFragment(const FrameView &f, Box box, int bg) {
+    const bool light = bg < 128;
+    const int range = light ? 255 - bg : bg;
+    uint64_t observed[rows]{};
+    unsigned mass = 0;
+    for (int j = 0; j < rows; ++j) {
+        for (int i = 0; i < cols; ++i) {
+            int sat;
+            const int lum = cp::waze::detail::pixelLumaSat(f, box.x + 1 + 3 * i, box.y + 1 + 3 * j, sat);
+            if (sat < 75 && (light ? lum - bg : bg - lum) * 3 >= range) {
+                observed[j] |= uint64_t(1) << i;
+                ++mass;
+            }
+        }
+    }
+    if (mass < 65 || mass > 650) return false;
+    static const Fragment patterns[] = {
+        {true, false, 1}, {true, true, 1}, {false, false, 1}, {false, true, 1},
+        {true, false, .91}, {true, true, .91}, {false, false, .91}, {false, true, .91},
+        {true, false, 1.09}, {true, true, 1.09}, {false, false, 1.09}, {false, true, 1.09}
+    };
+    constexpr uint64_t all = (uint64_t(1) << cols) - 1;
+    // Allow a slide of 51 by 12 pixels. Ignore any leading edge of a
+    // label entering from the right, but count all other unrelated ink.
+    for (int dx = -17; dx <= 17; ++dx) {
+        auto shifted = [dx](uint64_t bits) { return (dx < 0 ? bits << -dx : bits >> dx) & all; };
+        const uint64_t available = shifted(all);
+        const uint64_t area = (uint64_t(1) << std::min(cols, 48 + dx)) - 1;
+        uint64_t aligned[rows];
+        int visible = 0;
+        for (int j = 0; j < rows; ++j) {
+            aligned[j] = shifted(observed[j]);
+            visible += __builtin_popcountll(observed[j] & area);
+        }
+        for (const auto &p : patterns) {
+            for (int dy = -4; dy <= 4; ++dy) {
+                int missingEnds = 0, need = 0, matched = 0, found = 0, tail = 0;
+                for (int y = std::max(0, -dy); y < std::min(rows, rows - dy); ++y) {
+                    const uint64_t row = aligned[y + dy];
+                    const uint64_t core = available & p.core[y];
+                    need += __builtin_popcountll(core);
+                    matched += __builtin_popcountll(row & core);
+                    found += __builtin_popcountll(row & p.outer[y]);
+                    if (y < 13 || y >= 24) missingEnds += __builtin_popcountll(core & ~row);
+                    if (y >= 27) tail += __builtin_popcountll(row & core);
+                }
+                // Require a substantial entry leg. A reply icon or a
+                // horizontal arrow can otherwise resemble a clipped turn.
+                if (missingEnds <= 6 && tail >= 6 && matched >= 52 &&
+                    100 * matched >= 76 * need && 100 * found >= 99 * visible)
+                    return true;
+            }
+        }
+    }
+    return false;
+}
+
 // During a slide the tip or the entry stem may lie outside the widget.
 // Look for the visible part of a turn in either orientation. A fragment
 // can only veto an older card. It supplies neither a direction nor text.
@@ -454,7 +544,9 @@ Reading read(const uint8_t (&pixels)[bytes]) {
     const FrameView widget(pixels + imageBytes, width, widgetHeight, width * 4, cp::waze::FMT_BGRX);
     const Turn side = arrow(widget, primary);
     if (side != Turn::none) {
-        if (top != Turn::none || bottom != Turn::none || !probe.widgetAnchor())
+        if (top != Turn::none || bottom != Turn::none || !probe.widgetAnchor() ||
+            incomingFragment(card, primary, background(card, primary)) ||
+            incomingFragment(card, lower(primary), background(card, lower(primary))))
             return {{}, Trace::ambiguous};
         return atPosition(widget, false, side, tone, true);
     }
@@ -476,7 +568,8 @@ Reading read(const uint8_t (&pixels)[bytes]) {
             if (returnShape(widget, primary, bg, false, mode) || returnShape(widget, primary, bg, true, mode))
                 return {{}, Trace::ambiguous};
         bool fragment = false;
-        if (curved(widget, primary, 126, bg, &fragment) != Turn::none || fragment)
+        if (curved(widget, primary, 126, bg, &fragment) != Turn::none || fragment ||
+            incomingFragment(widget, primary, bg))
             return {{}, Trace::ambiguous};
         return atPosition(card, bottom != Turn::none, top != Turn::none ? top : bottom, tone);
     }

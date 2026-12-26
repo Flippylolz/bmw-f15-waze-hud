@@ -11,10 +11,11 @@ To check against the separately extracted SDK, copy `tests/owner_trace.c` and `t
 ```sh
 cc -std=c99 -O2 -Wall -Wextra -Werror -pedantic-errors -I"$BENCH" -c owner_trace.c -o owner_trace.o
 c++ owner_trace.o "$BENCH/libf15_carplay.a" -o owner_trace
+./owner_trace --check-clocks
 python3 -I -B owner_trace.py .
 ```
 
-The client accepts standard input only. This generated example includes a carried turn, a different hidden maneuver, expiry at 55 + 1,200 ms and a fresh pair after permission returns.
+The timing check exercises the C99 header helpers and the linked SDK across a closed session and the 1,200 ms boundary. It reads no input and exits silently on success. The trace client accepts standard input only. This generated example includes a carried turn, a different hidden maneuver, expiry at 55 + 1,200 ms and a fresh pair after permission returns.
 
 ```sh
 ./owner_trace --require-hidden-change <<'TRACE'

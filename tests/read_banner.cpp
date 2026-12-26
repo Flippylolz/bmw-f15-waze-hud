@@ -151,6 +151,89 @@ void four_digit_labels() {
     reject(b);
 }
 
+void competing_distances() {
+    // When the second layout loses its symbol, the pinned reader can
+    // still confirm the old card. The intact distance alone must veto it.
+    for(int top:{0,5,19,37,55}) for(bool dark:{true,false}) {
+        if(!top && !dark) continue;
+        const int x=top ? 880 : 122, y=top ? top : 12;
+        Banner b(true,!top,7),other(false,top!=0);
+        if(top==5 || top==37) b.returning(true,false);
+        const int bg=dark ? 0 : 255;
+        for(int j=0;j<(top ? 144 : 167);++j) for(int i=0;i<(top ? 542 : 487);++i) {
+            const int lum=other.data()[((top ? 19 : 12)+j)*other.stride+4*(x+i)];
+            const bool ink=top ? lum==0 : lum==255;
+            std::memset(b.data()+(y+j)*b.stride+4*(x+i),ink && i>=106 ? 255-bg : bg,3);
+        }
+        const cp::waze::FrameView frame(b.data(),1440,540,b.stride,cp::waze::FMT_BGRX);
+        assert(f15card::detail::competing_distance(frame,top));
+        reject(b);
+
+        // A shifted row on its own cannot present a turn. A caption
+        // below the row cannot withdraw an intact full-screen cue.
+        if(top==5 && !dark) {
+            Banner alone=b;
+            for(int j=0;j<180;++j)
+                std::memset(alone.data()+j*alone.stride+4*122,128,4*487);
+            reject(alone);
+            Banner caption=b;
+            for(int j=28;j<96;++j)
+                std::memset(caption.data()+(y+j)*caption.stride+4*(x+106),255,4*364);
+            for(int j=0;j<37;++j)
+                std::memcpy(caption.data()+(y+104+j)*caption.stride+4*(x+106),
+                            other.data()+(19+34+j*49/37)*other.stride+4*(x+106),4*364);
+            Reading out;
+            assert(read_banner(caption.data(),1440,540,caption.stride,out));
+            assert(out.layout==0 && out.direction==cp::kombi::DIR_UTURN_RIGHT);
+        }
+        for(int j=38;j<84;++j) for(int i=34;i<45;++i)
+            std::memset(b.data()+(y+j)*b.stride+4*(x+i),dark ? 100 : 155,3);
+        reject(b);
+        if(top) continue;
+
+        // Benign material at the same origin. A coloured edge, a
+        // varying background or a small caption cannot prove a second row.
+        auto pixel=[&](int i,int j) { return b.data()+(y+j)*b.stride+4*(x+i); };
+        auto veto=[&]() { return f15card::detail::competing_distance(frame,0); };
+        pixel(106,28)[0]=100;
+        assert(!veto());
+        std::memset(pixel(106,28),0,3);
+        std::memset(pixel(122,28),60,3);
+        assert(!veto());
+        std::memset(pixel(122,28),0,3);
+        const auto label=b.bytes;
+        auto reset=[&]() { std::copy(label.begin(),label.end(),b.bytes.begin()); };
+        auto erase=[&](int a,int last) {
+            for(int j=28;j<96;++j) std::memset(pixel(a,j),0,4*(last-a));
+        };
+        erase(240,320); // No unit.
+        assert(!veto());
+        reset();
+        erase(106,320);
+        for(int j=28;j<96;++j)
+            std::memcpy(pixel(118,j),other.data()+(y+j)*other.stride+4*(x+190),4*130);
+        assert(!veto()); // Zero metres.
+        reset();
+        for(int j=35;j<82;++j) for(int i=110;i<113;++i) pixel(i,j)[1]=250;
+        assert(!veto()); // Extra coloured stroke.
+        erase(106,320);
+        for(int j=42;j<82;++j) std::memset(pixel(119,j),255,4*5);
+        assert(!veto()); // A vertical bar lacks the rest of the label.
+        // Shift a tall stroke into each neighbouring band.
+        erase(106,320);
+        for(int j=50;j<88;++j) std::memset(pixel(119,j),255,4*5);
+        assert(!veto());
+        erase(106,320);
+        for(int j=31;j<69;++j) std::memset(pixel(119,j),255,4*5);
+        assert(!veto());
+        for(int j=31;j<51;++j) std::memset(pixel(119,j),0,4*5);
+        assert(!veto());
+        Reading out;
+        assert(read_banner(b.data(),1440,540,b.stride,out));
+        assert(out.layout==1 && out.direction==7);
+    }
+}
+
 void dashboard_transitions() {
     // Both positions can independently say "10 m" after a stripe hides
     // the centre of the last zero. Even an agreeing pair must stay blank.
@@ -572,6 +655,7 @@ int main() {
     dark_dashboard(true);
     returning();
     four_digit_labels();
+    competing_distances();
     dashboard_transitions();
     impostors(false);
     impostors(true);

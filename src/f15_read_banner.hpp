@@ -261,6 +261,44 @@ inline bool distance_evidence(const cp::waze::FrameView& f,int x,int y,int w,int
     return true;
 }
 
+// During a layout change the new card can lose its icon before its
+// distance. Only veto an otherwise complete cue. The opposite layout's
+// fixed numeric strip can never supply a maneuver or a distance to show.
+inline bool competing_distance(const cp::waze::FrameView& f,int dashboard) {
+    using namespace cp::waze;
+    using namespace cp::waze::detail;
+    const int x=(dashboard ? 880 : 122)+106, y=(dashboard ? dashboard : 12)+28;
+    const int w=364;
+    int sat;
+    const int bg=pixelLumaSat(f,x,y,sat);
+    if(dashboard ? (bg>115 && bg<135) : bg>38) return false;
+    // Require a quiet backing and full-size leading numerals. Small
+    // subheadings, map labels and horizontal controls are common here.
+    for(int j:{0,strip_height-1}) for(int i=0;i<w;i+=16) {
+        const int lum=pixelLumaSat(f,x+i,y+j,sat);
+        if(sat>=75 || std::abs(lum-bg)>28) return false;
+    }
+    const bool dark=bg<128;
+    const int threshold=(dark ? 255-bg : bg)/2;
+    int first=strip_height,last=-1;
+    for(int j=0;j<strip_height;++j) for(int i=0;i<60;++i) {
+        const int lum=pixelLumaSat(f,x+i,y+j,sat);
+        if(sat<75 && (dark ? lum-bg : bg-lum)>threshold) {
+            first=std::min(first,j);
+            last=j;
+        }
+    }
+    // The usual baseline is 54 pixels into the strip. A lower Dashboard
+    // position can otherwise overlap a different row in a higher tile.
+    if(last-first+1<36 || first>20 || std::abs(last-53)>8) return false;
+    ParsedBanner row;
+    const auto text=ocrLine(f,x,y,w,strip_height,dark,bg,kDistTemplates,kDistCount,
+                            false,row.dist_score);
+    // A clear decimal and unit can score below the 0.80 publication gate.
+    return row.dist_score>=0.70f && parseDistance(text,row.dist_text,row.unit,row.distance_m) &&
+           distance_matches(row) && distance_evidence(f,x,y,w,bg,row,32);
+}
+
 // A returning arrow has a semicircular bend and a separate downward
 // point on one stem. Positive recognition tests both the interior and
 // the clear space around the silhouette in local 84-unit coordinates.
@@ -347,7 +385,8 @@ inline bool read_banner(const unsigned char *bgra,int width,int height,int strid
     // conflicting read (including a second layout) vetoes this picture.
     cp::waze::ParsedBanner card;
     bool confirmed=false;
-    for(int top:{0,19,55,37,5}) {
+    const int positions[]={0,19,55,37,5};
+    for(int top:positions) {
         cp::waze::ParsedBanner next;
         const bool parsed=top
             ? cp::waze::detail::tryReadCard(frame,1,880,top,542,144,false,next)
@@ -360,6 +399,8 @@ inline bool read_banner(const unsigned char *bgra,int width,int height,int strid
             confirmed=true;
     }
     if(!confirmed) return false;
+    for(int top:positions)
+        if(bool(top)!=bool(card.layout) && detail::competing_distance(frame,top)) return false;
 
     // Do not export street text, lane details, thumbnails or previous results.
     Reading reading={card.direction,0,card.unit,card.distance_m,card.layout,{0}};

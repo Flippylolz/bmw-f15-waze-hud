@@ -108,6 +108,12 @@ The reader checks the full-screen card and all four [Dashboard positions in RC7]
 
 An earlier reader could turn a damaged **100 m** into **10 m** when the last zero was partly covered. The new check counts separate visible characters in the distance line and rejects unusually large gaps. It inspects the full Dashboard arrow area for an extra stem or part of another arrow during transitions. This can leave a legible turn blank, for example when letters touch.
 
+### Check a change of layout
+
+A second layout can lose its symbol during a transition while its distance remains visible. After a successful native read, the reader checks only the opposite layout's defined distance strips. A full-size numeral row, correct baseline and unit, permitted contrast and plausible character shapes can veto the whole picture. A score of 0.70 can **withdraw** a conflicting reading. Publishing still needs at least 0.80 and the complete symbol and label tests. An unrelated large distance-like control can suppress a legitimate turn.
+
+A fully erased leading digit can be indistinguishable from a genuine shorter distance. A damaged second layout can leave the first one readable. For any provider implementation, independently withdraw visibility during uncertain transitions, incomplete presentation or partial coverage. Reconfirm after the layout has settled. Never renew a display lease from a carried cue.
+
 ### Check the individual characters
 
 Two identical readings can both be wrong. On synthetic Dashboard cards the earlier reader sometimes read **30 m** as **80 m**, or **1 mi** with a clipped last letter as **1 m**. The desktop reader now rejects incomplete unit fragments and digits that touch the top or bottom of the strip. Each numeral must have the expected number of enclosed spaces, with a central loop for zero. Repeated digits must have matching strokes in both directions. Edges can move one column horizontally when text falls between pixels. These checks also apply to high scores. They can suppress some correct distances, particularly on fonts with different digit shapes.

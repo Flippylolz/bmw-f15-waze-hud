@@ -262,9 +262,36 @@ static int summary(void) {
     return findings || !local || (expect_change && !hidden_changes);
 }
 
+/* The public headers emit independent C99 implementations of these
+   clock checks. Exercise them against the matching flat library before
+   trusting traces from another build. No messages leave this process. */
+static void check_clocks(void) {
+    static f15_card card;
+    static f15_provider provider;
+    const f15_card_frame prefix = {9, 100, 103, 1, 1, 1, 1440, 540, 5760};
+    const f15_rx_route route = {{9, 100, F15_RX_STREAM}, F15_RX_WAZE, 1};
+    require(f15_rx_fresh(1299, 100) && !f15_rx_fresh(1300, 100));
+    require(!f15_rx_fresh(100, 101) && !f15_rx_fresh(100, 0));
+    require(!f15_card_advances(&card, &prefix));
+    require(f15_card_open_units(&card, 9, F15_CARD_METRIC));
+    require(f15_card_advances(&card, &prefix) && !f15_card_deadline(&card));
+    require(f15_card_stop(&card, F15_READ_END).display.clear);
+    require(!f15_card_advances(&card, &prefix));
+    f15_provider_result r = f15_provider_open(&provider, 100, &route, F15_RX_NORMAL, F15_RX_I420);
+    require(!f15_read_terminal(r.display.event) && r.wake_ms == 1300);
+    require(f15_provider_deadline(&provider) == r.wake_ms);
+    r = f15_provider_read(&provider, 1300, NULL, 0);
+    require(f15_read_terminal(r.display.event) && r.display.clear && !r.length);
+    require(!f15_provider_deadline(&provider));
+}
+
 int main(int argc, char **argv) {
     char line[MAX_LINE + 1], *fields[FIELDS];
     unsigned n, rows = 0;
+    if (argc == 2 && !strcmp(argv[1], "--check-clocks")) {
+        check_clocks();
+        return 0;
+    }
     expect_change = argc == 2 && !strcmp(argv[1], "--require-hidden-change");
     require(argc == 1 || expect_change);
     while ((n = read_row(fields, line))) {

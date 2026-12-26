@@ -176,6 +176,9 @@ def main(build, work, guide):
         totals.update({k: int(v) for k, v in (x.split("=") for x in lines[-1].split())})
         return totals
 
+    probe_clocks = subprocess.run([build / "owner_trace", "--check-clocks"], env=env,
+                                  stdin=subprocess.DEVNULL, capture_output=True, cwd=work, timeout=10)
+    assert probe_clocks.returncode == 0 and not probe_clocks.stdout and not probe_clocks.stderr
     probe(run)
     if guide:
         # Keep the published foreground → hidden example executable. A

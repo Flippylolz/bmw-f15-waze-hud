@@ -77,6 +77,12 @@ Reminders, map outlines and checking states have no live cue. They can count as 
 
 A route cancellation can look identical to switching apps when only window pixels are available. An amber arrow cannot establish that Waze is still guiding. Press **Stop** when the route ends. The reviewer never sends these reminders to a vehicle.
 
+### Card changes and overlap
+
+During a switch, two matching pictures can still contain the same old card. The Standard reader looks for a second turn outline in either card region, even if part of the incoming symbol is faded or covered. The native-size reader also checks for a competing full-size distance row. These extra checks can suppress a turn. They can never supply an instruction.
+
+If the view is moving, partially covered, cancelled or uncertain, count a displayed old instruction as stale. A complete loss of a character can create a different, perfectly legible distance. A clean-looking result or a small number of blanks does not prove that the correct maneuver was chosen. Always compare independently with Waze while parked.
+
 ### Automatic appearance
 
 The reader checks the brightness of the map separately from the contrast of the card. A black card can sit on a light map. The sun and moon indicate **Light map** and **Dark map**. **Day / night** means there is too little evidence to label the map. No switch, location permission, time zone or phone setting change is needed. Waze documents its [automatic dark-mode options](https://support.google.com/waze/answer/13772684?hl=en).

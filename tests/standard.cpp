@@ -431,6 +431,67 @@ void slidingDashboard() {
         }
 }
 
+// Faded arrows often fail the positive reader, even when the previous
+// card is still crisp. Withhold on either layout while the cards overlap.
+void switchFragments() {
+    using namespace f15standard;
+    const auto turn = [](bool back, bool right, int dy) {
+        if (back) image.returnTurn(right, dy);
+        else image.line(right, false, 0, 0, 0, dy);
+        label("120 m", dy);
+    };
+    for (bool toWidget : {false, true})
+        for (int level : {0, controlsShift})
+            for (bool back : {false, true})
+                for (bool right : {false, true})
+                    for (bool night : {false, true}) {
+                        reset();
+                        turn(toWidget ? back : !back, toWidget ? right : !right, 0);
+                        image.toWidget();
+                        turn(toWidget ? !back : back, toWidget ? !right : right, level);
+                        // Erase a band through the middle of the incoming
+                        // icon and reduce its contrast before the switch.
+                        const int dy = toWidget ? 0 : level;
+                        auto pixels = storage + (toWidget ? imageBytes : 0);
+                        for (int j = 0; j < primary.h; ++j)
+                            for (int i = 0; i < primary.w; ++i) {
+                                auto *q = pixels + 4 * (f15standard::width * (primary.y + dy + j) + primary.x + i);
+                                std::memset(q, j >= 48 && j < 58 ? 0 : q[0] * 5 / 9, 3);
+                            }
+                        if (night) image.tint(32, 224);
+                        else image.tint(236, 16);
+                        image.mapBackground(night);
+                        if (!toWidget) image.make(1, 501, 348, 0, night);
+                        const auto mixed = read(storage);
+                        assert(mixed.map == Trace::ambiguous && mixed.card.turn == Turn::none);
+                    }
+
+    // A bright panel or saturated artwork is insufficient. Neither a
+    // missing centre nor an extra branch is evidence of this silhouette.
+    const FrameView card(storage, 832, 656, 832 * 4, cp::waze::FMT_BGRX);
+    reset();
+    for (int j = 0; j < primary.h; ++j)
+        for (int i = 0; i < primary.w; ++i)
+            image.set(primary.x + i, primary.y + j, 255);
+    assert(!incomingFragment(card, primary, 0));
+    for (int j = 0; j < primary.h; ++j)
+        for (int i = 0; i < primary.w; ++i)
+            storage[4 * (832 * (primary.y + j) + primary.x + i)] = 0;
+    assert(!incomingFragment(card, primary, 0));
+    for (bool right : {false, true}) {
+        image.returnTurn(right);
+        for (int j = 39; j < 72; ++j)
+            for (int i = 0; i < primary.w; ++i)
+                image.set(primary.x + i, primary.y + j, 0);
+        assert(!incomingFragment(card, primary, 0));
+        image.returnTurn(right);
+        for (int j = 39; j < 72; ++j)
+            for (int i = 59; i < 69; ++i)
+                image.set(primary.x + i, primary.y + j, 255);
+        assert(!incomingFragment(card, primary, 0));
+    }
+}
+
 void maskedDistance() {
     for (bool right : {false, true})
         for (int level : {0, 154})
@@ -832,6 +893,7 @@ int main() {
     automatic();
     overlays();
     slidingDashboard();
+    switchFragments();
     maskedDistance();
     expiryRecovery();
     appSwitch();
