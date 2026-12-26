@@ -275,6 +275,33 @@ def measure_script(name, page):
     print(report, end="")
 
 
+def check_archive_modes(stage, archive, members, env):
+    """Use the same ten real objects under two different input permissions."""
+    release = stage / "build-release"
+    files = {f.name: f for f in release.rglob("*.o")}
+    baseline = archive.read_bytes()
+    for mode in (0o600, 0o644):
+        # The temporary parent is private regardless of the developer's mask.
+        with tempfile.TemporaryDirectory(prefix="ar-mode-", dir=stage) as folder:
+            temp = Path(folder)
+            inputs = []
+            for name in members:
+                if name.startswith("__.SYMDEF"):
+                    continue
+                obj = temp / name
+                shutil.copyfile(files[name], obj)
+                obj.chmod(mode)
+                inputs.append(obj)
+            command("make", "RELEASE=1", "D=" + temp.name,
+                    "CP_OBJECTS=" + " ".join(str(p.relative_to(stage)) for p in inputs),
+                    "carplay-lib", env=env)
+            require((temp / archive.name).read_bytes() == baseline, "SDK archive depends on object permissions")
+            require(all(p.stat().st_mode & 0o777 == mode and p.read_bytes() == files[p.name].read_bytes()
+                        for p in inputs), "archiving changed an input")
+            require(not list(temp.glob("cp-lib.*")), "archive staging left behind")
+    print("Release library matched all ten objects at 0600 and 0644. Input modes and bytes preserved.")
+
+
 def run():
     require(sys.platform == "darwin", "the complete gate needs the macOS fixtures and LLVM tools")
     require(not sys.flags.optimize, "Python assertions must be enabled")
@@ -315,6 +342,7 @@ def run():
                     ["f15_carplay_host.o", "f15_6wa.o", "f15_receiver_reader.o",
                      "f15_receiver_writer.o", "f15_provider.o", "f15_card.o", "f15_turn.o", "f15_delivery.o", "f15_banner_provider.o",
                      "f15_mac_decoder.o"], "unexpected SDK member")
+            check_archive_modes(stage, archive, members, env)
             redraw = stage / "build" / "redraw"
             (redraw / "fixtures").mkdir(parents=True)
             command(str(stage / "build" / "fixturegen"), cwd=redraw,

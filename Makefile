@@ -89,10 +89,17 @@ $(D)/carplay: $(D)/tests/carplay.o $(D)/$(CH)/src/render/f15_6wa.o
 	@$(CXX) $(COMMON) $^ -o $@
 .PHONY: carplay-lib receiver receiver-test
 carplay-lib: $(D)/libf15_carplay.a
+# Apple's ar records each input mode even with ZERO_AR_DATE. Normalize
+# private staging copies only. Never change the compiler outputs or umask.
 $(D)/libf15_carplay.a: $(CP_OBJECTS)
 	@set -e; temp=$$(mktemp -d "$(@D)/cp-lib.XXXXXXXX"); \
-	  ZERO_AR_DATE=1 $(AR) rcs "$$temp/libf15_carplay.a" $^; \
-	  mv "$$temp/libf15_carplay.a" "$@"; rmdir "$$temp"
+	  trap 'rm -f "$$temp/"*.o "$$temp/libf15_carplay.a"; rmdir "$$temp"' 0; \
+	  set --; for object in $^; do \
+	    copy="$$temp/$${object##*/}"; test ! -e "$$copy"; \
+	    install -m 600 "$$object" "$$copy"; set -- "$$@" "$$copy"; \
+	  done; \
+	  ZERO_AR_DATE=1 $(AR) rcs "$$temp/libf15_carplay.a" "$$@"; \
+	  mv "$$temp/libf15_carplay.a" "$@"
 $(D)/tests/carplay_host.o: tests/carplay_host.c
 	@mkdir -p $(@D)
 	@$(CC) $(COMMON) -std=c99 -pedantic-errors -MMD -MP -c $< -o $@
