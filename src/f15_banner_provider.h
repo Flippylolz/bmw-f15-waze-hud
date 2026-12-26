@@ -16,7 +16,8 @@ typedef struct {
     uint64_t session, ready_ms, route_ms, captured_ms;
     uint64_t idle_ms, sent_ms, pending_until, previous_until;
     size_t size, offset, prefix;
-    uint32_t awaiting, ending;
+    uint16_t awaiting, units;
+    uint32_t ending;
     uint8_t record[F15_CARD_HEADER + F15_CARD_PAYLOAD];
 } f15_banner_provider;
 
@@ -25,6 +26,11 @@ typedef struct {
    Use one nonzero CLOCK_MONOTONIC millisecond epoch for all operations. */
 f15_provider_result f15_banner_provider_open(f15_banner_provider *, uint64_t now_ms,
                                              uint64_t session);
+/* Require the matching --banner-metric or --banner-imperial greeting.
+   Reject every new route observation at or before the previous capture.
+   Use the unfiltered open function only with legacy diagnostic fixtures. */
+f15_provider_result f15_banner_provider_open_units(f15_banner_provider *, uint64_t now_ms,
+                                                   uint64_t session, uint32_t units);
 uint64_t f15_banner_provider_deadline(const f15_banner_provider *);
 
 /* Flow control only. A free slot does not attest route, time or permission. */

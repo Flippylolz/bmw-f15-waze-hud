@@ -53,6 +53,15 @@ f15_provider_result f15_banner_provider_open(f15_banner_provider *s, uint64_t no
     return pending(s, f15_read_next(&s->reader, now, NULL, 0));
 }
 
+f15_provider_result f15_banner_provider_open_units(f15_banner_provider *s, uint64_t now,
+                                                   uint64_t session, uint32_t units) {
+    f15_provider_result result;
+    if (units != F15_CARD_METRIC && units != F15_CARD_IMPERIAL) return retire(s, F15_READ_INVALID, 0);
+    result = f15_banner_provider_open(s, now, session);
+    if (result.display.event == F15_READ_NONE) s->units = (uint16_t)units;
+    return result;
+}
+
 f15_provider_result f15_banner_provider_frame(f15_banner_provider *s, uint64_t now,
         const f15_card_frame *f, const uint8_t *pixels, size_t n) {
     f15_card_frame packed;
@@ -60,6 +69,7 @@ f15_provider_result f15_banner_provider_frame(f15_banner_provider *s, uint64_t n
     size_t i;
     if (!current(s, now) || !f15_banner_provider_ready(s) || !f || !pixels ||
         f->session != s->session || f->route_ms < s->route_ms ||
+        (s->units && f->route_ms <= s->captured_ms) ||
         f->route_ms < s->ready_ms || f->captured_ms <= s->captured_ms ||
         f->stride < F15_CARD_STRIDE || f->stride > F15_CARD_MAX_STRIDE ||
         n != (size_t)f->stride * F15_CARD_HEIGHT) return retire(s, F15_READ_REVOKED, 0);
@@ -111,7 +121,6 @@ static void withdraw(f15_banner_provider *s) {
 
 f15_provider_result f15_banner_provider_read(f15_banner_provider *s, uint64_t now,
                                              const uint8_t *bytes, size_t n) {
-    static const char hello[] = "listening banner 1\n";
     f15_read_result tick, r;
     if (!current(s, now)) return retire(s, F15_READ_REVOKED, 0);
     /* A local clock expiry can coincide with any partial or complete reply. */
@@ -119,11 +128,14 @@ f15_provider_result f15_banner_provider_read(f15_banner_provider *s, uint64_t no
     if (!n) return pending(s, tick);
     if (!bytes) return retire(s, F15_READ_INVALID, 0);
     if (!s->ready_ms) {
-        if (n > sizeof hello - 1 - s->prefix || memcmp(bytes, hello + s->prefix, n))
+        const char *hello = s->units == F15_CARD_METRIC ? "listening metric 1\n" :
+                            s->units == F15_CARD_IMPERIAL ? "listening imperial 1\n" : "listening banner 1\n";
+        size_t length = strlen(hello);
+        if (n > length - s->prefix || memcmp(bytes, hello + s->prefix, n))
             return retire(s, F15_READ_INVALID, 0);
         tick.consumed = n;
         s->prefix += n;
-        if (s->prefix == sizeof hello - 1) {
+        if (s->prefix == length) {
             s->ready_ms = now;
             s->prefix = 0;
             tick.event = F15_READ_READY;

@@ -58,6 +58,8 @@ def check_script():
                            ("f15-receiver", b"ScreenCaptureKit"), ("f15-card", b"SCShareableContent"),
                            ("libf15_carplay.a", b"f15_window"),
                            ("libf15_carplay.a", missing(b"_f15_banner_provider_finish")),
+                           ("libf15_carplay.a", missing(b"_f15_card_open_units")),
+                           ("libf15_carplay.a", missing(b"_f15_banner_provider_open_units")),
                            ("libf15_carplay.a", missing(b"_f15_maneuver_tick")),
                            ("libf15_carplay.a", missing(b"_f15_display_take")),
                            ("libf15_carplay.a", missing(b"_f15_display_retire_at")),
@@ -207,8 +209,8 @@ def check_supervision(checker, source, target, expected, home, work):
             return
         raise AssertionError("Unexpected launch")
 
-    def sample(body, success):
-        result = subprocess.run([*cmd, "--card"], input=body, capture_output=True, timeout=40, cwd=work)
+    def sample(body, success, option="--card"):
+        result = subprocess.run([*cmd, option], input=body, capture_output=True, timeout=40, cwd=work)
         assert not any(value in result.stderr for value in (os.fsencode(work), expected.encode(), b"Traceback"))
         if success:
             assert not result.returncode and not result.stderr
@@ -303,12 +305,21 @@ def check_supervision(checker, source, target, expected, home, work):
                      {"format": 6, "paired_secondary": 1}, {"format": 6, "paired_secondary": False}):
             with patch.dict(check.__globals__, host_info=lambda _: info):
                 denied([*args, "--paired"])
+        for info in ({"format": 5, "checked_units": True}, {"format": 6},
+                     {"format": 6, "checked_units": 1}, {"format": 6, "checked_units": False}):
+            with patch.dict(check.__globals__, host_info=lambda _: info):
+                for option in ("--card-metric", "--card-imperial", "--banner-metric", "--banner-imperial"):
+                    denied([*args, option])
         status(0)
         call.assert_not_called()
         for option, tail, limit in (([], ["--stream", "--announce"], None),
                                     (["--pixels"], ["--pixels", "--announce"], None),
                                     (["--paired"], ["--paired", "--announce"], None),
                                     (["--banner"], ["--banner", "--announce"], None),
+                                    (["--banner-metric"], ["--banner-metric", "--announce"], None),
+                                    (["--banner-imperial"], ["--banner-imperial", "--announce"], None),
+                                    (["--card-metric"], ["--pair-metric"], 30),
+                                    (["--card-imperial"], ["--pair-imperial"], 30),
                                     (["--card"], ["--pair"], 30)):
             call.return_value.returncode = 0
             log = StringIO()
@@ -373,6 +384,13 @@ def check_supervision(checker, source, target, expected, home, work):
     status(0)
     sample(b"short", False)
     status(1)
+    assert not sample(good, True, "--card-imperial")
+    status(1)
+    waze["check_png"](sample(good, True, "--card-metric"), True)
+    status(0)
+    miles = header + waze["banner"](split=True, miles=True) * 2
+    assert not sample(miles, True, "--card-metric")
+    assert sample(miles, True, "--card-imperial").startswith(b"\x89PNG")
     waze["check_png"](sample(good, True), True)
     status(0)
     for n in (1, 2, 3):
@@ -616,6 +634,7 @@ def check_candidate(checker, source, expected, work, stream):
         meta = json.loads(retained["build.json"])
         meta["format"] = version
         meta.pop("paired_secondary")
+        meta.pop("checked_units")
         retained["build.json"] = json.dumps(meta).encode()
         retained["manifest.json"] = RULES["manifest"](retained)
         for key, body in retained.items():
@@ -642,7 +661,7 @@ def check_candidate(checker, source, expected, work, stream):
             assert all("f15_banner_provider" not in str(c) for c in call.call_args_list)
             call.reset_mock()
             unsupported = {2: ("--banner", "--card"), 4: ("--banner",), 5: ()}[version]
-            for mode in (*unsupported, "--paired"):
+            for mode in (*unsupported, "--paired", "--card-metric", "--banner-imperial"):
                 try:
                     legacy(["--run", parent, digest, mode])
                 except ValueError:
@@ -821,7 +840,7 @@ def check_install(archive, *, stream):
         metadata = json.loads((home / "build.json").read_text())
         assert metadata["arch"] == arch and metadata["vehicle"] is False
         assert metadata["format"] == json.loads((home / "manifest.json").read_text())["format"] == 6
-        assert metadata["paired_secondary"] is True
+        assert metadata["paired_secondary"] is True and metadata["checked_units"] is True
         assert 4096 < (home / "manifest.json").stat().st_size <= 5120
         # A missing local link would otherwise fall back to the online repo.
         guide = (home / "BENCH_INSTALL.md").read_text()

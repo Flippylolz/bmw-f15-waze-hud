@@ -84,6 +84,36 @@ static void clear_reply(uint64_t now) {
     assert(f15_banner_provider_ready(&owner) && !r.display.bgra && !r.length);
 }
 
+static void selected_units(void) {
+    const char *names[] = {"listening metric 1\n", "listening imperial 1\n"};
+    unsigned i;
+    invalid(f15_banner_provider_open_units(NULL, 101, session, F15_CARD_METRIC));
+    invalid(f15_banner_provider_open_units(&owner, 101, session, 0));
+    invalid(f15_banner_provider_open_units(&owner, 101, session, 65537));
+    for (i = 0; i < 2; ++i) {
+        const unsigned units = i ? F15_CARD_IMPERIAL : F15_CARD_METRIC;
+        size_t k;
+        for (k = 1; k < strlen(names[i]); ++k) {
+            Result r = f15_banner_provider_open_units(&owner, 101, session, units);
+            assert(r.display.event == F15_READ_NONE);
+            assert(read_bytes(102, (const uint8_t *)names[i], k).display.event == F15_READ_NONE);
+            assert(!f15_banner_provider_ready(&owner));
+            assert(word(103, names[i] + k).display.event == F15_READ_READY);
+            send_frame(103, 105);
+            clear_reply(106);
+            send_frame(106, 107);
+            clear_reply(108);
+            revoked(submit(109, observation(107, 109)));
+        }
+        (void)f15_banner_provider_open_units(&owner, 101, session, units);
+        invalid(word(102, names[1-i]));
+        (void)f15_banner_provider_open_units(&owner, 101, session, units);
+        invalid(word(102, hello));
+        start();
+        invalid(word(102, names[i]));
+    }
+}
+
 static void setup(void) {
     const uint64_t latest = ~(uint64_t)0;
     size_t i;
@@ -453,6 +483,7 @@ static void handback(void) {
 
 int main(void) {
     setup();
+    selected_units();
     evidence();
     copy_and_confirm();
     timing();

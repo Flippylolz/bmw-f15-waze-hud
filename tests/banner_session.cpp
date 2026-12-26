@@ -159,6 +159,29 @@ void expire() {
     visible_until=0;
     reply(F15_READ_EXPIRED,limit);
 }
+
+// A disappearing "i" changes miles to apparent metres. Both are readable
+// shapes, so fail the trial if the independently selected family is ignored.
+void selected_units() {
+    static f15_card card;
+    for (bool split : {false,true}) for (bool metric : {false,true}) {
+        f15card_test::Banner m(true,split), mi=m;
+        mi.miles(split);
+        const uint32_t units=metric ? F15_CARD_METRIC : F15_CARD_IMPERIAL;
+        check(f15_card_open_units(&card,session,units),Handshake);
+        const auto &correct=metric ? m : mi;
+        const auto &conflict=metric ? mi : m;
+        for (uint64_t t=1;t<=5;++t) {
+            const auto &b=t==3 ? conflict : correct;
+            const f15_card_frame input={session,t,t,1,1,1,1440,540,5760};
+            const auto result=f15_card_push(&card,t,&input,b.data(),b.size()).display;
+            if (t==3) check(result.event==F15_READ_CLEAR && result.clear && !result.bgra,Visibility);
+            else if (t==2 || t==5) check(result.event==F15_READ_BITMAP && result.bgra,Pixels);
+            else check(result.event==F15_READ_NONE && !result.bgra,Visibility);
+        }
+        check(f15_card_stop(&card,F15_READ_END).display.clear,Protocol);
+    }
+}
 // An isolated SDK check before the private banner pipe starts. The actual
 // owner and monitor must provide their own observations independently.
 void simulated_owner() {
@@ -215,6 +238,7 @@ void simulated_owner() {
 
 int main(int argc,char **) {
     check(argc==1,Protocol);
+    selected_units();
     simulated_owner();
     limit=now_ms()+10000;
     check(signal(SIGPIPE,SIG_IGN)!=SIG_ERR,Pipe);

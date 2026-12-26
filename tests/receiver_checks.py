@@ -178,7 +178,7 @@ def check_banners(live):
     blank = bytes(len(right))
     count = 286 * 150 * 4
 
-    def picture(sender, image, expect=None, *, age=0):
+    def picture(sender, image, expect=None, *, age=0, imperial=False):
         time.sleep(0.003)
         capture = now()
         route = capture - age
@@ -193,9 +193,30 @@ def check_banners(live):
             pixels = sender.take(count)
             assert now() < route+1200 and data["MARKER"] not in pixels
             assert tuple(pixels[4*(100*286+x)] for x in (51, 128)) == expect
-            assert all(pixels[4*(50*286+x)] == 255 for x in (167, 197, 243))
+            if not imperial:
+                assert all(pixels[4*(50*286+x)] == 255 for x in (167, 197, 243))
+            else:
+                assert any(pixels[4*(50*286+145):4*(50*286+285)])
         return capture
 
+    # Keep one unit setting across the session. A hidden suffix must
+    # immediately withdraw a live mile reading and break the next pair.
+    for family in ("metric", "imperial"):
+        miles = draw(miles=True, split=True)
+        imperial = family == "imperial"
+        good, bad = (miles, dashboard) if imperial else (dashboard, miles)
+        with live(banner=True, family=family, supervised=True) as s:
+            for _ in range(2):
+                picture(s, good)
+                picture(s, good, (255, 0), imperial=imperial)
+                picture(s, bad)
+                picture(s, bad)
+            s.write(finish())
+            s.expect(b"end\n")
+        with live(banner=True, family=family, reject="input") as s:
+            last = picture(s, good)
+            time.sleep(0.003)
+            s.write(banner_record(capture=now(), route=last))
     # Independent route time controls the deadline, even when pictures
     # arrive much later. A switch, blank or expiry needs a fresh pair.
     with live(banner=True, supervised=True) as s:
@@ -273,6 +294,7 @@ def run(build, work, receiver=None):
     assert info, version
     build_id = info[1].decode()
     for args in ([], ["--unknown"], ["--banner"], ["--banner", "--supervised"], ["--paired"],
+                 ["--banner-metric"], ["--banner-imperial"], ["--banner-other", "--announce"],
                  ["--stream", "--pixels"], ["--version", "--announce"],
                  ["--stream", "--announce", "other"], ["--stream", "other", "--supervised"]):
         result = subprocess.run([executable, *args], input=b"", capture_output=True, timeout=10, **settings)
@@ -306,10 +328,10 @@ def run(build, work, receiver=None):
 
     @contextmanager
     def live(*, pixels=False, reject=None, blocked=False, announce=True, supervised=False, expected=0,
-             banner=False, paired=False):
+             banner=False, paired=False, family=None):
         args = [executable, "--pixels"] if pixels else command
         if banner:
-            args = [executable, "--banner"]
+            args = [executable, "--banner-" + family if family else "--banner"]
         if paired:
             args = [executable, "--paired"]
         if announce:
@@ -321,7 +343,7 @@ def run(build, work, receiver=None):
                 sender = Sender(proc)
                 if announce:
                     sender.expect(b"listening paired 1\n" if paired else
-                                  b"listening banner 1\n" if banner else b"listening 1\n")
+                                  f"listening {family or 'banner'} 1\n".encode() if banner else b"listening 1\n")
                 yield sender
                 # Keep the writer open unless a test explicitly signals EOF.
                 status = proc.wait(timeout=6)

@@ -125,15 +125,18 @@ struct Banner final : Pipe {
     if (result.event==F15_READ_EXPIRED) line("expired\n",now+WriteBudget);
   }
 
-  void run() {
+  void run(uint32_t units=0) {
     started=time_ms();
-    line("listening banner 1\n",started+WriteBudget);
+    line(units==F15_CARD_METRIC ? "listening metric 1\n" :
+         units==F15_CARD_IMPERIAL ? "listening imperial 1\n" : "listening banner 1\n",
+         started+WriteBudget);
     for (;;) {
       uint8_t p[F15_CARD_HEADER];
       take(p,sizeof p);
       if (!session) {
         session=be(p+8,8);
-        if (!f15_card_open(&card,session)) throw F15_STAGE_INPUT;
+        const int opened=units ? f15_card_open_units(&card,session,units) : f15_card_open(&card,session);
+        if (!opened) throw F15_STAGE_INPUT;
       }
       f15_rx_prefix canonical;
       if (p[5]!=1) {
@@ -384,11 +387,13 @@ int main(int argc,char** argv) {
     return 0;
   }
   const bool supervised=argc==4 && !std::strcmp(argv[3],"--supervised");
-  const bool banner=argc>=3 && !std::strcmp(argv[1],"--banner");
+  const uint32_t units=argc>=3 && !std::strcmp(argv[1],"--banner-metric") ? F15_CARD_METRIC :
+                       argc>=3 && !std::strcmp(argv[1],"--banner-imperial") ? F15_CARD_IMPERIAL : 0;
+  const bool banner=argc>=3 && (units || !std::strcmp(argv[1],"--banner"));
   const bool paired=argc>=3 && !std::strcmp(argv[1],"--paired");
   if ((argc!=2 && ((argc!=3 && !supervised) || std::strcmp(argv[2],"--announce"))) ||
       (!banner && !paired && std::strcmp(argv[1],"--stream") && std::strcmp(argv[1],"--pixels"))) {
-    std::fputs("Usage: f15-receiver --version | (--stream | --pixels) [--announce] | (--banner | --paired) --announce\n",stderr);
+    std::fputs("Usage: f15-receiver --version | (--stream | --pixels) [--announce] | (--banner[-metric|-imperial] | --paired) --announce\n",stderr);
     return 2;
   }
   f15_incident incident{F15_INCIDENT_ABI,F15_AREA_CARPLAY,F15_STAGE_SETUP,F15_REASON_FAILURE,0};
@@ -398,7 +403,7 @@ int main(int argc,char** argv) {
     private_pipe(STDOUT_FILENO);
     if (banner) {
       std::unique_ptr<Banner> owner(new Banner);
-      owner->run();
+      owner->run(units);
       return supervised && !owner->published ? 3 : 0;
     }
     std::unique_ptr<Bench> bench(new Bench);

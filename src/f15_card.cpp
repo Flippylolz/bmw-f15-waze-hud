@@ -69,7 +69,8 @@ f15_provider_result observe(f15_card &s, const f15_card_frame &f, const uint8_t 
     s.route_ms = f.route_ms;
     s.captured_ms = f.captured_ms;
     f15card::Reading next = {};
-    if (!f15card::read_banner(pixels, int(f.width), int(f.height), int(f.stride), next)) {
+    if (!f15card::read_banner(pixels, int(f.width), int(f.height), int(f.stride), next) ||
+        (s.units && !f15card::matches_unit(next.unit, s.units == F15_CARD_METRIC))) {
         forget(s);
         return event(F15_READ_CLEAR, true);
     }
@@ -82,6 +83,13 @@ int f15_card_open(f15_card *s, uint64_t session) {
     std::memset(s, 0, sizeof *s);
     s->session = session;
     return session != 0;
+}
+
+int f15_card_open_units(f15_card *s, uint64_t session, uint32_t units) {
+    if (units != F15_CARD_METRIC && units != F15_CARD_IMPERIAL) return f15_card_open(s, 0);
+    if (!f15_card_open(s, session)) return 0;
+    s->units = static_cast<uint8_t>(units);
+    return 1;
 }
 
 f15_provider_result f15_card_stop(f15_card *s, uint32_t reason) {

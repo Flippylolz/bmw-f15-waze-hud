@@ -52,6 +52,14 @@ struct Banner {
         }
     }
 
+    // Add only the suffix's dot and stem. Removing this character makes
+    // "100 mi" exactly the same bitmap as our original "100 m" fixture.
+    void miles(bool split) {
+        const int x=split ? 880 : 122, y=split ? 19 : 12;
+        for(int j=34;j<82;++j) for(int i=308;i<318;++i)
+            if(j<44 || (j>=47 && i>308 && i<317)) put(x+i,y+j,split ? 0 : 255);
+    }
+
 private:
     void put(int x,int y,unsigned char gray) {
         unsigned char *p=data()+stride*y+4*x;

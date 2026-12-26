@@ -30,7 +30,8 @@ The example shows a **right turn in 100 m**. The self-test makes two synthetic o
 
 The [C99 header](../src/f15_card.h) also works from C++98. Link the Mac kit’s `libf15_carplay.a` with the C++ runtime. A [small caller](../tests/card_caller.c) demonstrates the installed interface. Use one heap or static `f15_card` per serial owner.
 
-- Call `f15_card_open` with a new session. Use one monotonic clock in milliseconds. Supply a current route observation on or before each capture. Capture times must strictly increase. Do not refresh a timestamp on receipt.
+- Check Waze’s distance setting outside the picture. Call `f15_card_open_units` with storage, a new session and `F15_CARD_METRIC` (m and km) or `F15_CARD_IMPERIAL` (mi, yd and ft). Withhold if unknown. Close on changes. Use one monotonic clock in milliseconds. Each new route observation must follow the preceding capture and be no later than its own picture. Do not refresh a timestamp on receipt.
+- A conflicting unit erases the visible card and pending match. Two fresh frames must agree again. If the “i” disappears completely from “mi”, the result can be indistinguishable from metres. The wrong setting can still produce a wrong distance. The legacy `f15_card_open` and `--pair` are unfiltered diagnostics for generated input only.
 - Call `f15_card_push` with the original B, G, R, unused bytes in row order. The stride can be 5,760 through 65,536 bytes including padding. Pass exactly stride × 540 bytes. The SDK borrows them only for the duration of this call. The upstream parser may inspect street and lane pixels in memory. The wrapper retains no source picture, lane detail or street text.
 - Apply `display.clear` first. Only `F15_READ_BITMAP` supplies new pixels. Copy the borrowed surface before another call. Check `display.expires_ms` **again after processing** and before display. Schedule `f15_card_tick` by `wake_ms` even during a stall. Erase independently on expiry. Forward each result to the same [My Vehicle status adapter](../src/f15_vehicle_guidance.hpp) used by the secondary provider. No outbound stream bytes are generated.
 - Call `f15_card_stop` on route end, BMW priority, competing guidance, EOF, I/O failure or revocation. A terminal event retires the session. Discard its pending input. Start fresh for a new route. Do not combine sources on one active presentation.
@@ -68,11 +69,11 @@ The separate `f15_display_*` and `f15_maneuver_*` operations remain available fo
 
 ## Replay two recorded samples
 
-Use the verified format 4 through 6 tools in the extracted kit. The [installer guide](BENCH_INSTALL.md) defines the private parent and reviewed active manifest digest. An input should already have been produced by a trusted local owner with the required evidence. Never fabricate missing observations for a real route.
+Use a verified format 6 kit with `checked_units` true in `build.json`. Confirm metric units for this example. For imperial Waze units choose `--card-imperial` instead. These modes supervise `--pair-metric` and `--pair-imperial` respectively. The [installer guide](BENCH_INSTALL.md) defines the private parent and reviewed active manifest digest. An input should already have been produced by a trusted local owner with the required evidence. Never fabricate missing observations for a real route.
 
 ```sh
 umask 077
-python3 -I -B bench_check.py --run "$parent" "$active" --card < two-samples.f15w > local-turn.png
+python3 -I -B bench_check.py --run "$parent" "$active" --card-metric < two-samples.f15w > local-turn.png
 ```
 
 Use a new private destination. Check the exit status before opening the file. A successful empty result means **show nothing**. An error also invalidates any partial output. Never reuse an earlier PNG as a current instruction. The input is a fixed 48-byte big-endian header followed by two tightly packed 3,110,400-byte BGRX frames, then EOF. Total size is 6,220,848 bytes.

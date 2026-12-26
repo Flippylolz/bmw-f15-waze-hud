@@ -98,7 +98,8 @@ def assemble():
     require(library.startswith(b"!<arch>\n"))
     # Refuse a stale SDK or an accidental capture dependency before writing
     # the ZIP. The installed client checks the real link separately.
-    for symbol in (b"open", b"deadline", b"frame", b"sent", b"read", b"finish", b"abort"):
+    require(b"_f15_card_open_units" in library)
+    for symbol in (b"open", b"open_units", b"deadline", b"frame", b"sent", b"read", b"finish", b"abort"):
         require(b"_f15_banner_provider_" + symbol in library)
     for symbol in (b"open", b"push", b"tick", b"stop"):
         require(b"_f15_maneuver_" + symbol in library)
@@ -116,7 +117,7 @@ def assemble():
     checker = read(CHECKER)
     origins = read(ROOT / "vendor" / "origins.json")
     metadata = {"arch": arch, "build": build, "format": 6, "host": "macOS", "minimum": "14.0",
-                "paired_secondary": True,
+                "paired_secondary": True, "checked_units": True,
                 "vendor_inventory_sha256": sha256(origins).hexdigest(),
                 "checker_sha256": sha256(checker).hexdigest(),
                 "installer_sha256": sha256(script).hexdigest(), "target": "local-bench", "vehicle": False}

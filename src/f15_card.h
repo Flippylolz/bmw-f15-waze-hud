@@ -8,6 +8,7 @@ extern "C" {
 #endif
 
 enum {
+    F15_CARD_METRIC = 1, F15_CARD_IMPERIAL = 2,
     F15_CARD_WIDTH = 1440, F15_CARD_HEIGHT = 540,
     F15_CARD_STRIDE = F15_CARD_WIDTH * 4, F15_CARD_MAX_STRIDE = 65536
 };
@@ -28,6 +29,7 @@ typedef struct {
     int direction, unit, layout, showing;
     uint8_t surface[F15_READ_BYTES];
     char digits[6];
+    uint8_t units; /* zero only for diagnostic replay or semantic input */
 } f15_card;
 
 #ifndef __cplusplus
@@ -44,7 +46,8 @@ static
 #endif
 inline int f15_card_advances(const f15_card *card, const f15_card_frame *frame) {
     return card && frame && card->session && frame->session == card->session &&
-           frame->route_ms >= card->route_ms && frame->captured_ms > card->captured_ms;
+           frame->captured_ms > card->captured_ms &&
+           (card->units ? frame->route_ms > card->captured_ms : frame->route_ms >= card->route_ms);
 }
 
 /* Exactly one serialized owner. Never alias card with frame or pixels.
@@ -52,7 +55,12 @@ inline int f15_card_advances(const f15_card *card, const f15_card_frame *frame) 
    The recognizer does not retain the input, street name or an input image.
    The caller must pass the original observation times, never replay a
    capture as a second observation or renew it on receipt. */
-int f15_card_open(f15_card *card, uint64_t session);
+int f15_card_open(f15_card *card, uint64_t session); /* unfiltered diagnostics only */
+
+/* Select the independently confirmed Waze setting before the first frame.
+   Require a new route observation after each previous capture. Close and
+   reopen on any change. Never guess from a partially legible suffix. */
+int f15_card_open_units(f15_card *card, uint64_t session, uint32_t units);
 f15_provider_result f15_card_push(f15_card *card, uint64_t now_ms,
         const f15_card_frame *frame, const uint8_t *bgrx, size_t size);
 

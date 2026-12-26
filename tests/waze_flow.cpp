@@ -44,6 +44,34 @@ void fresh() {
     assert(!f15_card_deadline(&card));
 }
 
+void selected_units() {
+    assert(!f15_card_open_units(nullptr,session,F15_CARD_METRIC));
+    assert(!f15_card_open_units(&card,0,F15_CARD_IMPERIAL));
+    for(bool split:{false,true}) for(bool metric:{false,true}) {
+        const auto family=metric ? F15_CARD_METRIC : F15_CARD_IMPERIAL;
+        Banner m(true,split),mi=m;
+        mi.miles(split);
+        const auto &same=metric ? m : mi, &other=metric ? mi : m;
+        assert(f15_card_open_units(&card,session,family));
+        check(push(same,start+1,start),F15_READ_NONE,start+1200);
+        check(push(same,start+2),F15_READ_BITMAP,start+1202);
+        // A contradictory suffix erases a live cue and the pending match.
+        check(push(other,start+3),F15_READ_CLEAR);
+        check(push(other,start+4),F15_READ_CLEAR);
+        check(push(same,start+5),F15_READ_NONE,start+1205);
+        check(push(same,start+6),F15_READ_BITMAP,start+1206);
+        check(push(same,start+7,start+6),F15_READ_INVALID);
+        // Reopening never inherits a unit preference or old picture.
+        assert(f15_card_open_units(&card,session+1,family));
+        assert(!f15_card_open_units(&card,session,0));
+        check(push(same,start+8),F15_READ_CLOSED);
+        assert(!f15_card_open_units(&card,session,0x101));
+        assert(f15_card_open_units(&card,session,family));
+        check(push(same,start+10,start),F15_READ_NONE,start+1200);
+        check(push(same,start+20,start+1),F15_READ_INVALID);
+    }
+}
+
 void positive(bool right, bool split) {
     Banner b(right,split,8);
     auto original=b.bytes;
@@ -392,6 +420,7 @@ void independent_limits() {
 #include "display_handoff.hpp"
 int main() {
     delivery_test::run();
+    selected_units();
     independent_turns();
     independent_uturns();
     independent_limits();

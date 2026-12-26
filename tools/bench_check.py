@@ -159,18 +159,21 @@ def launch(install, args):
     require(len(args) in (2, 3))
     parent, expected = args[:2]
     choice = args[2:]
-    require(choice in ([], ["--pixels"], ["--card"], ["--banner"], ["--paired"]))
+    checked = choice in (["--card-metric"], ["--card-imperial"], ["--banner-metric"], ["--banner-imperial"])
+    require(checked or choice in ([], ["--pixels"], ["--card"], ["--banner"], ["--paired"]))
     where = Path.cwd() / parent / install["APP"] / expected
 
     def prepare(recheck):
         # Format 4 added a neutral no-picture return, 5 the banner stream.
         meta = host_info(where)
         require(meta["format"] >= (5 if choice == ["--banner"] else 4))
+        if checked:
+            require(meta["format"] == 6 and meta.get("checked_units") is True)
         if choice == ["--paired"]:
             require(meta["format"] == 6 and meta.get("paired_secondary") is True)
 
-    if choice == ["--card"]:
-        command = [str(where / "f15-card"), "--pair"]
+    if choice and choice[0].startswith("--card"):
+        command = [str(where / "f15-card"), choice[0].replace("--card", "--pair")]
         limit = 30
     else:
         command = [str(where / "f15-receiver"), *(choice or ["--stream"]), "--announce"]
@@ -216,7 +219,7 @@ def check(args):
         folder = Path(stage) / install["APP"] / expected
         meta = host_info(folder)
         require(meta["format"] == 6)
-        require(meta.get("paired_secondary") is True)
+        require(meta.get("paired_secondary") is True and meta.get("checked_units") is True)
         require(meta["installer_sha256"] == sha256(script.read_bytes()).hexdigest())
         require(meta["checker_sha256"] == sha256(here.read_bytes()).hexdigest())
         banner, paired = exercise(install, stage, expected, rest[1:], stream)
