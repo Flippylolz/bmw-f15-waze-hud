@@ -3,6 +3,7 @@
 #ifndef F15_READ_BANNER_HPP
 #define F15_READ_BANNER_HPP
 
+#include "f15_turn.hpp"
 #include <waze_banner.hpp>
 #include <algorithm>
 #include <cmath>
@@ -10,11 +11,6 @@
 #include <vector>
 
 namespace f15card {
-
-struct Reading {
-    int direction, exit_number, unit, distance_m, layout;
-    char digits[6];
-};
 
 namespace detail {
 
