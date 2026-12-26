@@ -625,6 +625,54 @@ void numeral_shapes() {
     // Break the left stroke. A pocket connected to the outside is open.
     for(int x=1;x<10;++x) glyph[x*h+23]=0;
     assert(!numeral_shape('0',glyph) && numeral_shape('3',glyph));
+
+    // The Standard display adds a stroke check to the existing hole
+    // check. A zero cut open on the left must not masquerade as a one.
+    assert(numeral_shape('1',glyph));
+    assert(!numeral_shape('1',glyph,true));
+    assert(numeral_shape('1',centre,true));
+    assert(!numeral_shape('1',right,true));
+    // Use a tight left bound, as in the actual distance strip.
+    for(int y=8;y<56;++y) if(y!=23) glyph[y]=1;
+    for(char digit:{'3','5'}) {
+        assert(numeral_shape(digit,glyph,true));
+        auto shortTail=glyph;
+        for(int y=40;y<56;++y) shortTail[y]=0;
+        assert(!numeral_shape(digit,shortTail,true));
+        for(bool top:{false,true}) {
+            auto cut=glyph;
+            for(int x=0;x<5;++x) for(int y=0;y<24;++y)
+                cut[x*h+(top?y:y+40)]=0;
+            assert(numeral_shape(digit,cut));
+            assert(!numeral_shape(digit,cut,true));
+        }
+    }
+
+    // Open only the bottom loop of an eight. A straight cut across the
+    // left rim leaves the upper hole but no convincing tail for a nine.
+    std::fill(glyph.begin(),glyph.end(),0);
+    block(8,56,1);
+    hole(14,26);
+    hole(38,50);
+    for(int x=0;x<10;++x) for(int y=36;y<56;++y) glyph[x*h+y]=0;
+    assert(numeral_shape('9',glyph) && !numeral_shape('9',glyph,true));
+    for(int x=6;x<10;++x) for(int y=50;y<56;++y) glyph[x*h+y]=1;
+    assert(!numeral_shape('9',glyph,true)); // flat left edge
+    for(int y=50;y<54;++y) glyph[6*h+y]=0;
+    assert(!numeral_shape('9',glyph,true)); // sharp inward notch
+    for(int y=40;y<56;++y) {
+        const int edge=6+(55-y)/2;
+        for(int x=0;x<21;++x) glyph[x*h+y]=x>=edge;
+    }
+    assert(numeral_shape('9',glyph,true));  // diagonal tail
+    auto broken=glyph;
+    for(int x=0;x<24;++x) broken[x*h+45]=0;
+    assert(!numeral_shape('9',broken,true)); // gap in the diagonal
+    for(int y=40;y<56;++y) for(int x=0;x<21;++x)
+        glyph[x*h+y]=x>6 || (x==6 && y==55);
+    assert(!numeral_shape('9',glyph,true)); // nearly vertical tail
+    for(int x=3;x<7;++x) for(int y=52;y<56;++y) glyph[x*h+y]=1;
+    assert(numeral_shape('9',glyph,true));  // rounded tail
 }
 
 void unit_fragments() {

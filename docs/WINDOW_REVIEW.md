@@ -70,7 +70,7 @@ Reminders, map outlines and checking states have no live cue. They can count as 
 
 | Display | Evidence |
 | --- | --- |
-| White arrow with a distance | Two advancing observations in the same layout agree on side, turn type, digits and units. The Standard reader accepts ordinary turns and explicit left or right U-turns. It checks full-screen cards in both positions and the turn widget above the Dashboard media tile. A second ordinary turn requires two matching full-screen observations. The widget never supplies a second turn. |
+| White arrow with a distance | Two advancing observations in the same layout agree on side, turn type, digits and units. The Standard reader accepts ordinary turns and explicit left or right U-turns. It checks two full-screen card positions and the regular and compact Dashboard widgets. Moving between widget positions requires a new pair. A second ordinary turn requires two matching full-screen observations. The widget never supplies a second turn. |
 | Purple path and cyan dot | Two pictures show a matching short lateral bend that continues forward near the position marker. This experimental drawing shows the shape only. The reader never turns the ETA, trip duration, path length or zoom into a maneuver distance. |
 | Amber **Last seen** or **Last map** | The picture has changed or the live match expired. A Mac-only reminder shows its age. The distance, follow-up turn and live preview buffer have cleared. Map shapes cannot renew the time on a full-screen turn. |
 | Blank preview | No usable match, a conflict or an ended session. An explicit stop, lost stream, clock failure, window resize or session timeout removes all reminders. |
@@ -79,7 +79,9 @@ A route cancellation can look identical to switching apps when only window pixel
 
 ### Card changes and overlap
 
-During a switch, two matching pictures can still contain the same old card. The Standard reader checks for another turn outline in either card region at normal and lower contrast. It keeps both checks so background detail cannot undo an earlier veto. At native size the reader also checks for a competing full-size distance row. Some shifted labels, clipped yards and partial labels beside a turn-like shape can suppress a cue. Unrelated large distance labels can cause blanks too. None of these checks supplies a new instruction.
+During a switch, two matching pictures can still contain the same old card. The Standard reader checks for another turn outline in either card region at normal and lower contrast. Either check can withdraw a cue. At native size the reader also checks for a competing full-size distance row. Some shifted labels, clipped yards and partial labels beside a turn-like shape can suppress a cue. Unrelated large distance labels can cause blanks too. None of these checks supplies a new instruction.
+
+On the measured Standard Dashboard, the card can move up 75 window pixels as the lower tile grows. The reader checks two fixed symbol areas and copies a distance row only for a unique matching position. It rejects competing symbols, including some partially visible outlines in the area that the two positions do not share. The map marker helps confirm the layout. It cannot supply an arrow. A light, translucent card can leave a faint edge after the last digit. Only a short, smooth fade from solid ink into clear space is allowed. The Standard reader also checks for partially erased digit strokes. Unit suffixes retain their stricter checks.
 
 If the view is moving, partially covered, cancelled or uncertain, count a displayed old instruction as stale. A complete loss of a character can create a different, perfectly legible distance. A clean-looking result or a small number of blanks does not prove that the correct maneuver was chosen. Always compare independently with Waze while parked.
 
@@ -87,7 +89,15 @@ If the view is moving, partially covered, cancelled or uncertain, count a displa
 
 The reader checks the brightness of the map separately from the contrast of the card. A black card can sit on a light map. The sun and moon indicate **Light map** and **Dark map**. **Day / night** means there is too little evidence to label the map. No switch, location permission, time zone or phone setting change is needed. Waze documents its [automatic dark-mode options](https://support.google.com/waze/answer/13772684?hl=en).
 
-Standard tests cover light → dark → light, muted marker colors, inverted card text, both arrow directions, a shifted card and missing outlines. The native 1440 × 540 tests vary color within a session. In that profile the full-screen card needs light text on a dark background. Only the Dashboard supports both contrast directions. An earlier reader detected a dark map during a live stationary check. Updated U-turn recognition was checked on user-provided examples and generated inputs. Live agreement on this build, a natural day/night transition and continuous hidden guidance still need confirmation.
+Standard tests cover light → dark → light, muted marker colors, inverted card text, both arrow directions, a shifted card and missing outlines. The native 1440 × 540 tests vary color within a session. In that profile the full-screen card needs light text on a dark background. Only the Dashboard supports both contrast directions.
+
+### Stationary iPhone check
+
+On 26 December 2026 a connected iPhone ran Waze in the main Standard Instrument Cluster window. An explicit **left U-turn in 120 m** appeared on both the full screen and the split Dashboard. Changing the simulator's night signal exercised light and dark views with Waze left on automatic. The check included Dashboard → Waze → Dashboard → app grid → Waze. The app grid supplied no fresh distance. On return, a fresh pair was required.
+
+The earlier Mac build missed a light widget and a compact layout. After the corrections, a diagnostic build confirmed the same 120 m U-turn on 522 of 525 compact Dashboard observations. The first picture of each of the three segments was a confirmation wait. These are repeated frames of one stationary instruction. Some distance labels on a light card were still withheld when repeated digits disagreed in shape. Five supplied cards and one map-only example also passed replay. Those images informed the reader design.
+
+The test did not establish accuracy on a moving route, a natural sunset, a new iPhone layout, the native BMW feed or the windshield. When the card is hidden, the reviewer has no independent source of current maneuvers. An amber reminder has no live distance. An older card that remains visible during a transition can still be mistaken for a current one.
 
 ### If the test stops early
 

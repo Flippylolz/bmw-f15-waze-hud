@@ -7,10 +7,13 @@ namespace f15standard {
 constexpr int windowWidth = 1520, windowHeight = 1416;
 constexpr int originX = 20, originY = 124;
 constexpr int width = 832, height = 656, imageBytes = width * height * 4;
-// Store only the symbol and distance from the Dashboard's top-right
-// widget. Its two masks use the same local coordinates as the main card.
+// In the compact Dashboard the same turn card sits 75 native pixels
+// higher. Keep the two symbol masks separate. Only a unique symbol
+// unlocks a distance mask, always at that symbol's own position.
 constexpr int widgetX = 648, widgetY = 80, widgetHeight = 164;
-constexpr int bytes = imageBytes + width * widgetHeight * 4;
+constexpr int compactY = 5, compactHeight = 112;
+constexpr int compactOffset = imageBytes + width * widgetHeight * 4;
+constexpr int bytes = compactOffset + width * compactHeight * 4;
 constexpr int controlsShift = 154, mapOffset = 220;
 constexpr uint64_t duration = 30000;
 
@@ -23,15 +26,26 @@ struct Box {
 };
 constexpr Box primary{218, 50, 128, 112};
 constexpr Box distance{344, 75, 442, 68};
+constexpr Box compactIcon{primary.x, 0, primary.w, primary.h};
+constexpr Box compactLine{distance.x, distance.y - primary.y, distance.w, distance.h};
 constexpr Box secondary{740, 290, 80, 62};
 constexpr Box mapArea{392, mapOffset + 128, 218, 306};
 static_assert(distance.x + distance.w + widgetX <= 1480 && distance.y + distance.h <= widgetHeight &&
               primary.y + primary.h <= widgetHeight && widgetHeight + widgetY <= 888, "Widget extent");
+static_assert(compactY >= 0 && compactY < widgetY && compactIcon.h <= compactHeight &&
+              compactLine.y >= 0 && compactLine.y + compactLine.h <= compactHeight, "Compact extent");
 constexpr Box lower(Box b) {
     return {b.x, b.y + controlsShift, b.w, b.h};
 }
 
 enum class Turn { none, left, right, uLeft, uRight };
+enum class Widget { none, regular, compact, conflict };
+struct WidgetMatch {
+    Widget position;
+    Turn turn;
+};
+// Both symbol rectangles must already be copied into a Standard scratch buffer.
+WidgetMatch widgetMatch(const uint8_t *pixels);
 enum class Trace { absent, leftJog, rightJog, ambiguous };
 enum class Tone { unknown, light, dark };
 // Selected from Waze's own setting before each Mac test. Pixels cannot
@@ -42,7 +56,7 @@ struct Card {
     Turn turn = Turn::none, then = Turn::none;
     char digits[6] = {};
     int unit = 0;
-    bool widget = false;
+    bool widget = false, compact = false;
 };
 struct Reading {
     Card card{};

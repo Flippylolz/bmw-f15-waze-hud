@@ -152,6 +152,103 @@ bool incomingFragment(const FrameView &f, Box box, int bg) {
            (faintMass > mass && fragmentMatches(faint, faintMass));
 }
 
+bool competingWidget(const uint64_t (&bits)[rows], int observed, int first, int end) {
+    if (observed < 48) return false;
+    static const Fragment patterns[] = {
+        {true, false, 1}, {true, true, 1}, {false, false, 1}, {false, true, 1},
+        {true, false, .94}, {true, true, .94}, {false, false, .94}, {false, true, .94},
+        {true, false, 1.06}, {true, true, 1.06}, {false, false, 1.06}, {false, true, 1.06}
+    };
+    // A sliding card can shrink or expand slightly. Move only the
+    // pattern within nine pixels. Moving the observed rectangle would
+    // count ink from the confirmed card.
+    for (const auto &p : patterns) for (int dy = -3; dy <= 3; ++dy) for (int dx = -3; dx <= 3; ++dx) {
+        int need = 0, matched = 0, inside = 0;
+        for (int j = std::max(first, dy); j < std::min(end, rows + dy); ++j) {
+            const auto v = dx < 0 ? bits[j] << -dx : bits[j] >> dx;
+            need += __builtin_popcountll(p.core[j - dy]);
+            matched += __builtin_popcountll(v & p.core[j - dy]);
+            inside += __builtin_popcountll(v & p.outer[j - dy]);
+        }
+        // A short entry stem can be the only part below the overlap.
+        // On this small amount of ink require a perfect fit both ways.
+        if (observed < 60 ? matched == need && inside == observed :
+                            10 * matched >= 9 * need && 100 * inside >= 95 * observed) return true;
+    }
+    return false;
+}
+
+// A divider or detached mark can hide a competing turn. After checking
+// the raw mask, try a veto that ignores isolated points and long bars.
+// Keep at least half the ink. This pass cannot supply a turn or text.
+bool widgetConflict(const uint64_t (&bits)[rows], int observed, int first, int end) {
+    if (competingWidget(bits, observed, first, end)) return true;
+    if (observed < 48) return false;
+    uint64_t clean[rows]{}, used = 0, stripe = ~uint64_t(0);
+    for (int j = first; j < end; ++j) {
+        stripe &= bits[j];
+        const auto side = (bits[j] << 1) | (bits[j] >> 1);
+        const auto adjacent = (j > first ? bits[j - 1] : 0) | (j + 1 < end ? bits[j + 1] : 0);
+        clean[j] = bits[j] & (side | adjacent | (adjacent << 1) | (adjacent >> 1));
+        if (__builtin_popcountll(clean[j]) >= 32) clean[j] = 0;
+        used |= clean[j];
+    }
+    // Preserve every run reaching the middle of the symbol mask.
+    // Drop full-height bars and stop at horizontal gaps in the ink.
+    constexpr int margin = 9;
+    uint64_t keep = used & ((uint64_t(1) << (cols - margin)) - (uint64_t(1) << margin));
+    for (int j = 0; j < margin; ++j) keep |= ((keep << 1) | (keep >> 1)) & used;
+    int count = 0;
+    for (int j = first; j < end; ++j) {
+        clean[j] &= keep & ~stripe;
+        count += __builtin_popcountll(clean[j]);
+    }
+    return count < observed && 2 * count >= observed && competingWidget(clean, count, first, end);
+}
+
+bool conflictingInk(const FrameView &other, Box icon, int first, int end, int bg) {
+    const int range = bg < 128 ? 255 - bg : bg;
+    uint64_t bits[rows]{}, strong[rows]{};
+    int observed = 0, solid = 0;
+    for (int j = first; j < end; ++j) {
+        for (int i = 0; i < cols; ++i) {
+            int sat;
+            const int lum = cp::waze::detail::pixelLumaSat(other, icon.x + 1 + 3 * i, icon.y + 1 + 3 * j, sat);
+            if (sat >= 75) continue;
+            const int contrast = bg < 128 ? lum - bg : bg - lum;
+            if (3 * contrast >= range) {
+                strong[j] |= uint64_t(1) << i;
+                ++solid;
+            }
+            if (5 * contrast >= range) {
+                bits[j] |= uint64_t(1) << i;
+                ++observed;
+            }
+        }
+    }
+    // A dim stripe must not undo the veto from a darker, clearly
+    // conflicting symbol. Also try the faint mask for a fading turn.
+    return widgetConflict(strong, solid, first, end) ||
+           (observed > solid && widgetConflict(bits, observed, first, end));
+}
+
+// The two widget positions share 37 rows. Only the other position's
+// remaining rows can contradict a complete arrow. No label from the
+// other position is needed, even for an arrow fading in mid-slide.
+bool otherWidgetInk(const FrameView &other, Box icon, bool upper) {
+    constexpr int shift = widgetY - compactY;
+    constexpr int shared = primary.h - shift;
+    static_assert(shared > 0 && shared < shift, "Dashboard icon overlap");
+    const int first = upper ? 0 : (shared + 1) / 3;
+    const int end = upper ? (shift + 1) / 3 : rows;
+    // A horizontal divider can occupy the first background sample.
+    // Retry from the opposite edge only when the two disagree strongly.
+    const int bg = background(other, {icon.x, icon.y + 3 * first, icon.w, 3});
+    if (conflictingInk(other, icon, first, end, bg)) return true;
+    const int far = background(other, {icon.x, icon.y + 3 * (end - 1), icon.w, 3});
+    return std::abs(bg - far) > 64 && conflictingInk(other, icon, first, end, far);
+}
+
 // During a slide the tip or the entry stem may lie outside the widget.
 // Look for the visible part of a turn in either orientation. A fragment
 // can only veto an older card. It supplies neither a direction nor text.
@@ -395,11 +492,13 @@ Turn arrow(const FrameView &f, Box b) {
     return agreeIcon(v, valid, dir, arrival, exit);
 }
 
-Reading atPosition(const FrameView &frame, bool lowered, Turn direction, Tone tone, bool widget = false) {
-    const Box line = lowered ? lower(distance) : distance;
+Reading atPosition(const FrameView &frame, bool lowered, Turn direction, Tone tone, bool widget = false,
+                   bool compact = false) {
+    const Box line = compact ? compactLine : lowered ? lower(distance) : distance;
+    const Box icon = compact ? compactIcon : lowered ? lower(primary) : primary;
     using namespace cp::waze;
     const int bg = background(frame, line);
-    if (std::abs(bg - background(frame, lowered ? lower(primary) : primary)) > 32)
+    if (std::abs(bg - background(frame, icon)) > 32)
         return {{}, Trace::ambiguous};
     ParsedBanner parsed;
     const auto text = detail::ocrLine(frame, line.x, line.y, line.w, line.h, bg < 128, bg, kDistTemplates,
@@ -410,12 +509,15 @@ Reading atPosition(const FrameView &frame, bool lowered, Turn direction, Tone to
     // reject a whole missing glyph even if the remaining text is valid.
     // A wider gap can hide a clipped leading digit on compact cards.
     constexpr int maxFirst = 34;
+    using f15card::detail::DistanceUse;
+    const auto use = widget && tone == Tone::light ? DistanceUse::lightWidget : DistanceUse::standard;
     if (!f15card::detail::supported_distance(parsed) ||
-        !f15card::detail::distance_evidence(frame, line.x, line.y, line.w, bg, parsed, maxFirst))
+        !f15card::detail::distance_evidence(frame, line.x, line.y, line.w, bg, parsed, maxFirst, use))
         return {{}, Trace::ambiguous};
     Reading r;
     r.card.turn = direction;
     r.card.widget = widget;
+    r.card.compact = compact;
     if (!widget) r.card.then = arrow(frame, lowered ? lower(secondary) : secondary);
     std::memcpy(r.card.digits, parsed.dist_text.data(), parsed.dist_text.size());
     r.card.unit = parsed.unit;
@@ -550,6 +652,22 @@ bool accepts(Units family, int unit) {
            f15card::matches_unit(unit, family == Units::metric);
 }
 
+WidgetMatch widgetMatch(const uint8_t *pixels) {
+    const FrameView regular(pixels + imageBytes, width, widgetHeight, width * 4, cp::waze::FMT_BGRX);
+    const FrameView compact(pixels + compactOffset, width, compactHeight, width * 4, cp::waze::FMT_BGRX);
+    const Turn a = arrow(regular, primary), b = arrow(compact, compactIcon);
+    if (a != Turn::none && b != Turn::none) return {Widget::conflict, Turn::none};
+    if (a != Turn::none) {
+        if (otherWidgetInk(compact, compactIcon, true)) return {Widget::conflict, Turn::none};
+        return {Widget::regular, a};
+    }
+    if (b != Turn::none) {
+        if (otherWidgetInk(regular, primary, false)) return {Widget::conflict, Turn::none};
+        return {Widget::compact, b};
+    }
+    return {Widget::none, Turn::none};
+}
+
 Reading read(const uint8_t (&pixels)[bytes]) {
     const FrameView card(pixels, width, height, width * 4, cp::waze::FMT_BGRX);
     const Turn top = arrow(card, primary);
@@ -560,13 +678,16 @@ Reading read(const uint8_t (&pixels)[bytes]) {
     const auto tone = mapTone(card);
     const dashboard::Probe probe{map, tone == Tone::dark ? 184 : 235};
     const FrameView widget(pixels + imageBytes, width, widgetHeight, width * 4, cp::waze::FMT_BGRX);
-    const Turn side = arrow(widget, primary);
-    if (side != Turn::none) {
+    const FrameView raised(pixels + compactOffset, width, compactHeight, width * 4, cp::waze::FMT_BGRX);
+    const auto side = widgetMatch(pixels);
+    if (side.position == Widget::conflict) return {{}, Trace::ambiguous};
+    if (side.turn != Turn::none) {
         if (top != Turn::none || bottom != Turn::none || !probe.widgetAnchor() ||
             incomingFragment(card, primary, background(card, primary)) ||
             incomingFragment(card, lower(primary), background(card, lower(primary))))
             return {{}, Trace::ambiguous};
-        return atPosition(widget, false, side, tone, true);
+        const bool compact = side.position == Widget::compact;
+        return atPosition(compact ? raised : widget, false, side.turn, tone, true, compact);
     }
     if (top != Turn::none || bottom != Turn::none) {
         // A slide can retain a complete old card over the Dashboard.
@@ -581,13 +702,16 @@ Reading read(const uint8_t (&pixels)[bytes]) {
             if (probe.marker(501 + dx) >= 0) return {{}, Trace::ambiguous};
         // A partial U-turn may appear before the marker arrives. This
         // extra check can only withdraw the competing full-screen card.
-        const int bg = background(widget, primary);
-        for (auto mode : {Placement::sliding, Placement::obscured})
-            if (returnShape(widget, primary, bg, false, mode) || returnShape(widget, primary, bg, true, mode))
-                return {{}, Trace::ambiguous};
-        bool fragment = false;
-        if (curved(widget, primary, 126, bg, &fragment) != Turn::none || fragment ||
-            incomingFragment(widget, primary, bg))
+        const auto competing = [](const FrameView &f, Box icon) {
+            const int bg = background(f, icon);
+            for (auto mode : {Placement::sliding, Placement::obscured})
+                if (returnShape(f, icon, bg, false, mode) || returnShape(f, icon, bg, true, mode))
+                    return true;
+            bool fragment = false;
+            return curved(f, icon, 126, bg, &fragment) != Turn::none || fragment ||
+                   incomingFragment(f, icon, bg);
+        };
+        if (competing(widget, primary) || competing(raised, compactIcon))
             return {{}, Trace::ambiguous};
         return atPosition(card, bottom != Turn::none, top != Turn::none ? top : bottom, tone);
     }
@@ -653,7 +777,8 @@ void Session::observeCard(const Card &card) {
     map = Trace::absent;
     mapAt = 0;
     const Card &prior = previous.card;
-    if (card.turn != prior.turn || card.widget != prior.widget || card.unit != prior.unit ||
+    if (card.turn != prior.turn || card.widget != prior.widget || card.compact != prior.compact ||
+        card.unit != prior.unit ||
         std::memcmp(card.digits, prior.digits, sizeof card.digits)) {
         if (turn != card.turn) {
             turn = Turn::none;

@@ -108,7 +108,55 @@ inline bool turn_shape(const std::vector<Column>& columns) {
 // side by side. Once a component meets a border, it is outside the digit.
 constexpr int strip_height=68;
 
-inline bool numeral_shape(char digit,std::vector<unsigned char> glyph) {
+// A covered digit can have the right number of holes for a different
+// digit. Only the Standard simulator profile has measured stroke sizes.
+inline bool standard_strokes(char digit,const std::vector<unsigned char>& glyph,int top,int bottom) {
+    const int h=strip_height,w=int(glyph.size())/h;
+    if(digit=='1') {
+        // A narrow remnant of a curve lacks the long, solid stem of a one.
+        int stems=0;
+        for(int x=0;x<w;++x) {
+            int longest=0,span=0;
+            for(int y=top;y<=bottom;++y) {
+                span=glyph[x*h+y]?span+1:0;
+                longest=std::max(longest,span);
+            }
+            if(5*longest>=4*(bottom-top+1)) ++stems;
+        }
+        return 5*stems>=w;
+    }
+    if(digit!='3' && digit!='5' && digit!='9') return true;
+    // Three and five reach the left edge in both outer thirds. A nine
+    // may end diagonally. Reject a flat cut across the lower left of an
+    // eight even when the remaining upper loop is intact.
+    int upper=0,lower=0,edge=w,depth=0;
+    for(int x=0;x<w;++x) for(int y=top;y<=bottom;++y) {
+        if(!glyph[x*h+y]) continue;
+        if((digit=='3'?7:5)*x<w && 3*(y-top)<=bottom-top) ++upper;
+        if(3*(bottom-y)<=bottom-top) {
+            if(5*x<w) ++lower;
+            edge=std::min(edge,x);
+            if(x==edge) ++depth;
+        }
+    }
+    if(upper<3) return false;
+    if(digit!='9') return lower>=3 && edge==0;
+    if(3*edge>w || (5*edge>=w && depth>=4)) return false;
+    if(6*edge<w) return true;
+    // A diagonal nine progresses toward the left without an abrupt cut.
+    // A covered lower loop can leave a notch or a flat vertical stem.
+    int first=w,previous=0;
+    for(int y=bottom-(bottom-top)/3;y<=bottom;++y) {
+        int x=0;
+        while(x<w && !glyph[x*h+y]) ++x;
+        if(x==w || previous-x>3) return false;
+        if(first==w) first=x;
+        previous=x;
+    }
+    return 6*(first-edge)>=w;
+}
+
+inline bool numeral_shape(char digit,std::vector<unsigned char> glyph,bool standard=false) {
     // The top of a four can be open or closed. A point has no useful loop.
     if(digit=='4' || digit=='.') return true;
     const int h=strip_height,size=int(glyph.size());
@@ -119,6 +167,8 @@ inline bool numeral_shape(char digit,std::vector<unsigned char> glyph) {
             bottom=std::max(bottom,p%h);
         }
     }
+
+    if(standard && !standard_strokes(digit,glyph,top,bottom)) return false;
 
     // Visit each background pixel once, without recursion. The mask is a
     // private copy. Its total area is bounded by the native text strip.
@@ -171,10 +221,38 @@ inline bool nearby_strokes(const std::vector<unsigned char>& a,
     return true;
 }
 
+// On a translucent light widget, the third column beyond a curved digit
+// can just cross the faint threshold. Require a short, smooth falloff
+// from actual ink into clear space. Never apply this to a unit or suffix.
+inline bool digit_fringe(const cp::waze::FrameView& f,int x,int y,int bg) {
+    const int limit=bg/10;
+    int previous=0,last=-1;
+    for(int j=0;j<strip_height;++j) {
+        // Check the whole band, including the two inner columns. A
+        // detached mark elsewhere in either column can hide a stroke.
+        int contrast[5];
+        for(int k=0;k<5;++k) {
+            int sat;
+            contrast[k]=bg-cp::waze::detail::pixelLumaSat(f,x+k-3,y+j,sat);
+            if(sat>=42) return false;
+        }
+        for(int k=1;k<=2;++k) {
+            if(contrast[k]>bg/2 || (contrast[k]>limit && contrast[k]>=contrast[k-1])) return false;
+        }
+        const int c=contrast[3];
+        if(contrast[4]>limit || c>limit+2 || (j && std::abs(c-previous)>4)) return false;
+        previous=c;
+        if(c<=limit) continue;
+        if(contrast[0]<=bg/2 || contrast[2]<=c || (last>=0 && j!=last+1)) return false;
+        last=j;
+    }
+    return true;
+}
+
 // A partially hidden character can still produce a high average score.
 // Check each visible run against the proposed reading. No inferred text
 // or scores from this check can create a turn.
-enum class DistanceUse { active, competing };
+enum class DistanceUse { active, competing, standard, lightWidget };
 
 inline bool distance_evidence(const cp::waze::FrameView& f,int x,int y,int w,int bg,
                               const cp::waze::ParsedBanner& card,int max_first=20,
@@ -226,7 +304,11 @@ inline bool distance_evidence(const cp::waze::FrameView& f,int x,int y,int w,int
                           i-last<=24 && longest>=16 && longest<=strip_height-8;
         // Allow up to two antialiased edge columns around a solid stroke.
         faded=ink<3 && (faint>=3 || suffix) ? faded+1 : 0;
-        if(faded>=3) return false;
+        if(faded>=3) {
+            // Count this column too, so any fourth one still vetoes the card.
+            if(use!=DistanceUse::lightWidget || bg<164 || last<0 || count!=digits ||
+               i-last!=3 || i+1>=w || ink || faint!=3 || !digit_fringe(f,x+i,y,bg)) return false;
+        }
         if(ink<3) {
             // A thin remnant of an i after m can turn miles into metres.
             if(!ink) trail=0;
@@ -259,7 +341,8 @@ inline bool distance_evidence(const cp::waze::FrameView& f,int x,int y,int w,int
         const auto first=card.dist_text.find(card.dist_text[i]);
         if(first!=i && (!nearby_strokes(shapes[i],shapes[first]) ||
                         !nearby_strokes(shapes[first],shapes[i]))) return false;
-        if(!numeral_shape(card.dist_text[i],shapes[i])) return false;
+        if(!numeral_shape(card.dist_text[i],shapes[i],
+                          use==DistanceUse::standard || use==DistanceUse::lightWidget)) return false;
     }
     return true;
 }

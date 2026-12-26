@@ -1,10 +1,12 @@
 // Real CoreMedia samples over generated pixels. No picker or capture session.
 #include "f15_window_sample.h"
+#include "../tools/standard_drawing.hpp"
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #include <mach/mach_time.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <new>
 #include <vector>
 
 #define CHECK(e) do { if (!(e)) { std::fprintf(stderr, "window_sample.mm:%d %s\n", __LINE__, #e); std::exit(1); } } while (0)
@@ -12,9 +14,14 @@
 // Inject OS failures in this test translation unit only, as in mac_decoder.cpp.
 namespace fault {
 enum Fault { None, Clock, ZeroBase, Overflow, ExtraSample, Pending, MissingImage,
-             Planar, NoWidth, TooWide, NoHeight, TooTall, Stride, Short, Lock, Base, Unlock };
+             Planar, NoWidth, TooWide, NoHeight, TooTall, Stride, Short, Lock, Base, Unlock, Classifier };
 Fault mode;
 int locks;
+f15standard::WidgetMatch selectWidget(const uint8_t *pixels) {
+    CHECK(locks == 1);
+    if (mode == Classifier) throw std::bad_alloc();
+    return f15standard::widgetMatch(pixels);
+}
 kern_return_t timebase(mach_timebase_info_t base) {
     if (mode == Clock) return KERN_FAILURE;
     if (mode == ZeroBase) { *base = {1, 0}; return KERN_SUCCESS; }
@@ -68,7 +75,9 @@ CVReturn unlock(CVPixelBufferRef pb, CVPixelBufferLockFlags flags) {
 #define CVPixelBufferLockBaseAddress fault::lock
 #define CVPixelBufferGetBaseAddress fault::address
 #define CVPixelBufferUnlockBaseAddress fault::unlock
+#define widgetMatch fault::selectWidget
 #include "../src/f15_window_sample.mm"
+#undef widgetMatch
 #undef mach_timebase_info
 #undef CFArrayGetCount
 #undef CMSampleBufferDataIsReady
@@ -252,19 +261,52 @@ void checkSamples() {
             std::memcpy(expected + (y*832 + b.x)*4, sim.pixels.data() + (124+y)*sim.stride + (20+b.x)*4, b.w*4);
     }
     std::memset(view, 0x55, sizeof view);
-    static_assert(sizeof view == 832 * (656 + 164) * 4 && sizeof view <= sizeof zero, "mask bounds");
-    for (Box b : {Box{218,50,128,112}, Box{344,75,442,68}}) {
-        for (int y = b.y; y < b.y + b.h; ++y)
-            std::memcpy(expected + ((656+y)*832 + b.x)*4,
-                        sim.pixels.data() + (204+y)*sim.stride + (668+b.x)*4, b.w*4);
+    static_assert(sizeof view == 832 * (656 + 164 + 112) * 4 && sizeof view <= sizeof zero, "mask bounds");
+    // Neither icon is recognizable. No distance strip should be copied.
+    for (int y = 0; y < 112; ++y) {
+        std::memcpy(expected + ((656+50+y)*832 + 218)*4,
+                    sim.pixels.data() + (254+y)*sim.stride + 886*4, 128*4);
+        std::memcpy(expected + ((656+164+y)*832 + 218)*4,
+                    sim.pixels.data() + (179+y)*sim.stride + 886*4, 128*4);
     }
     auto sample = f15_standard_sample(sim.sample, view);
     CHECK(sample.status == F15_WINDOW_FRAME && sample.captured_ms == 10500);
     CHECK(!std::memcmp(view, expected, sizeof view));
-    fault::mode = fault::Unlock;
-    CHECK(f15_standard_sample(sim.sample, view).status == F15_WINDOW_INVALID);
-    CHECK(!std::memcmp(view, zero, sizeof view));
+
+    // Padded real CoreMedia rows, independently placed at each measured
+    // position. Move only the distance to the other row as a negative.
+    static uint8_t generated[bytes];
+    standard_drawing::Drawing drawing{generated};
+    drawing.example(16000);
+    for (bool compact : {false,true}) for (bool crossed : {false,true}) {
+        std::fill(sim.pixels.begin(), sim.pixels.end(), 32);
+        for (int y = 0; y < 656; ++y)
+            std::memcpy(sim.pixels.data() + (124+y)*sim.stride + 80, generated + y*832*4, 832*4);
+        for (int j = 0; j < 112; ++j)
+            std::memcpy(sim.pixels.data() + ((compact ? 179 : 254)+j)*sim.stride + 886*4,
+                        generated+((656+50+j)*832+218)*4, 128*4);
+        for (int j = 0; j < 68; ++j)
+            std::memcpy(sim.pixels.data() + ((compact != crossed ? 204 : 279)+j)*sim.stride + 1012*4,
+                        generated+((656+75+j)*832+344)*4, 442*4);
+        CHECK(f15_standard_sample(sim.sample,view).status == F15_WINDOW_FRAME);
+        const auto v = read(view);
+        CHECK(widgetMatch(view).position == (compact ? Widget::compact : Widget::regular));
+        if (crossed) CHECK(v.card.turn == Turn::none && v.map == Trace::ambiguous);
+        else CHECK(v.card.turn == Turn::uLeft && v.card.widget && v.card.compact == compact &&
+                   !std::strcmp(v.card.digits,"120") && v.tone == Tone::dark);
+        const int unused = compact ? 656+75 : 656+164+25;
+        for (int j = 0; j < 68; ++j)
+            CHECK(!std::memcmp(view+((unused+j)*832+346)*4,zero,440*4));
+    }
+    for (auto fault : {fault::Unlock, fault::Classifier}) {
+        fault::mode = fault;
+        std::memset(view, 0x55, sizeof view);
+        const auto failed = f15_standard_sample(sim.sample, view);
+        CHECK(failed.status == F15_WINDOW_INVALID && !failed.captured_ms);
+        CHECK(!fault::locks && !std::memcmp(view, zero, sizeof view));
+    }
     fault::mode = fault::None;
+    CHECK(f15_standard_sample(sim.sample, view).status == F15_WINDOW_FRAME && !fault::locks);
     CHECK(f15_standard_sample(exact.sample, view).status == F15_WINDOW_RESIZED);
 }
 }

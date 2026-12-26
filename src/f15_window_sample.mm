@@ -52,13 +52,18 @@ void copyStandard(const uint8_t *source, size_t stride, uint8_t *dst) {
             std::memcpy(dst + 4 * (y * width + b.x),
                         source + (originY + y) * stride + 4 * (originX + b.x), b.w * 4);
     }
-    // The split Dashboard places the distance above the player. Skip
-    // the street label beneath it and never take a second instruction.
-    for (Box b : {primary, distance}) {
+    // Choose the row from the icon alone. A label below a compact card
+    // must never be treated as the distance for a regular card.
+    const auto widgetMask = [&](int offset, int top, Box b) {
         for (int y = b.y; y < b.y + b.h; ++y)
-            std::memcpy(dst + imageBytes + 4 * (y * width + b.x),
-                        source + (originY + widgetY + y) * stride + 4 * (originX + widgetX + b.x), b.w * 4);
-    }
+            std::memcpy(dst + offset + 4 * (y * width + b.x),
+                        source + (originY + top + y) * stride + 4 * (originX + widgetX + b.x), b.w * 4);
+    };
+    widgetMask(imageBytes, widgetY, primary);
+    widgetMask(compactOffset, compactY + primary.y, compactIcon);
+    const auto position = widgetMatch(dst).position;
+    if (position == Widget::regular) widgetMask(imageBytes, widgetY, distance);
+    if (position == Widget::compact) widgetMask(compactOffset, compactY + primary.y, compactLine);
 }
 
 bool copyCrop(CVPixelBufferRef image, const f15_window_spec &spec, uint8_t *dst, bool standard) {
@@ -69,7 +74,13 @@ bool copyCrop(CVPixelBufferRef image, const f15_window_spec &spec, uint8_t *dst,
     const auto *pixels = static_cast<const uint8_t *>(CVPixelBufferGetBaseAddress(image));
     constexpr size_t row = F15_WINDOW_WIDTH * 4;
     if (pixels && standard) {
-        copyStandard(pixels, stride, dst);
+        try {
+            copyStandard(pixels, stride, dst);
+        } catch (...) {
+            // The symbol classifier can allocate. Still unlock once and
+            // signal an invalid frame so the caller erases the entire copy.
+            pixels = nullptr;
+        }
     } else if (pixels) {
         for (size_t y = 0; y < F15_WINDOW_HEIGHT; ++y)
             std::memcpy(dst + y * row, pixels + (y + spec.y) * stride + 4 * spec.x, row);
@@ -125,7 +136,7 @@ f15_window_result f15_standard_sample(CMSampleBufferRef sample, uint8_t (&pixels
     constexpr f15_window_spec standard = {windowWidth, windowHeight, 2, originX, originY};
     std::memset(pixels, 0, sizeof pixels);
     auto result = convert(sample, standard, pixels, true);
-    // An unlock failure can follow a partial copy.
+    // Classification or unlock can fail after part of a copy.
     if (result.status != F15_WINDOW_FRAME) std::memset(pixels, 0, sizeof pixels);
     return result;
 }
