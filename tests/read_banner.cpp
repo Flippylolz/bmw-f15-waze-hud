@@ -632,15 +632,46 @@ void numeral_shapes() {
     assert(!numeral_shape('1',glyph,true));
     assert(numeral_shape('1',centre,true));
     assert(!numeral_shape('1',right,true));
+    // The visible part of a clipped loop can still cover 80% of a
+    // column. A one needs a longer stem to confirm the same reading.
+    auto sliver=centre;
+    for(int y=47;y<55;++y) { sliver[h+y]=0; sliver[y]=1; }
+    assert(numeral_shape('1',sliver) && !numeral_shape('1',sliver,true));
+
+    // A six carries ink near its right edge through the middle.
+    std::vector<unsigned char> six(24*h,0);
+    for(int x=3;x<21;++x) for(int y=8;y<56;++y)
+        six[x*h+y]=x<7 || x>=17 || y<38 || y>50;
+    assert(numeral_shape('6',six,true));
+    for(int x=17;x<21;++x) for(int y=28;y<36;++y) six[x*h+y]=0;
+    assert(numeral_shape('6',six) && !numeral_shape('6',six,true));
+    for(int x=0;x<24;++x) six[x*h+32]=0;
+    assert(!numeral_shape('6',six,true));
+
     // Use a tight left bound, as in the actual distance strip.
     for(int y=8;y<56;++y) if(y!=23) glyph[y]=1;
     for(char digit:{'3','5'}) {
-        assert(numeral_shape(digit,glyph,true));
-        auto shortTail=glyph;
+        auto stroke=glyph;
+        if(digit=='3') {
+            // The centre arm of a three ends partway across the glyph.
+            for(int y=25;y<39;++y) for(int x=0;x<17;++x)
+                stroke[x*h+y]=x>=7 && y>=29 && y<=35;
+            for(int edge:{4,14}) {
+                auto damaged=stroke;
+                for(int y=29;y<=35;++y) for(int x=0;x<17;++x) damaged[x*h+y]=x>=edge;
+                assert(numeral_shape(digit,damaged) && !numeral_shape(digit,damaged,true));
+            }
+        } else {
+            auto rounded=stroke;
+            for(int y=8;y<10;++y) for(int x=0;x<9;++x) rounded[x*h+y]=0;
+            assert(numeral_shape(digit,rounded) && !numeral_shape(digit,rounded,true));
+        }
+        assert(numeral_shape(digit,stroke,true));
+        auto shortTail=stroke;
         for(int y=40;y<56;++y) shortTail[y]=0;
         assert(!numeral_shape(digit,shortTail,true));
         for(bool top:{false,true}) {
-            auto cut=glyph;
+            auto cut=stroke;
             for(int x=0;x<5;++x) for(int y=0;y<24;++y)
                 cut[x*h+(top?y:y+40)]=0;
             assert(numeral_shape(digit,cut));
@@ -665,6 +696,9 @@ void numeral_shapes() {
         for(int x=0;x<21;++x) glyph[x*h+y]=x>=edge;
     }
     assert(numeral_shape('9',glyph,true));  // diagonal tail
+    auto pinched=glyph;
+    for(int x=3;x<8;++x) for(int y=28;y<36;++y) pinched[x*h+y]=0;
+    assert(numeral_shape('9',pinched) && !numeral_shape('9',pinched,true));
     auto broken=glyph;
     for(int x=0;x<24;++x) broken[x*h+45]=0;
     assert(!numeral_shape('9',broken,true)); // gap in the diagonal

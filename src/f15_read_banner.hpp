@@ -121,9 +121,38 @@ inline bool standard_strokes(char digit,const std::vector<unsigned char>& glyph,
                 span=glyph[x*h+y]?span+1:0;
                 longest=std::max(longest,span);
             }
-            if(5*longest>=4*(bottom-top+1)) ++stems;
+            if(10*longest>=9*(bottom-top+1)) ++stems;
         }
         return 5*stems>=w;
+    }
+    // A clipped zero can leave an upright sliver. A three has a
+    // middle bar reaching partway left. The loop of a six or nine
+    // instead puts a substantial shoulder close to the right or left.
+    if(digit=='3' || digit=='6' || digit=='9') {
+        const int rows=bottom-top+1, inset=(2*rows+4)/5;
+        int reach=w, padding=0;
+        for(int y=top+inset;y<=bottom-inset;++y) {
+            int x=0;
+            while(x<w && !glyph[(digit=='6'?w-1-x:x)*h+y]) ++x;
+            reach=std::min(reach,x);
+            padding+=x;
+        }
+        if(digit=='3') {
+            if(4*reach<w || 2*reach>w) return false;
+        } else if(6*padding>w*(rows-2*inset)) return false;
+    }
+    // A five begins with a broad flat bar, even when antialiasing
+    // weakens its first row. An open six retains a rounded top.
+    if(digit=='5') {
+        int bar=0;
+        for(int y=top;y<=std::min(top+1,bottom);++y) {
+            int span=0;
+            for(int x=0;x<w;++x) {
+                span=glyph[x*h+y]?span+1:0;
+                bar=std::max(bar,span);
+            }
+        }
+        if(5*bar<3*w) return false;
     }
     if(digit!='3' && digit!='5' && digit!='9') return true;
     // Three and five reach the left edge in both outer thirds. A nine
@@ -132,7 +161,7 @@ inline bool standard_strokes(char digit,const std::vector<unsigned char>& glyph,
     int upper=0,lower=0,edge=w,depth=0;
     for(int x=0;x<w;++x) for(int y=top;y<=bottom;++y) {
         if(!glyph[x*h+y]) continue;
-        if((digit=='3'?7:5)*x<w && 3*(y-top)<=bottom-top) ++upper;
+        if((digit=='3'?8:5)*x<w && 3*(y-top)<=bottom-top) ++upper;
         if(3*(bottom-y)<=bottom-top) {
             if(5*x<w) ++lower;
             edge=std::min(edge,x);
