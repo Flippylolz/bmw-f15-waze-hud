@@ -113,7 +113,7 @@ $(BUILD_TAGGED): $(D)/f15_build.h
 $(BUILD_TAGGED): COMMON += -include $(D)/f15_build.h
 CARD_OBJECTS = $(D)/src/f15_card.o $(D)/tests/turn_atlas.o $(D)/tests/turn_match.o $(addprefix $(D)/tests/,read_banner.o v6f1.o card_distance.o waze_flow_faults.o banner_geometry.o)
 CARD_OBJECTS += $(D)/src/f15_standard.o $(D)/tests/standard.o $(D)/src/f15_visual_review.o $(D)/tests/visual_review.o
-RECOGNITION_CASES = recognition_matrix recognition_uturn recognition_negatives
+RECOGNITION_CASES = recognition_matrix recognition_uturn recognition_negatives recognition_covered
 CARD_OBJECTS += $(addprefix $(D)/tests/,$(addsuffix .o,$(RECOGNITION_CASES)))
 # Track the drawing headers even though -MMD omits -isystem dependencies.
 $(CARD_OBJECTS): vendor/ftojke/src/waze_banner.hpp vendor/ftojke/src/waze_font_data.hpp \
