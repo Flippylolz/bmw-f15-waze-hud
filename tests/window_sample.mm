@@ -1,5 +1,7 @@
 // Real CoreMedia samples over generated pixels. No picker or capture session.
 #include "f15_window_sample.h"
+#include "banner_fixture.hpp"
+#include "f15_visual_review.h"
 #include "../tools/standard_drawing.hpp"
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #include <mach/mach_time.h>
@@ -121,7 +123,7 @@ struct Frame {
     }
     ~Frame() { CFRelease(sample); }
 
-    void attach() {
+    void attach(uint64_t displayedMs = 10500) {
         CFArrayRef entries = CMSampleBufferGetSampleAttachmentsArray(sample, true);
         CHECK(entries && CFArrayGetCount(entries) == 1);
         info = (__bridge NSMutableDictionary *)CFArrayGetValueAtIndex(entries, 0);
@@ -129,10 +131,10 @@ struct Frame {
         info[SCStreamFrameInfoContentRect] = rectangle(0, 0, spec.width / spec.scale, spec.height / spec.scale);
         info[SCStreamFrameInfoContentScale] = @1;
         info[SCStreamFrameInfoScaleFactor] = @(spec.scale);
-        // Use an independently computed 10.5 seconds, not the sample PTS or delivery time.
+        // The display timestamp is independent of the sample PTS and delivery time.
         mach_timebase_info_data_t base;
         CHECK(mach_timebase_info(&base) == KERN_SUCCESS);
-        const uint64_t stamp = (10500000000ULL * base.denom + base.numer - 1) / base.numer;
+        const uint64_t stamp = (displayedMs * 1000000ULL * base.denom + base.numer - 1) / base.numer;
         info[SCStreamFrameInfoDisplayTime] = @(stamp);
     }
 
@@ -166,6 +168,42 @@ struct Frame {
         info[key] = old;
     }
 };
+
+// Read actual CoreMedia buffers all the way through the native reviewer.
+// Both the source stride and the crop offset differ from the packed input.
+void checkPaddedReview() {
+    static f15_visual_review reviewer;
+    f15_visual_begin(&reviewer, 1);
+    auto submit = [&](bool dashboard, uint64_t displayed, uint64_t now) {
+        Frame frame({1468, 566, 2, 7, 9});
+        f15card_test::Banner card(!dashboard, dashboard, 8);
+        if (dashboard) card.returning(false, true);
+        for (int y = 0; y < card.height; ++y)
+            std::memcpy(frame.pixels.data() + (9+y)*frame.stride + 7*4,
+                        card.data() + y*card.stride, card.width*4);
+        frame.attach(displayed);
+        const auto sample = f15_window_sample(frame.sample, &frame.spec, dst, sizeof dst);
+        CHECK(sample.status == F15_WINDOW_FRAME && sample.captured_ms == displayed && !fault::locks);
+        return f15_visual_push(&reviewer, now, sample.captured_ms, dst, F15_WINDOW_BYTES);
+    };
+    for (bool dashboard : {false, true}) {
+        const uint64_t t = dashboard ? 11000 : 10500;
+        const auto first = submit(dashboard, t, t+10);
+        CHECK(first.status == F15_VISUAL_WAITING && !first.bgra && !first.digits[0]);
+        const auto duplicate = submit(dashboard, t, t+100);
+        CHECK(duplicate.status == F15_VISUAL_WAITING && duplicate.expires_ms == t+1200);
+        const auto pair = submit(dashboard, t+167, t+190);
+        CHECK(f15_visual_visible(&pair, t+190) && pair.expires_ms == t+1367);
+        CHECK(pair.direction == (dashboard ? F15_VISUAL_UTURN_LEFT : F15_VISUAL_RIGHT));
+        CHECK(pair.layout == (dashboard ? F15_VISUAL_DASHBOARD : F15_VISUAL_FULL));
+        CHECK(!std::strcmp(pair.digits, "100") && !std::strcmp(pair.unit, "m"));
+    }
+    const auto last = f15_visual_tick(&reviewer, 12366);
+    CHECK(f15_visual_visible(&last, 12366) && !f15_visual_visible(&last, 12367));
+    const auto expired = f15_visual_tick(&reviewer, 12367);
+    CHECK(expired.status == F15_VISUAL_EXPIRED && !expired.bgra && !expired.digits[0]);
+    CHECK(!std::memcmp(reviewer.surface, zero, sizeof reviewer.surface));
+}
 
 void checkSamples() {
     CHECK(!f15_window_crop_fits(nullptr));
@@ -312,6 +350,6 @@ void checkSamples() {
 }
 
 int main() {
-    @autoreleasepool { checkSamples(); }
+    @autoreleasepool { checkSamples(); checkPaddedReview(); }
     std::puts("Window samples passed. Native pixels, original times, crop bounds and loss handling.");
 }

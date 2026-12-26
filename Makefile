@@ -212,7 +212,7 @@ $(D)/%.o: %.mm
 	@$(CXX) $(COMMON) $(WINDOW_FLAGS) -std=c++14 -MMD -MP -c $< -o $@
 $(D)/standard: $(D)/tests/standard.o
 	@$(CXX) $(COMMON) $^ -framework CoreText -framework CoreGraphics -framework CoreFoundation -o $@
-$(D)/window_sample: $(D)/tests/window_sample.o $(D)/src/f15_standard.o
+$(D)/window_sample: $(D)/tests/window_sample.o $(D)/src/f15_standard.o $(D)/src/f15_visual_review.o
 $(D)/window_source: $(D)/tests/window_source.o $(D)/src/f15_window_source.o
 $(D)/window_app: $(D)/tests/window_app.o $(D)/tools/window_view.o $(WINDOW_OBJECTS)
 $(D)/f15-window: $(D)/tools/window.o $(D)/tools/window_view.o $(WINDOW_OBJECTS)
