@@ -1,4 +1,4 @@
-/* Incremental consumer for desktop --pixels and --banner output. C99 and C++98. */
+/* Incremental consumer for desktop --pixels, --paired and --banner output. C99 and C++98. */
 #ifndef F15_RECEIVER_READER_H
 #define F15_RECEIVER_READER_H
 #include <stddef.h>
@@ -46,8 +46,10 @@ typedef struct {
     uint8_t surface[2][F15_READ_BYTES];
 } f15_read_state;
 
-/* --pixels only. Call once per new private pipe. Use the same open flag (1..4) as the
-   producer. Returns 1 on success. Never reopen on queued bytes. */
+/* For --pixels or --paired. Consume the selected announcement before
+   the reader sees any input. --paired requires "listening paired 1\n".
+   Call once per new private pipe, with the same open flag (1..4) as
+   the producer. Returns 1 on success. Never reopen on queued bytes. */
 int f15_read_open(f15_read_state *state, uint32_t open_flag);
 
 /* --banner only. Consume exactly "listening banner 1\n" first, then open

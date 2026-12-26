@@ -4,6 +4,8 @@
 
 **Beta · host integration.** [CarPlay](../src/f15_carplay.hpp) connects an application’s secondary-display provider, optional software decoder and clusterhud client. The host tests pass real compressed H.264 bytes through these interfaces using synthetic navigation images. A working phone session, app identification, QNX integration and physical display transport remain unverified. Read the [backup checklist](BACKUPS.md) before considering vehicle work.
 
+For [paired secondary testing](RECEIVER.md#paired-secondary-pictures), use the dedicated Mac pipe mode. The direct host callbacks and the single-picture diagnostic modes operate per picture. Their output alone cannot prove two independent observations.
+
 ## What the caller provides
 
 | Component | Contract |

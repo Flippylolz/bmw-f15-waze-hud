@@ -21,6 +21,7 @@ SCRIPT = ROOT / "tools" / "bench_package.py"
 PACK = runpy.run_path(str(SCRIPT))
 RULES = PACK["RULES"]
 BANNER_PASSED = "Visible banner stream passed. 11 synthetic frames, 5 images, expiry and BMW priority."
+PAIRED_PASSED = "Paired secondary passed. Five I420 pictures, two confirmed images, three clears and handback."
 
 
 def check_script():
@@ -123,7 +124,7 @@ def check_timing_labels(home, work):
 def session_summary(result):
     # Never include the command line, package path, output or transfer digest
     # in an assertion. Only the generated labels are useful to a reviewer.
-    code = re.fullmatch(r"Bench check failed\. Synthetic session (smoke|stream) (end|factory|yield|banner) "
+    code = re.fullmatch(r"Bench check failed\. Synthetic session (smoke|stream) (end|factory|yield|banner|paired) "
                         r"(eof|handshake|timer|pipe|expiry|pixels|protocol|client|timeout|launch|receiver|"
                         r"dropped|revoked|wrong-deadline|late-check|visibility|wake|refresh) "
                         r"(setup|source|clock|input|decode|encode|render|output|display|shutdown|unknown)\n",
@@ -166,7 +167,7 @@ def check_diagnostics(tool, args, work):
                     raise AssertionError("Failure disappeared")
     # Two compilers run before the first reservation. A failure at either
     # receiver boundary counts once and never exposes the command line.
-    for completed, terminal in ((0, "end"), (3, "banner")):
+    for completed, terminal in ((0, "end"), (3, "banner"), (4, "paired")):
         replies = [None] * (2 + completed) + [subprocess.CalledProcessError(10, private)]
         with patch.object(sys, "argv", [str(tool), *args]), patch.object(subprocess, "Popen") as start, \
                 patch.object(subprocess, "run", side_effect=replies):
@@ -182,7 +183,7 @@ def check_diagnostics(tool, args, work):
                 assert session_summary(result) == f"Synthetic exchange stopped. smoke {terminal} eof unknown"
             else:
                 raise AssertionError("Unexpected CLI success")
-    assert RULES["manage"]("status", *args) == "READY 2/3"
+    assert RULES["manage"]("status", *args) == "BLOCKED 3/3"
     assert RULES["manage"]("recover", *args) == "RECOVERED"
 
 
@@ -217,6 +218,7 @@ def check_supervision(checker, source, target, expected, home, work):
     def pipe(mode, deliver, interrupt=False):
         ipc = runpy.run_path(str(ROOT / "tests" / "receiver_checks.py"))
         banner = mode == ["--banner"]
+        paired = mode == ["--paired"]
         # Generate the expected pixels before the live exchange. The receiver
         # has only 120 ms to write the entire frame, even on a cold first run.
         if deliver:
@@ -229,7 +231,8 @@ def check_supervision(checker, source, target, expected, home, work):
                               stderr=subprocess.PIPE) as proc:
             try:
                 sender = ipc["Sender"](proc)
-                sender.expect(b"listening banner 1\n" if banner else b"listening 1\n")
+                sender.expect(b"listening paired 1\n" if paired else
+                              b"listening banner 1\n" if banner else b"listening 1\n")
                 if interrupt:
                     # The child has inherited the lock. Lose only this test's
                     # supervisor and verify that the orphan still excludes recovery.
@@ -244,6 +247,10 @@ def check_supervision(checker, source, target, expected, home, work):
                 if deliver:
                     stamp = sender.ready()
                     sender.frame(frame)
+                    if paired:
+                        sender.expect(b"clear\n")
+                        stamp = ipc["next_receipt"](sender)
+                        sender.frame(frame)
                     sender.expect(b"bitmap\n")
                     if mode:
                         sender.expect((stamp + 1200).to_bytes(8, "big"))
@@ -291,9 +298,15 @@ def check_supervision(checker, source, target, expected, home, work):
         for bad in (args[:2], [*args, "--stream"], [*args, "--pixels", "--card"],
                     [*args, "--banner", "--pixels"], [*args[:2], "f" * 64]):
             denied(bad)
+        for info in ({"format": 5, "paired_secondary": True}, {"format": 6},
+                     {"format": 6, "paired_secondary": 1}, {"format": 6, "paired_secondary": False}):
+            with patch.dict(check.__globals__, host_info=lambda _: info):
+                denied([*args, "--paired"])
+        status(0)
         call.assert_not_called()
         for option, tail, limit in (([], ["--stream", "--announce"], None),
                                     (["--pixels"], ["--pixels", "--announce"], None),
+                                    (["--paired"], ["--paired", "--announce"], None),
                                     (["--banner"], ["--banner", "--announce"], None),
                                     (["--card"], ["--pair"], 30)):
             call.return_value.returncode = 0
@@ -353,6 +366,12 @@ def check_supervision(checker, source, target, expected, home, work):
     status(0)
     sample(b"short", False)
     status(1)
+    pipe(["--paired"], False)
+    status(1)
+    pipe(["--paired"], True)
+    status(0)
+    sample(b"short", False)
+    status(1)
     waze["check_png"](sample(good, True), True)
     status(0)
     for n in (1, 2, 3):
@@ -366,7 +385,7 @@ def check_supervision(checker, source, target, expected, home, work):
     for n, mode in enumerate(([], ["--pixels"], ["--banner"]), 1):
         pipe(mode, False, interrupt=True)
         status(n)
-    for option in ([], ["--pixels"], ["--card"], ["--banner"]):
+    for option in ([], ["--pixels"], ["--card"], ["--banner"], ["--paired"]):
         denied([*args, *option])
     assert manage("recover", parent, expected) == "RECOVERED"
     status(0)
@@ -469,7 +488,8 @@ def check_runner(target, expected, checker, home, work, stream):
         assert log.getvalue().startswith(fixture["EXPECTED"][0] + "\nMac bench passed.")
         assert "Provider stream passed." in log.getvalue()
         assert BANNER_PASSED in log.getvalue().splitlines()
-        assert start.call_count == 6 and launch.call_count == 9
+        assert PAIRED_PASSED in log.getvalue().splitlines()
+        assert start.call_count == 7 and launch.call_count == 10
         assert "-DF15_TEST_COREVIDEO" in launch.call_args_list[0].args[0]
         compiler = launch.call_args_list[1].args[0]
         assert compiler[:3] == ["/usr/bin/c++", "-std=c++14", str(home / "banner_session.cpp")]
@@ -481,10 +501,11 @@ def check_runner(target, expected, checker, home, work, stream):
                    for c in start.call_args_list + launch.call_args_list)
         exchanges = launch.call_args_list[2:-1]
         assert [c.args[0][1:] for c in exchanges] == [
-            ["end"], ["factory"], ["yield"], ["end", "stream"], ["factory", "stream"], []]
-        assert [c.kwargs["timeout"] for c in launch.call_args_list[2:]] == [7, 7, 7, 45, 45, 12, 15]
-        assert start.call_args.args[0] == [str(home / "f15-receiver"), "--banner", "--announce"]
-        assert exchanges[-1].args[0] == [compiler[-1]]
+            ["end"], ["factory"], ["yield"], ["end", "stream"], ["factory", "stream"], [], ["paired"]]
+        assert [c.kwargs["timeout"] for c in launch.call_args_list[2:]] == [7, 7, 7, 45, 45, 12, 7, 15]
+        assert start.call_args_list[-2].args[0] == [str(home / "f15-receiver"), "--banner", "--announce"]
+        assert start.call_args.args[0] == [str(home / "f15-receiver"), "--paired", "--announce"]
+        assert exchanges[-2].args[0] == [compiler[-1]]
         assert exchanges[-1].kwargs["stdin"] is proc.stdout and exchanges[-1].kwargs["stdout"] is proc.stdin
         locks = {c.kwargs["pass_fds"] for c in start.call_args_list + launch.call_args_list[2:]}
         assert len(locks) == 1 and len(locks.pop()) == 1
@@ -522,6 +543,7 @@ def check_runner(target, expected, checker, home, work, stream):
         assert result.stdout.startswith("Mac bench passed.") and not result.stderr
         assert "Provider stream passed. 300 I420 and 300 H.264" in result.stdout
         assert BANNER_PASSED in result.stdout.splitlines()
+        assert PAIRED_PASSED in result.stdout.splitlines()
         probe = home / "receiver_check.c"
         original = probe.read_bytes()
         probe.write_bytes(original + b"\n")
@@ -592,6 +614,7 @@ def check_candidate(checker, source, expected, work, stream):
         retained = {name: (source / name).read_bytes() for name in inventory}
         meta = json.loads(retained["build.json"])
         meta["format"] = version
+        meta.pop("paired_secondary")
         retained["build.json"] = json.dumps(meta).encode()
         retained["manifest.json"] = RULES["manifest"](retained)
         for key, body in retained.items():
@@ -612,11 +635,13 @@ def check_candidate(checker, source, expected, work, stream):
                 runpy.run_path(str(tool), run_name="__main__")
             assert "Mac bench passed." in log.getvalue()
             assert (BANNER_PASSED in log.getvalue()) == (version == 5)
+            assert PAIRED_PASSED not in log.getvalue()
             assert start.call_count == (4 if version == 5 else 3)
             assert call.call_count == {2: 4, 4: 5, 5: 7}[version]
             assert all("f15_banner_provider" not in str(c) for c in call.call_args_list)
             call.reset_mock()
-            for mode in {2: ("--banner", "--card"), 4: ("--banner",), 5: ()}[version]:
+            unsupported = {2: ("--banner", "--card"), 4: ("--banner",), 5: ()}[version]
+            for mode in (*unsupported, "--paired"):
                 try:
                     legacy(["--run", parent, digest, mode])
                 except ValueError:
@@ -657,6 +682,7 @@ def check_candidate(checker, source, expected, work, stream):
             else:
                 assert status is not None and log.getvalue().splitlines()[-1] == status
                 assert BANNER_PASSED in log.getvalue().splitlines()
+                assert PAIRED_PASSED in log.getvalue().splitlines()
 
     with patch.object(subprocess, "run") as launch:
         for bad in (trial[:2], upgrade[:4], [*trial, "--bad"], [*upgrade[:2], expected, *trial[1:]],
@@ -699,7 +725,7 @@ def check_candidate(checker, source, expected, work, stream):
 
     def replace_after_trial(*_args):
         probe.write_bytes(original + b"\n")
-        return True
+        return True, True
 
     try:
         with patch.dict(runner.__globals__, exercise=replace_after_trial):
@@ -714,7 +740,7 @@ def check_candidate(checker, source, expected, work, stream):
 
     def switch_while_testing(*_args):
         assert manage("install", parent, expected, str(source)) == "ACTIVE"
-        return True
+        return True, True
 
     # Model another successful operator taking over after the initial check.
     # The original trial must never claim or undo the other operator's switch.
@@ -794,6 +820,7 @@ def check_install(archive, *, stream):
         metadata = json.loads((home / "build.json").read_text())
         assert metadata["arch"] == arch and metadata["vehicle"] is False
         assert metadata["format"] == json.loads((home / "manifest.json").read_text())["format"] == 6
+        assert metadata["paired_secondary"] is True
         assert 4096 < (home / "manifest.json").stat().st_size <= 5120
         # A missing local link would otherwise fall back to the online repo.
         guide = (home / "BENCH_INSTALL.md").read_text()

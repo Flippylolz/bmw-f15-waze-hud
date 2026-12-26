@@ -325,6 +325,51 @@ void overlays() {
     std::printf("Mixed full card and Dashboard marker: %d pairs withdrawn on the first frame.\n", total);
 }
 
+// An old full-screen card can remain sharp as the next Dashboard card
+// slides into place. A displaced icon may veto it but cannot confirm it.
+void slidingDashboard() {
+    using namespace f15standard;
+    enum class Layer { marker, tile, both };
+    for (bool right : {false, true})
+        for (int level : {0, controlsShift}) {
+            reset();
+            image.line(!right, false, 0, 0, 0, level);
+            label("40 m", level);
+            image.tint(32, 224);
+            image.mapBackground(true);
+            const auto prior = read(storage);
+            assert(prior.card.turn == (right ? Turn::left : Turn::right));
+            for (int dx : {-24, -15, 4, 15, 25})
+                for (auto layer : {Layer::marker, Layer::tile, Layer::both}) {
+                    reset();
+                    if (layer != Layer::marker) {
+                        image.returnTurn(right);
+                        label("120 m");
+                        image.toWidget();
+                        for (int y = 50; y < 162; ++y) {
+                            auto row = storage + imageBytes + 4 * (832 * y + 218);
+                            std::memmove(row + 4 * dx, row, 4 * 510);
+                        }
+                    }
+                    image.line(!right, false, 0, 0, 0, level);
+                    label("40 m", level);
+                    image.tint(32, 224);
+                    image.mapBackground(true);
+                    if (layer != Layer::tile) image.make(1, 501 + (dx < 0 ? -15 : 15), 348, 0, true);
+                    session.begin(100);
+                    session.push(121, 120, prior);
+                    session.push(171, 170, prior);
+                    expect(Phase::confirmed);
+                    for (int t : {200, 350}) {
+                        auto mixed = read(storage);
+                        assert(mixed.card.turn == Turn::none && mixed.map == Trace::ambiguous);
+                        session.push(t + 1, t, mixed);
+                        expect(Phase::empty);
+                    }
+                }
+        }
+}
+
 void maskedDistance() {
     for (bool right : {false, true})
         for (int level : {0, 154})
@@ -725,6 +770,7 @@ int main() {
     sequence();
     automatic();
     overlays();
+    slidingDashboard();
     maskedDistance();
     expiryRecovery();
     appSwitch();

@@ -116,6 +116,7 @@ def assemble():
     checker = read(CHECKER)
     origins = read(ROOT / "vendor" / "origins.json")
     metadata = {"arch": arch, "build": build, "format": 6, "host": "macOS", "minimum": "14.0",
+                "paired_secondary": True,
                 "vendor_inventory_sha256": sha256(origins).hexdigest(),
                 "checker_sha256": sha256(checker).hexdigest(),
                 "installer_sha256": sha256(script).hexdigest(), "target": "local-bench", "vehicle": False}

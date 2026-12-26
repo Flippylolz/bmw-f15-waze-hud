@@ -130,7 +130,12 @@ Turn curved(const FrameView &f, Box b, int threshold, int bg = 0) {
 // Check the entire silhouette against these primitives, including the
 // empty space between the stems. A roundabout, clipped tip or extra
 // branch must not count. Coordinates below are local to the icon mask.
-bool returnShape(const FrameView &f, Box box, int bg, bool right) {
+enum class Placement { fixed, sliding };
+bool returnShape(const FrameView &f, Box box, int bg, bool right, Placement placement = Placement::fixed) {
+    // Keep both stems and the crest within the sampled area. Only a
+    // veto may tolerate a clipped tip as the widget slides into place.
+    const bool sliding = placement == Placement::sliding;
+    const int maxX = sliding ? 31 : 2, maxY = sliding ? 16 : 3;
     const bool light = bg < 128;
     const int range = light ? 255 - bg : bg;
     // Measure registration once, without scaling. Small shifts in
@@ -150,12 +155,16 @@ bool returnShape(const FrameView &f, Box box, int bg, bool right) {
     if (hi - lo < 50) return false;
     const int center = (lo + hi) / 2;
     int top = 0;
-    while (top < 21 && !strong(center, top)) ++top;
+    while (top <= 17 + maxY && !strong(center, top)) ++top;
     const int dx = (lo + hi - (right ? 119 : 135)) / 2;
     const int dy = top - 17;
-    if (std::abs(dx) > 2 || std::abs(dy) > 3) return false;
+    if (std::abs(dx) > maxX || std::abs(dy) > maxY) return false;
+    // The label may cross the edge while sliding. Only compare pixels
+    // in the translated icon box. A fixed match checks the entire mask.
+    const int start = sliding ? std::max(0, dx) : 0;
+    const int stop = sliding ? std::min(box.w, box.w + dx) : box.w;
     for (int j = 0; j < box.h; ++j) {
-        for (int i = 0; i < box.w; ++i) {
+        for (int i = start; i < stop; ++i) {
             const double x = right ? box.w - 1 - (i - dx) : i - dx;
             const double y = j - dy;
             const double arc = std::abs(std::hypot(x - 67.5, std::min(y - 45, 0.)) - 23.5);
@@ -274,9 +283,9 @@ struct Probe {
                line(501, 410, 16, Ink::marker) >= 31;
     }
     // Require a triangular cyan position marker in the Dashboard map pane.
-    int marker() const {
-        int lo = 551, hi = 451, n = 0;
-        for (int x = 451; x <= 551; ++x)
+    int marker(int center = 501) const {
+        int lo = center + 50, hi = center - 50, n = 0;
+        for (int x = center - 50; x <= center + 50; ++x)
             if (is(x, 400, Ink::marker)) {
                 lo = std::min(lo, x);
                 hi = x;
@@ -284,7 +293,7 @@ struct Probe {
             }
         if (n < 25 || n > 38 || hi - lo + 1 > n + 2) return -1;
         const int x = (lo + hi) / 2;
-        if (std::abs(x - 501) > 14 || line(x, 390, 8, Ink::marker) < 15 ||
+        if (std::abs(x - center) > 14 || line(x, 390, 8, Ink::marker) < 15 ||
             line(x, 390, 21, Ink::marker) > 27 || line(x, 410, 19, Ink::marker) < 34 ||
             line(x, 367, 19, Ink::marker) > 2)
             return -1;
@@ -383,6 +392,19 @@ Reading read(const uint8_t (&pixels)[bytes]) {
         // Its position marker vetoes the mixed picture, even without
         // a readable path. It can never create a maneuver.
         if (probe.marker() >= 0 || probe.widgetAnchor()) return {{}, Trace::ambiguous};
+        // The Dashboard can slide under a retained full-screen card.
+        // Look for its triangle within the existing map mask only to
+        // reject a mixed picture. Map and widget acceptance stay fixed.
+        // Each center admits 14 pixels on either side.
+        for (int dx : {-28, 28, -56, 56})
+            if (probe.marker(501 + dx) >= 0) return {{}, Trace::ambiguous};
+        // A near-complete U-turn may remain visible in a displaced
+        // widget before the marker arrives. Require the same silhouette
+        // and allow the additional displacement only as a veto.
+        const int bg = background(widget, primary);
+        if (returnShape(widget, primary, bg, false, Placement::sliding) ||
+            returnShape(widget, primary, bg, true, Placement::sliding))
+            return {{}, Trace::ambiguous};
         return atPosition(card, bottom != Turn::none, top != Turn::none ? top : bottom, tone);
     }
     const auto trace = mapTrace(probe);

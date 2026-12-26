@@ -188,10 +188,44 @@ struct Record {
   }
 };
 
+// Optional second-screen agreement. Keep only the normalized output of a
+// complete secondary card, never a decoder pointer or a centre-screen map.
+// A fresh screen and route observation must intervene between pictures.
+// This proves pixel agreement only. Permission and priority remain external.
+struct PicturePair {
+  uint64_t latest=0, until=0;
+  uint8_t expected[FrameBytes]{};
+
+  ~PicturePair() { discard(); }
+
+  bool discard() {
+    const bool had=until!=0;
+    until=0;
+    std::memset(expected,0,sizeof expected);
+    return had;
+  }
+
+  uint32_t observe(uint64_t now,uint64_t observed,uint64_t captured,const uint8_t* pixels) {
+    if (captured<=latest) return F15_CP_WAITING;
+    const bool renewed=observed>latest && observed<=captured;
+    latest=captured;
+    if (!pixels || !renewed || captured>now || !f15_rx_fresh(now,observed) ||
+        observed>UINT64_MAX-MaxAgeMs) {
+      discard();
+      return F15_CP_CLEARED;
+    }
+    const bool agrees=now<until && !std::memcmp(expected,pixels,sizeof expected);
+    std::memcpy(expected,pixels,sizeof expected);
+    until=observed+MaxAgeMs;
+    return agrees ? F15_CP_SENT : F15_CP_CLEARED;
+  }
+};
+
 // The ordered byte stream carries observations and pictures separately.
 // Reading a picture never creates a receipt or renews the route.
 struct Bench final : Pipe {
   f15_cp_host host=F15_CP_INIT;
+  std::unique_ptr<PicturePair> pair;
   f15_cp_receipt report{};
   Record in;
   uint64_t session=0, next_tick=0;
@@ -213,12 +247,27 @@ struct Bench final : Pipe {
     *out=s.report;
     return F15_CP_CONFIRMED;
   }
-  void result(uint32_t state) {
+  void result(uint32_t state,bool from_frame=false) {
     const auto deadline=time_ms()+WriteBudget;
     if (state==F15_CP_REJECTED) {
       uint32_t saved=0;
       f15_cp_incident(&host,&fault,&saved);
       throw fault;
+    }
+    if (pair) {
+      if (from_frame) {
+        const auto first_expires=pair->until;
+        state=pair->observe(time_ms(),report.observed_ms,in.stamp,
+                            state==F15_CP_SENT ? display.pixels : nullptr);
+        // A preemption during the comparison can outlive the first sample.
+        // In that case the new picture may only seed a later pair.
+        if (state==F15_CP_SENT && time_ms()>=first_expires) state=F15_CP_CLEARED;
+      } else if (state==F15_CP_SENT) {
+        // A retry or a timer has no new capture time to compare.
+        throw F15_STAGE_RENDER;
+      } else if (state==F15_CP_CLEARED && !pair->discard()) {
+        state=F15_CP_WAITING;
+      }
     }
     if (state==F15_CP_READY) {
       ready=true;
@@ -268,17 +317,21 @@ struct Bench final : Pipe {
   void frame() {
     if (h264) {
       const f15_cp_packet packet{session,in.stamp,F15_CP_STREAM,in.flag,in.data,in.size};
-      result(f15_cp_unit(&host,now,F15_CP_WAZE_ACTIVE,&packet));
+      result(f15_cp_unit(&host,now,F15_CP_WAZE_ACTIVE,&packet),true);
     } else {
       constexpr size_t y=SourceW*H, uv=y/4;
       const f15_cp_frame picture{session,in.stamp,F15_CP_STREAM,in.flag,1,
           {in.data,in.data+y,in.data+y+uv,SourceW,H,SourceW,SourceW/2,y,uv,uv}};
-      result(f15_cp_step(&host,now,F15_CP_WAZE_ACTIVE,&picture));
+      result(f15_cp_step(&host,now,F15_CP_WAZE_ACTIVE,&picture),true);
     }
   }
 
   void tick() override {
     now=time_ms();
+    if (pair && pair->until && now>=pair->until) {
+      pair->discard();
+      line("clear\n",now+WriteBudget);
+    }
     if (!session) {
       if (now-started>=Startup) throw F15_STAGE_SOURCE;
     } else if (now>=next_tick || (ready && now-report.observed_ms>=MaxAgeMs)) {
@@ -289,7 +342,7 @@ struct Bench final : Pipe {
   void run(bool want_pixels,bool announce) {
     started=time_ms();
     pixels=want_pixels;
-    if (announce) line("listening 1\n",started+WriteBudget);
+    if (announce) line(pair ? "listening paired 1\n" : "listening 1\n",started+WriteBudget);
     take(in.header,Header);
     if (!in.parse(now) || in.type!=Open) throw F15_STAGE_INPUT;
     start();
@@ -332,9 +385,10 @@ int main(int argc,char** argv) {
   }
   const bool supervised=argc==4 && !std::strcmp(argv[3],"--supervised");
   const bool banner=argc>=3 && !std::strcmp(argv[1],"--banner");
+  const bool paired=argc>=3 && !std::strcmp(argv[1],"--paired");
   if ((argc!=2 && ((argc!=3 && !supervised) || std::strcmp(argv[2],"--announce"))) ||
-      (!banner && std::strcmp(argv[1],"--stream") && std::strcmp(argv[1],"--pixels"))) {
-    std::fputs("Usage: f15-receiver --version | (--stream | --pixels) [--announce] | --banner --announce\n",stderr);
+      (!banner && !paired && std::strcmp(argv[1],"--stream") && std::strcmp(argv[1],"--pixels"))) {
+    std::fputs("Usage: f15-receiver --version | (--stream | --pixels) [--announce] | (--banner | --paired) --announce\n",stderr);
     return 2;
   }
   f15_incident incident{F15_INCIDENT_ABI,F15_AREA_CARPLAY,F15_STAGE_SETUP,F15_REASON_FAILURE,0};
@@ -348,7 +402,8 @@ int main(int argc,char** argv) {
       return supervised && !owner->published ? 3 : 0;
     }
     std::unique_ptr<Bench> bench(new Bench);
-    bench->run(!std::strcmp(argv[1],"--pixels"),argc>=3);
+    if (paired) bench->pair.reset(new PicturePair);
+    bench->run(paired || !std::strcmp(argv[1],"--pixels"),argc>=3);
     // A valid no-picture handback is neutral for the managed launch
     // counter. Keep both the original pipe protocol and old CLI exit codes.
     return supervised && !bench->published ? 3 : 0;

@@ -68,7 +68,7 @@ From the reviewed `f15-bench` directory, run the separate checker with the verif
 python3 -I -B bench_check.py "$parent" "$first"
 ```
 
-The checker verifies the active build, compiles its test clients in a temporary directory, runs the installed receiver over local pipes and verifies the files again. In this build it tests [CoreVideo input](MAC_DECODER.md#native-mac-pictures), packed I420 and H.264. Eleven generated input pictures produce six visible turns and three clear events. The two repeated blank inputs have no visible effect. Expect `Mac bench passed` after all three routes end. No iPhone, ENET or BMW session is needed. See the [pipe integration guide](PIPE_SDK.md) for what the check proves. If it fails, stop and check the package, host architecture, permissions and Command Line Tools. The installer itself never starts these programs.
+The checker verifies the active build, compiles its test clients in a temporary directory, runs the installed receiver over local pipes and verifies the files again. In this build it tests [CoreVideo input](MAC_DECODER.md#native-mac-pictures), packed I420 and H.264. Across the three base routes, eleven generated input pictures produce six visible turns and three clear events. The two repeated blank inputs have no visible effect. Expect `Mac bench passed` after all applicable checks finish. This revision also checks a separate [paired secondary](RECEIVER.md#paired-secondary-pictures) route. The client verifies the greeting, three clears, two exact images and handback. It runs inside the supervised trial before any optional switch. No iPhone, ENET or BMW session is needed. See the [pipe integration guide](PIPE_SDK.md) for what the check proves. If it fails, stop and check the package, host architecture, permissions and Command Line Tools. The installer itself never starts these programs.
 
 If you already have a compatible [private development transfer](PREFLIGHT.md), formats 3 through 6 can also verify it before the test. Use the transfer path and independently verified ZIP digest from that guide.
 
@@ -102,6 +102,7 @@ A message such as `Bench check failed. Synthetic session stream end eof output` 
 | `factory` | H.264 | BMW navigation |
 | `yield` | I420 | Another display owner |
 | `banner` | BGRX center pictures in formats 5 and 6 | BMW navigation |
+| `paired` | Two I420 pairs separated by a blank in this kit | Another display owner |
 
 For example, `eof output` means the client lost the stream and the receiver recorded an output failure. These labels narrow the investigation. They do not identify the root cause. When a trial fails, leave the prior build selected and investigate before trying another upgrade.
 
@@ -140,6 +141,8 @@ python3 -I -B bench_install.py status "$parent" "$active"
 ```
 
 Direct supervised launches require format 4, 5 or 6. Have your [local pipe client](PIPE_SDK.md) start `python3 -I -B bench_check.py --run "$parent" "$active"`. The default receiver mode uses `--stream --announce`. Append `--pixels` for `--pixels --announce`. Both require separate private input and output pipes and a clean handback. For a [two-sample offline replay](WAZE_F15.md), use `--card` instead and follow its private input and PNG output instructions. Close the input after the second sample and drain the output. The supervisor enforces a 30-second limit on this card replay while it is running.
+
+For the two-picture secondary test, the local client starts `python3 -I -B bench_check.py --run "$parent" "$active" --paired` with private pipes. Only format 6 builds with explicit `paired_secondary` support can launch this mode. The supervisor rejects an incompatible build before consuming a start. Require the exact `listening paired 1\n` greeting, enforce the [fresh observation rule](RECEIVER.md#paired-secondary-pictures) and withdraw on the first clear. The older diagnostic modes can publish a single picture. No mode is a vehicle adapter.
 
 For a continuous center-screen source, use the [banner protocol](BANNER_STREAM.md) and append `--banner`. Formats 5 and 6 offer this mode. Its caller owns both pipes, the original observation times and the independent timer that clears the display. Without a local source, use the synthetic check above.
 
