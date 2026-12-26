@@ -158,6 +158,14 @@ f15_provider_result f15_display_offer(f15_display *, uint64_t now_ms,
    Apply display.clear first, only to the caller's own previous drawing. */
 f15_provider_result f15_display_take(f15_display *, uint64_t now_ms,
         const f15_display_status *, f15_display_ticket);
+/* Optional early timer for a synchronous take() result. Apply clear first.
+   Supply a nonzero, independently justified scheduling allowance and recheck
+   after copying, before showing. A zero result means withhold or erase now.
+   Schedule removal at this exclusive time, even if no more samples arrive.
+   Still honor an earlier stop, BMW ownership or warning immediately. This
+   arithmetic cannot supervise a hung renderer or establish authority. */
+uint64_t f15_display_retire_at(const f15_provider_result *delivery,
+                              uint64_t now_ms, uint32_t reserve_ms);
 /* The independent consumer must run this at every ownership change and by
    wake_ms even if the producer stalls. Zero wake means no image to expire.
    Clearing the physical display on an application hang or termination

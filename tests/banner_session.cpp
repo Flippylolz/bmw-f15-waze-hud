@@ -196,6 +196,9 @@ void simulated_owner() {
             check(take.display.bgra && take.display.bgra!=confirmed.display.bgra &&
                   !std::memcmp(take.display.bgra,confirmed.display.bgra,F15_READ_BYTES),Pixels);
             check(take.wake_ms==1410 && take.display.expires_ms==1410,WrongDeadline);
+            // A sample Mac scheduling allowance never extends an SDK lease.
+            check(f15_display_retire_at(&take,226,50)==1360 &&
+                  !f15_display_retire_at(&take,1360,50),WrongDeadline);
             // Advance the receiver's timer without another producer call.
             owner.owner.route_ms=1408;
             owner.owner.priority_ms=1409;

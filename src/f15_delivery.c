@@ -124,6 +124,17 @@ f15_provider_result f15_display_take(f15_display *d, uint64_t now,
     return schedule(d, r);
 }
 
+uint64_t f15_display_retire_at(const f15_provider_result *r,
+                              uint64_t now, uint32_t reserve) {
+    if (!r || r->display.event != F15_READ_BITMAP || !r->display.bgra ||
+        r->display.consumed || r->length || r->output || !now || !reserve ||
+        r->wake_ms != r->display.expires_ms || r->wake_ms <= now) return 0;
+    const uint64_t remaining = r->wake_ms - now;
+    if (remaining > F15_RX_MAX_AGE_MS || reserve >= remaining) return 0;
+    /* Absolute time can only move earlier. Never add to a caller clock. */
+    return r->wake_ms - reserve;
+}
+
 /* The paired interface owns both endpoints. A terminal result from either
    side discards all local evidence, including pixels awaiting handoff. */
 static f15_provider_result retire_owner(f15_owner *o, uint32_t reason) {

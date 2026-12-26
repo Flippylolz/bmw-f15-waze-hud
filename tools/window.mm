@@ -174,14 +174,35 @@ void menu() {
     results.previous.target = results.next.target = results.back.target = self;
     results.previous.action = results.next.action = @selector(page:);
     results.back.action = @selector(back:);
+    results.compare.target = self;
+    results.compare.action = @selector(compare:);
+    for (NSPopUpButton *rating in results.ratings) {
+        rating.target = self;
+        rating.action = @selector(mark:);
+    }
     _firstGroup = 0;
     [results render:_trial at:0 reason:_panel.heading.stringValue];
     self.window.contentView = results;
 }
 
+- (void)compare:(NSButton *)sender {
+    if (sender.superview != self.window.contentView) return;
+    F15ResultsPanel *results = (F15ResultsPanel *)sender.superview;
+    results.comparing = !results.comparing;
+    [results render:_trial at:_firstGroup reason:_panel.heading.stringValue];
+}
+
+- (void)mark:(NSPopUpButton *)sender {
+    // Ignore a popup left over from an older review or a privacy stop.
+    if (sender.superview != self.window.contentView || sender.hidden) return;
+    F15ResultsPanel *results = (F15ResultsPanel *)sender.superview;
+    if (_trial.mark((unsigned)sender.tag, (unsigned)sender.selectedTag))
+        [results render:_trial at:_firstGroup reason:_panel.heading.stringValue];
+}
+
 - (void)page:(NSButton *)sender {
     F15ResultsPanel *results = (F15ResultsPanel *)self.window.contentView;
-    if (!sender.enabled) return;
+    if (sender.superview != results || !sender.enabled) return;
     unsigned pageSize = (unsigned)results.rows.count;
     if (sender == results.next) _firstGroup += pageSize;
     else _firstGroup -= pageSize;

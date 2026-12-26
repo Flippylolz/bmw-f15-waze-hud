@@ -53,7 +53,18 @@ After **Test Standard** or **Day & night demo** stops, choose **Review readingsâ
 
 Use **Previous**, **Next** and **Back to review**. The table keeps at most 240 groups in memory. An overflow message gives the count included only in totals. **Clear**, a new test, hiding or minimizing the reviewer, a session or sleep notification, and closing the window discard the table. The two shorter native examples and manual 1440 Ã— 540 profile use the five counters only.
 
-Compare matched frames against an independent observation from the same interval. A wrong symbol, side, number or unit is an error. Count a missed card, a correct blank with no card, an expired cue still presented as fresh, and an unscored frame separately. Without the matching observation, mark the result unknown.
+Choose **Compare with Waze** after a test. Use an independent observation from the same time interval. Mark a whole row only when you can account for **every** frame in it. The totals count frames, so ten repeats of a single turn count as ten frames. Switching to **View timing** and changing pages preserve the choices. Change a choice to **Unrated** to undo it.
+
+| What you saw at the time | Choose |
+| --- | --- |
+| The Waze card agreed with the recorded symbol, side, value, unit and any displayed following arrow | Correct cue |
+| A displayed instruction was wrong or invented | Wrong cue |
+| A previously valid cue stayed live after a known change, end or loss of authority | Stale cue |
+| No live cue was due, for example on the first observation, after a switch or with no eligible card | Expected blank |
+| An eligible stable card was present long enough for confirmation, but no live cue appeared | Missed cue |
+| The group spans a change, the card was hidden with no independent reference or you cannot verify the interval | Unrated |
+
+Reminders, map outlines and checking states have no live cue. They can count as an expected blank or a miss. Unlisted frames remain unrated. These are your observations, separate from the automatic match count. They never influence recognition. No choices leave the Mac or persist across tests.
 
 ### What the preview means
 

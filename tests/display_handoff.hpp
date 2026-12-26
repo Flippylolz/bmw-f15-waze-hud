@@ -412,6 +412,41 @@ static void paired_rejections() {
     }
 }
 
+static void early_retirement() {
+    queued();
+    auto status=current(base+30);
+    auto result=f15_display_take(&consumer,base+30,&status,ticket);
+    assert(!f15_display_retire_at(nullptr,base+30,50));
+    assert(!f15_display_retire_at(&result,0,50));
+    assert(!f15_display_retire_at(&result,base+30,0));
+    assert(!f15_display_retire_at(&result,base+19,50));
+    assert(f15_display_retire_at(&result,base+30,50)==due-50);
+    assert(f15_display_retire_at(&result,due-51,50)==due-50);
+    assert(!f15_display_retire_at(&result,due-50,50));
+    assert(!f15_display_retire_at(&result,due-1,50));
+    assert(!f15_display_retire_at(&result,due,50));
+    assert(!f15_display_retire_at(&result,due+1,50));
+    assert(!f15_display_retire_at(&result,base+30,UINT32_MAX));
+    assert(result.wake_ms==due && result.display.expires_ms==due);
+    for (unsigned i=0;i<6;++i) {
+        auto bad=result;
+        switch (i) {
+        case 0: bad.display.event=F15_READ_NONE; break;
+        case 1: bad.display.bgra=nullptr; break;
+        case 2: ++bad.display.consumed; break;
+        case 3: ++bad.length; break;
+        case 4: bad.output=bad.display.bgra; break;
+        case 5: --bad.wake_ms; break;
+        }
+        assert(!f15_display_retire_at(&bad,base+30,50));
+    }
+    result.wake_ms=result.display.expires_ms=UINT64_MAX;
+    assert(f15_display_retire_at(&result,UINT64_MAX-2,1)==UINT64_MAX-1);
+    assert(!f15_display_retire_at(&result,UINT64_MAX-1,1));
+    f15_display_stop(&consumer,F15_READ_END);
+    f15_maneuver_stop(&producer,F15_READ_END);
+}
+
 static void run() {
     lifetime();
     vetoes();
@@ -419,6 +454,7 @@ static void run() {
     paired_stop();
     paired_lifetime();
     paired_rejections();
+    early_retirement();
     std::puts("Display handoff passed. 51 priority and ownership losses, stalled producer, queue and expiry.");
     std::puts("Paired owner passed stop at both stages, original deadlines, step changes and stale tickets.");
 }

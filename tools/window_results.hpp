@@ -24,9 +24,13 @@ struct Outcome {
     }
 };
 
+// A human may compare a whole time group against a separate observation
+// after the stream ends. Unobserved and mixed groups stay unrated.
+enum Verdict : unsigned { Unrated, Same, Wrong, Stale, BlankOK, Missed, VerdictCount };
 struct Row {
     Outcome outcome{};
     unsigned from = 0, to = 0, count = 0, maxDelay = 0;
+    unsigned verdict = Unrated;
 };
 
 struct Trial {
@@ -41,6 +45,20 @@ struct Trial {
     bool separate = false, demo = false;
 
     unsigned blank() const { return pictures - confirmed - reminders - maps; }
+
+    bool mark(unsigned group, unsigned verdict) {
+        if (group >= size || verdict >= VerdictCount) return false;
+        const bool cue = rows[group].outcome.phase == Phase::confirmed;
+        if (verdict != Unrated && (verdict <= Stale) != cue) return false;
+        rows[group].verdict = verdict;
+        return true;
+    }
+
+    std::array<unsigned, VerdictCount> counts() const {
+        std::array<unsigned, VerdictCount> total{unlisted};
+        for (unsigned i = 0; i < size; ++i) total[rows[i].verdict] += rows[i].count;
+        return total;
+    }
 
     void restart() {
         ++restarts;

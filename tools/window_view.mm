@@ -472,7 +472,7 @@ NSImage *rendered(const uint8_t *bgra) {
 @end
 
 @implementation F15ResultsPanel {
-    NSTextField *_where;
+    NSTextField *_where, *_mapHeading, *_readingHeading, *_lagHeading, *_hint;
 }
 
 - (BOOL)isFlipped { return YES; }
@@ -494,6 +494,7 @@ NSImage *rendered(const uint8_t *bgra) {
     NSArray<NSString *> *keys = @[@"Elapsed (s)", @"Frames", @"State", @"Map", @"Recorded reading", @"Max lag"];
     static const CGFloat columns[] = {33, 180, 246, 363, 442, 730, 818};
     NSMutableArray *rows = [NSMutableArray array];
+    NSMutableArray *ratings = [NSMutableArray array];
     for (unsigned i = 0; i < 9; ++i) {
         NSMutableArray *line = [NSMutableArray array];
         for (unsigned k = 0; k < keys.count; ++k) {
@@ -504,18 +505,29 @@ NSImage *rendered(const uint8_t *bgra) {
                 text.font = [NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightRegular];
                 text.textColor = color(0xDCE7F4);
                 [line addObject:text];
+            } else {
+                if (k == 3) _mapHeading = text;
+                if (k == 4) _readingHeading = text;
+                if (k == 5) _lagHeading = text;
             }
         }
-        if (i) [rows addObject:line];
+        if (i) {
+            [rows addObject:line];
+            auto choice = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(632,128+39*i,186,32) pullsDown:NO];
+            choice.font = [NSFont systemFontOfSize:13];
+            choice.hidden = YES;
+            [self addSubview:choice];
+            [ratings addObject:choice];
+        }
     }
     _rows = [rows copy];
+    _ratings = [ratings copy];
     _footnote = label(self, NSMakeRect(29,487,790,22), @"", 13, 0xB5C9E1);
-    label(self, NSMakeRect(29,509,795,22),
-          @"Check each match against Waze. Lag measures capture to review. A visual match cannot prove the route is current.",
-          13, 0xB5C9E1);
+    _hint = label(self, NSMakeRect(29,509,795,22), @"", 13, 0xB5C9E1);
     _previous = button(self, NSMakeRect(20,540,121,42), @"Previous");
     _next = button(self, NSMakeRect(142,540,98,42), @"Next");
-    _page = label(self, NSMakeRect(260,552,310,21), @"", 13, 0xB3C9E5);
+    _page = label(self, NSMakeRect(253,552,220,21), @"", 13, 0xB3C9E5);
+    _compare = button(self, NSMakeRect(485,540,175,42), @"Compare with Waze");
     _back = button(self, NSMakeRect(666,540,157,42), @"Back to review");
     _back.keyEquivalent = @"\e";
     _back.bezelColor = color(0x235C9A);
@@ -524,6 +536,15 @@ NSImage *rendered(const uint8_t *bgra) {
 
 - (void)render:(const f15results::Trial&)trial at:(unsigned)first reason:(NSString *)reason {
     using namespace f15standard;
+    using namespace f15results;
+    _compare.title = _comparing ? @"View timing" : @"Compare with Waze";
+    _hint.stringValue = _comparing
+        ? @"Rate every frame in a row together. If Waze changed or you missed part of a row, leave it unrated."
+        : @"Check each match against Waze. Lag measures capture to review. A visual match cannot prove the route is current.";
+    _mapHeading.hidden = _comparing;
+    [_readingHeading setFrameOrigin:NSMakePoint(_comparing ? 363 : 442, 133)];
+    _lagHeading.stringValue = _comparing ? @"Your check" : @"Max lag";
+    [_lagHeading setFrameOrigin:NSMakePoint(_comparing ? 642 : 730, 133)];
     _where.stringValue = [NSString stringWithFormat:@"%@   /   %@", trial.demo ? @"Generated" : @"Standard", reason];
     _summary.stringValue = [NSString stringWithFormat:
         @"%u checked     ·     %u matches     ·     %u blank     ·     %u reminders     ·     %u map only     ·     %u expiries",
@@ -538,14 +559,47 @@ NSImage *rendered(const uint8_t *bgra) {
         : [NSString stringWithFormat:@"%@   ·   Unit conflicts %u   ·   Stream starts %u   ·   Last picture %.2f s   ·   Longest gap %u ms",
            trial.units == Units::metric ? @"m / km" : @"ft / yd / mi", trial.conflicts, trial.restarts,
            trial.lastMs / 1000., trial.maxGap];
+    if (_comparing) {
+        const auto totals = trial.counts();
+        _summary.stringValue = [NSString stringWithFormat:
+            @"%u unrated   ·   %u correct   ·   %u wrong   ·   %u stale   ·   %u expected blank%@   ·   %u missed",
+            totals[Unrated], totals[Same], totals[Wrong], totals[Stale], totals[BlankOK],
+            totals[BlankOK] == 1 ? @"" : @"s", totals[Missed]];
+        _footnote.stringValue = @"Your counts are per frame. Mark a cue stale only if it stayed after a known change or stop.";
+    }
     for (unsigned i = 0; i < limit; ++i) {
         auto row = _rows[i];
+        auto rating = _ratings[i];
+        rating.hidden = !_comparing || first+i >= trial.size;
+        row[3].hidden = row[5].hidden = _comparing;
+        [row[4] setFrameOrigin:NSMakePoint(_comparing ? 363 : 442, row[4].frame.origin.y)];
         if (first+i >= trial.size) {
             for (NSTextField *cell in row) cell.stringValue = @"";
             continue;
         }
         const auto &r = trial.rows[first+i];
         const auto &o = r.outcome;
+        if (_comparing) {
+            [rating removeAllItems];
+            rating.tag = first+i;
+            [rating addItemWithTitle:@"Unrated"];
+            rating.lastItem.tag = Unrated;
+            if (o.phase == Phase::confirmed) {
+                [rating addItemWithTitle:@"Correct cue"];
+                rating.lastItem.tag = Same;
+                [rating addItemWithTitle:@"Wrong cue"];
+                rating.lastItem.tag = Wrong;
+                [rating addItemWithTitle:@"Stale cue"];
+                rating.lastItem.tag = Stale;
+            } else {
+                [rating addItemWithTitle:@"Expected blank"];
+                rating.lastItem.tag = BlankOK;
+                [rating addItemWithTitle:@"Missed cue"];
+                rating.lastItem.tag = Missed;
+            }
+            [rating selectItemWithTag:r.verdict];
+            rating.accessibilityLabel = [NSString stringWithFormat:@"Compare group %u, %u frames", first+i+1, r.count];
+        }
         row[0].stringValue = [NSString stringWithFormat:@"%.3f – %.3f", r.from/1000., r.to/1000.];
         row[1].stringValue = [NSString stringWithFormat:@"%u", r.count];
         row[3].stringValue = o.tone == Tone::light ? @"Light" : o.tone == Tone::dark ? @"Dark" : @"—";

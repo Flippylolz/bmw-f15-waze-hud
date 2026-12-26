@@ -403,6 +403,48 @@ void automaticExample(TestController *app) {
     [app page:results.previous];
     assert([results.page.stringValue hasPrefix:@"Page 1"]);
     snapshot(results,@"DemoResults");
+    // No implicit ground truth, even for this generated example. Every
+    // comparison is a local, reversible choice about a complete group.
+    const auto rate = [&](unsigned i, NSInteger tag) {
+        auto item = results.ratings[i];
+        assert(!item.hidden && [item selectItemWithTag:tag]);
+        click(item);
+    };
+    using namespace f15results;
+    click(results.compare);
+    assert(results.comparing && [results.summary.stringValue hasPrefix:@"95 unrated"]);
+    assert(![results.ratings[0] selectItemWithTag:Wrong] && ![results.ratings[3] selectItemWithTag:Missed]);
+    rate(0, BlankOK);
+    rate(1, Missed);
+    rate(3, Same);
+    rate(4, Wrong);
+    rate(5, Stale);
+    assert([results.summary.stringValue hasPrefix:@"61 unrated"]);
+    assert(![results.summary.stringValue containsString:@"1 expected blanks"]);
+    for (NSString *part in @[@"7 correct", @"4 wrong", @"12 stale", @"1 expected blank", @"10 missed"])
+        assert([results.summary.stringValue containsString:part]);
+    snapshot(results,@"DemoCompare");
+    click(results.next);
+    assert(results.ratings[0].tag == 8 && results.ratings[0].selectedTag == Unrated);
+    click(results.previous);
+    assert(results.ratings[3].selectedTag == Same && results.ratings[5].selectedTag == Stale);
+    rate(5, Unrated);
+    assert([results.summary.stringValue containsString:@"0 stale"]);
+    results.ratings[0].tag = NSInteger(Trial::capacity);
+    click(results.ratings[0]);
+    click(results.compare);
+    assert(results.ratings[3].hidden && !results.comparing && results.summary.integerValue == 95);
+    click(results.ratings[3]);
+    click(results.back);
+    click(results.compare);
+    click(results.next);
+    click(p.results);
+    F15ResultsPanel *oldResults = results;
+    results = (F15ResultsPanel *)app.window.contentView;
+    click(results.compare);
+    click(oldResults.ratings[0]);
+    assert(results.ratings[3].selectedTag == Same && results.ratings[5].selectedTag == Unrated);
+    click(results.compare);
     unsigned n=0, full=0, side=0;
     bool dark=false, light=false, history=false;
     for (;;) {
@@ -487,12 +529,24 @@ void trialCounts() {
     for (unsigned i=0;i<240;++i)
         push(i%2 ? Phase::empty : Phase::map, 7000+i, 0, 0, Turn::none);
     assert(trial.unlisted==6 && trial.size==trial.capacity && trial.pictures==247);
+    assert(trial.counts()[f15results::Unrated] == 247);
+    assert(!trial.mark(trial.size, f15results::Wrong));
+    assert(!trial.mark(1, f15results::VerdictCount));
+    assert(!trial.mark(0, f15results::Missed));
+    assert(!trial.mark(4, f15results::Same));
+    assert(trial.mark(0, f15results::Same) && trial.mark(5, f15results::BlankOK));
+    assert(trial.counts()[f15results::Unrated]==244 && trial.counts()[f15results::Same]==2);
+    assert(trial.mark(0, f15results::Stale) && trial.counts()[f15results::Same]==0);
     F15ResultsPanel *p = [F15ResultsPanel new];
     [p render:trial at:0 reason:@"Review stopped"];
     assert([p.footnote.stringValue containsString:@"6 extra"]);
     assert([p.rows[0][4].stringValue containsString:@"U-turn right"] &&
            [p.rows[0][4].stringValue containsString:@"then right"]);
     assert([p.rows[4][4].stringValue isEqual:@"—"] && [p.rows[5][2].stringValue isEqual:@"Blank"]);
+    p.comparing = YES;
+    [p render:trial at:trial.size-1 reason:@"Review stopped"];
+    assert(!p.ratings[0].hidden && p.ratings[1].hidden);
+    assert([p.summary.stringValue containsString:@"244 unrated"]);
 }
 
 void exercise(TestController *app) {

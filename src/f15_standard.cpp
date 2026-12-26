@@ -44,7 +44,7 @@ Tone mapTone(const FrameView &frame) {
     return Tone::unknown;
 }
 
-Turn curved(const FrameView &f, Box b, int threshold, int bg = 0) {
+Turn curved(const FrameView &f, Box b, int threshold, int bg = 0, bool vetoOnly = false) {
     const bool lightInk = bg < 128;
     const int range = lightInk ? 255 - bg : bg;
     threshold = threshold * range / 255;
@@ -72,9 +72,10 @@ Turn curved(const FrameView &f, Box b, int threshold, int bg = 0) {
     // A single, narrow vertical stem must enter from the bottom. Opposite
     // extrema to the stem must form a horizontal, symmetric arrowhead.
     int first = x1, last = x0, n = 0;
+    const int gap = vetoOnly ? h / 6 : 0;
     for (int x = x0; x <= x1; x++) {
         auto &a = c[x];
-        if (!a.ink || a.bottom - a.top + 1 != a.ink) return Turn::none;
+        if (!a.ink || a.bottom - a.top + 1 > a.ink + gap) return Turn::none;
         if (x > x0 && (a.top > c[x - 1].bottom || a.bottom < c[x - 1].top)) return Turn::none;
         if (a.bottom >= y0 + 3 * h / 4) {
             first = std::min(first, x);
@@ -86,6 +87,11 @@ Turn curved(const FrameView &f, Box b, int threshold, int bg = 0) {
     bool right = last <= x0 + w / 4, left = first >= x1 - w / 4;
     if (right == left) return Turn::none;
     auto col = [&](int i) -> const f15card::detail::Column & { return c[right ? x0 + i : x1 - i]; };
+    // A small gap is permitted only at the stem end of a competing
+    // icon. Its horizontal shaft and arrowhead must remain intact.
+    if (vetoOnly)
+        for (int i = w / 4; i < w; ++i)
+            if (col(i).bottom - col(i).top + 1 != col(i).ink) return Turn::none;
     for (int i = first; i <= last; i++)
         if (c[i].top > y0 + h * 63 / 100 || c[i].bottom < y1 - h / 9) return Turn::none;
     int peak = w / 2;
@@ -130,12 +136,13 @@ Turn curved(const FrameView &f, Box b, int threshold, int bg = 0) {
 // Check the entire silhouette against these primitives, including the
 // empty space between the stems. A roundabout, clipped tip or extra
 // branch must not count. Coordinates below are local to the icon mask.
-enum class Placement { fixed, sliding };
+enum class Placement { fixed, sliding, obscured };
 bool returnShape(const FrameView &f, Box box, int bg, bool right, Placement placement = Placement::fixed) {
-    // Keep both stems and the crest within the sampled area. Only a
-    // veto may tolerate a clipped tip as the widget slides into place.
-    const bool sliding = placement == Placement::sliding;
-    const int maxX = sliding ? 31 : 2, maxY = sliding ? 16 : 3;
+    // Only a veto may use a clipped silhouette. The fixed positive
+    // match always needs the entire stem, crest and downward tip.
+    const bool sliding = placement != Placement::fixed, obscured = placement == Placement::obscured;
+    const int maxX = obscured ? 40 : (sliding ? 31 : 2);
+    const int maxY = sliding ? 16 : 3;
     const bool light = bg < 128;
     const int range = light ? 255 - bg : bg;
     // Measure registration once, without scaling. Small shifts in
@@ -146,16 +153,28 @@ bool returnShape(const FrameView &f, Box box, int bg, bool right, Placement plac
         const int lum = cp::waze::detail::pixelLumaSat(f, box.x + x, box.y + y, sat);
         return (light ? lum - bg : bg - lum) * 2 >= range;
     };
-    int lo = box.w, hi = -1;
-    for (int i = 0; i < box.w; ++i) {
-        if (!strong(i, 60)) continue;
-        lo = std::min(lo, i);
-        hi = i;
+    int lo = box.w, hi = -1, top = 0;
+    auto scan = [&](int row) {
+        for (int i = 0; i < box.w; ++i) {
+            if (!strong(i, row)) continue;
+            lo = std::min(lo, i);
+            hi = i;
+        }
+    };
+    if (obscured) {
+        // A cropped stem or an overlay can corrupt the middle scanline.
+        // Align the arc from the center of the uppermost strong pixels.
+        while (top <= 17 + maxY) {
+            scan(top);
+            if (hi >= 0) break;
+            ++top;
+        }
+    } else {
+        scan(60);
+        if (hi - lo < 50) return false;
+        const int center = (lo + hi) / 2;
+        while (top <= 17 + maxY && !strong(center, top)) ++top;
     }
-    if (hi - lo < 50) return false;
-    const int center = (lo + hi) / 2;
-    int top = 0;
-    while (top <= 17 + maxY && !strong(center, top)) ++top;
     const int dx = (lo + hi - (right ? 119 : 135)) / 2;
     const int dy = top - 17;
     if (std::abs(dx) > maxX || std::abs(dy) > maxY) return false;
@@ -163,6 +182,10 @@ bool returnShape(const FrameView &f, Box box, int bg, bool right, Placement plac
     // in the translated icon box. A fixed match checks the entire mask.
     const int start = sliding ? std::max(0, dx) : 0;
     const int stop = sliding ? std::min(box.w, box.w + dx) : box.w;
+    // Blur may leave a partial stroke. Only the rejection pass uses
+    // the same foreground threshold inside and outside the silhouette.
+    const int requiredInk = (obscured ? 126 : 165) * range;
+    int firstGap = box.h;
     for (int j = 0; j < box.h; ++j) {
         for (int i = start; i < stop; ++i) {
             const double x = right ? box.w - 1 - (i - dx) : i - dx;
@@ -174,8 +197,13 @@ bool returnShape(const FrameView &f, Box box, int bg, bool right, Placement plac
             int sat;
             const int lum = cp::waze::detail::pixelLumaSat(f, box.x + i, box.y + j, sat);
             const int ink = (light ? lum - bg : bg - lum) * 255;
-            if (sat > 74 || (edge < -2.5 && ink < 165 * range) || (edge > 2.5 && ink >= 126 * range))
-                return false;
+            if (sat > 74 || (edge > 2.5 && ink >= 126 * range)) return false;
+            if (edge < -2.5 && ink < requiredInk) {
+                // A missing band of at most one eighth of the mask can
+                // only invalidate an old card. Extra branches never pass.
+                firstGap = std::min(firstGap, j);
+                if (!obscured || j - firstGap >= box.h / 8) return false;
+            }
         }
     }
     return true;
@@ -398,13 +426,13 @@ Reading read(const uint8_t (&pixels)[bytes]) {
         // Each center admits 14 pixels on either side.
         for (int dx : {-28, 28, -56, 56})
             if (probe.marker(501 + dx) >= 0) return {{}, Trace::ambiguous};
-        // A near-complete U-turn may remain visible in a displaced
-        // widget before the marker arrives. Require the same silhouette
-        // and allow the additional displacement only as a veto.
+        // A partial U-turn may appear before the marker arrives. This
+        // extra check can only withdraw the competing full-screen card.
         const int bg = background(widget, primary);
-        if (returnShape(widget, primary, bg, false, Placement::sliding) ||
-            returnShape(widget, primary, bg, true, Placement::sliding))
-            return {{}, Trace::ambiguous};
+        for (auto mode : {Placement::sliding, Placement::obscured})
+            if (returnShape(widget, primary, bg, false, mode) || returnShape(widget, primary, bg, true, mode))
+                return {{}, Trace::ambiguous};
+        if (curved(widget, primary, 126, bg, true) != Turn::none) return {{}, Trace::ambiguous};
         return atPosition(card, bottom != Turn::none, top != Turn::none ? top : bottom, tone);
     }
     const auto trace = mapTrace(probe);

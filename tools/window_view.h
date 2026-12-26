@@ -30,7 +30,9 @@ static inline NSString *F15Dimensions(uint32_t w, uint32_t h) {
 
 // Separate content view. Never show a past result over the preview.
 @interface F15ResultsPanel : NSView
-@property(readonly) NSButton *previous, *next, *back;
+@property(readonly) NSButton *previous, *next, *back, *compare;
+@property(readonly) NSArray<NSPopUpButton *> *ratings;
+@property(nonatomic) BOOL comparing;
 @property(readonly) NSTextField *page, *summary, *footnote;
 @property(readonly) NSArray<NSArray<NSTextField *> *> *rows;
 - (void)render:(const f15results::Trial&)trial at:(unsigned)first reason:(NSString *)reason;

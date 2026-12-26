@@ -78,6 +78,9 @@ void outlines() {
     }
     reset();
     image.line(true, false);
+    image.set(302, 81, 0); // A gap across the head invalidates even the veto.
+    assert(curved(frame, primary, 126, 0, true) == Turn::none);
+    image.line(true, false);
     image.set(219, 70, 148); // A conflicting pixel at the lower threshold.
     assert(arrow(frame, primary) == Turn::none);
     image.v[(832 * 70 + 219) * 4] = 255;
@@ -329,7 +332,7 @@ void overlays() {
 // slides into place. A displaced icon may veto it but cannot confirm it.
 void slidingDashboard() {
     using namespace f15standard;
-    enum class Layer { marker, tile, both };
+    enum class Layer { marker, tile, both, obscured };
     for (bool right : {false, true})
         for (int level : {0, controlsShift}) {
             reset();
@@ -339,23 +342,50 @@ void slidingDashboard() {
             image.mapBackground(true);
             const auto prior = read(storage);
             assert(prior.card.turn == (right ? Turn::left : Turn::right));
-            for (int dx : {-24, -15, 4, 15, 25})
-                for (auto layer : {Layer::marker, Layer::tile, Layer::both}) {
+            // An unrecognized symbol near a map distance is not enough
+            // to reject a full-screen card.
+            reset();
+            image.line(right, false, 6);
+            label("120 m");
+            image.toWidget();
+            image.line(!right, false, 0, 0, 0, level);
+            label("40 m", level);
+            const auto control = read(storage);
+            assert(control.card.turn == prior.card.turn && !strcmp(control.card.digits, "40"));
+            reset();
+            image.line(right, false);
+            label("120 m");
+            for (int y = 52; y < 62; ++y)
+                for (int x = 0; x < 128; ++x) image.set(218 + x, y + 50, 0);
+            // The broken ordinary icon cannot confirm a turn. It can
+            // still withdraw a conflicting full-screen U-turn.
+            assert(read(storage).card.turn == Turn::none);
+            image.toWidget();
+            image.returnTurn(!right, level);
+            label("40 m", level);
+            assert(read(storage).map == Trace::ambiguous);
+            for (int dx : {-36, -24, -15, 4, 15, 25, 36})
+                for (auto layer : {Layer::marker, Layer::tile, Layer::both, Layer::obscured}) {
                     reset();
                     if (layer != Layer::marker) {
                         image.returnTurn(right);
+                        if (layer == Layer::obscured)
+                            for (int y = 52; y < 62; ++y)
+                                for (int x = 0; x < 128; ++x) image.set(218 + x, 50 + y, 0);
                         label("120 m");
                         image.toWidget();
                         for (int y = 50; y < 162; ++y) {
                             auto row = storage + imageBytes + 4 * (832 * y + 218);
                             std::memmove(row + 4 * dx, row, 4 * 510);
+                            if (dx > 0) std::memset(row, 0, 4 * dx);
                         }
                     }
                     image.line(!right, false, 0, 0, 0, level);
                     label("40 m", level);
                     image.tint(32, 224);
                     image.mapBackground(true);
-                    if (layer != Layer::tile) image.make(1, 501 + (dx < 0 ? -15 : 15), 348, 0, true);
+                    if (layer == Layer::marker || layer == Layer::both)
+                        image.make(1, 501 + (dx < 0 ? -15 : 15), 348, 0, true);
                     session.begin(100);
                     session.push(121, 120, prior);
                     session.push(171, 170, prior);
