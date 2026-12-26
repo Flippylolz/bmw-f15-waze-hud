@@ -22,7 +22,7 @@ int failed(const f15_incident& incident) {
 }
 
 int rejected() {
-    std::fputs("Expected --version, --self-test, --demo or --pair [--supervised] with valid offline input.\n", stderr);
+    std::fputs("Expected --version, --self-test, --demo or --pair[-metric|-imperial] [--supervised] with valid offline input.\n", stderr);
     return 2;
 }
 
@@ -55,11 +55,13 @@ bool white(const Bytes& pixels, int left, int right) {
 
 enum class Mode { Pair, Supervised, Demo, SelfTest };
 
-int replay(const Pair& pair, Mode mode, f15_incident& incident) {
+int replay(const Pair& pair, Mode mode, f15_incident& incident, uint32_t units = 0) {
     incident.stage = F15_STAGE_SETUP;
     std::unique_ptr<f15_card> state(new f15_card{});
     Bytes pixels(F15_READ_BYTES);
-    if (!f15_card_open(state.get(), pair.session)) return rejected();
+    const int opened = units ? f15_card_open_units(state.get(), pair.session, units)
+                             : f15_card_open(state.get(), pair.session);
+    if (!opened) return rejected();
 
     // Replay the original monotonic capture times. The SDK checks route age,
     // route <= capture, clock ordering, geometry and two-frame agreement.
@@ -107,8 +109,11 @@ int replay(const Pair& pair, Mode mode, f15_incident& incident) {
 }
 
 int run(int argc, char** argv, f15_incident& incident) {
-    const bool supervised = argc == 3 && !std::strcmp(argv[1], "--pair") &&
-                            !std::strcmp(argv[2], "--supervised");
+    if (argc != 2 && argc != 3) return rejected();
+    const uint32_t units = !std::strcmp(argv[1], "--pair-metric") ? F15_CARD_METRIC :
+                           !std::strcmp(argv[1], "--pair-imperial") ? F15_CARD_IMPERIAL : 0;
+    const bool pair = units || !std::strcmp(argv[1], "--pair");
+    const bool supervised = argc == 3 && pair && !std::strcmp(argv[2], "--supervised");
     if (argc != 2 && !supervised) return rejected();
     if (!std::strcmp(argv[1], "--version")) {
         const char version[] = "f15-card 1 " F15_BUILD_ID " macOS bench\n";
@@ -121,7 +126,7 @@ int run(int argc, char** argv, f15_incident& incident) {
         return replay({1, 100, 100, 200, 200, banner.data(), banner.data()},
                       self_test ? Mode::SelfTest : Mode::Demo, incident);
     }
-    if (std::strcmp(argv[1], "--pair") || isatty(STDIN_FILENO)) return rejected();
+    if (!pair || isatty(STDIN_FILENO)) return rejected();
 
     incident.stage = F15_STAGE_INPUT;
     // F15W, version 1, active Waze + visible + permitted, reserved zero.
@@ -135,7 +140,7 @@ int run(int argc, char** argv, f15_incident& incident) {
     if (!complete || std::memcmp(p, prefix, sizeof prefix)) return rejected();
     return replay({big_endian(p + 8), big_endian(p + 16), big_endian(p + 24),
                    big_endian(p + 32), big_endian(p + 40), p + header, p + header + frame_size},
-                  supervised ? Mode::Supervised : Mode::Pair, incident);
+                  supervised ? Mode::Supervised : Mode::Pair, incident, units);
 }
 } // namespace
 

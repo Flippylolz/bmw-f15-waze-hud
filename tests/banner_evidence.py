@@ -181,12 +181,16 @@ def pairs(path):
         example(header(flags=bits), 1, flags="missing-" + names)
 
     limit = (1 << 64) - 1
-    example(header(times=(1, 1, 1, 1200)), 0, route="repeated")
-    example(header(times=(9, 1100, 10, 1208)), 0)
+    example(header(times=(1, 1, 1, 1200)), 1, route="repeated", window="blocked")
+    for route in (100, 125, 150):
+        example(header(times=(100, 150, route, 200)), 1, window="blocked",
+                route="repeated" if route == 100 else "advanced", cli=True)
+    example(header(times=(100, 150, 151, 200)), 0, cli=True)
+    example(header(times=(9, 1100, 1101, 1208)), 0)
     example(header(times=(2**32-1, 2**32, 2**32+1, 2**32+2)), 0)
     example(header(times=(limit-1201, limit-1201, limit-1200, limit-2)), 0)
     # Individual clocks can be fresh, yet outside the common window.
-    example(header(times=(9, 1100, 11, 1209)), 1, window="expired", cli=True)
+    example(header(times=(9, 1100, 1101, 1209)), 1, window="expired", cli=True)
     example(header(times=(1, 1, 1501, 1501)), 1, window="expired")
     for times, changes in (
         ((0, 1, 2, 2), dict(first="missing")),

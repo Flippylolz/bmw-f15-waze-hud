@@ -18,7 +18,7 @@
 
 namespace {
 int clock_error, read_wait, write_wait, input_poll, output_poll, setup_error;
-uint64_t ms;
+uint64_t ms, clock_increment;
 bool refuse_open, refuse_save;
 f15_rx_prefix synthetic{};
 f15_incident logged;
@@ -27,6 +27,7 @@ int simulated_clock(clockid_t id,timespec* t) {
   if (clock_error==2) throw 0;
   t->tv_sec=time_t(ms/1000);
   t->tv_nsec=long(ms%1000)*1000000;
+  ms+=clock_increment;
   return clock_error;
 }
 int simulated_poll(pollfd* p,nfds_t count,int timeout) {
@@ -253,6 +254,60 @@ void interrupted_picture() {
   for (auto v:display.pixels) assert(v==0);
 }
 
+void exact_pairs() {
+  std::unique_ptr<PicturePair> proof(new PicturePair);
+  static uint8_t sample[FrameBytes];
+  sample[0]=255;
+  assert(proof->observe(3,1,2,sample)==F15_CP_CLEARED);
+  assert(proof->observe(4,3,2,sample)==F15_CP_WAITING);
+  assert(proof->observe(5,1,4,sample)==F15_CP_CLEARED); // stale receipt
+  assert(proof->observe(7,7,6,sample)==F15_CP_CLEARED); // captured before the observation
+  assert(proof->observe(9,8,9,sample)==F15_CP_CLEARED);
+  assert(proof->observe(10,10,11,sample)==F15_CP_CLEARED); // future picture
+  assert(proof->observe(1212,12,13,sample)==F15_CP_CLEARED); // stale after decode
+  assert(!proof->until);
+  assert(proof->observe(1220,1218,1219,sample)==F15_CP_CLEARED);
+  assert(proof->observe(2418,2416,2417,sample)==F15_CP_CLEARED); // previous just expired
+  assert(proof->observe(2421,2419,2420,sample)==F15_CP_SENT);
+  sample[FrameBytes-1]^=1;
+  assert(proof->observe(2424,2422,2423,sample)==F15_CP_CLEARED);
+  assert(proof->observe(2427,2425,2426,sample)==F15_CP_SENT);
+  assert(proof->observe(2430,2428,2429,nullptr)==F15_CP_CLEARED);
+  assert(proof->observe(2433,2431,2432,sample)==F15_CP_CLEARED);
+  assert(proof->observe(UINT64_MAX,UINT64_MAX-1,UINT64_MAX,sample)==F15_CP_CLEARED);
+  for(auto pixel:proof->expected) assert(!pixel);
+
+  std::unique_ptr<Bench> s(new Bench);
+  s->pair=std::move(proof);
+  fails([&]{ s->result(F15_CP_SENT); },F15_STAGE_RENDER);
+  s->result(F15_CP_CLEARED);
+  s->pair->until=25;
+  s->result(F15_CP_CLEARED);
+  assert(!s->pair->until);
+  s->pair->until=1500;
+  s->started=ms=1499;
+  s->tick();
+  assert(s->pair->until==1500);
+  ms=1500;
+  s->tick();
+  assert(!s->pair->until);
+  s->pair->latest=0;
+  s->report.observed_ms=1500;
+  s->in.stamp=1501;
+  ms=1501;
+  s->result(F15_CP_SENT,true);
+  assert(s->pair->until==2700 && !s->published);
+  // Receive at 2698, start comparing at 2699, finish on the old boundary.
+  s->report.observed_ms=2697;
+  s->in.stamp=2698;
+  ms=2698;
+  clock_increment=1;
+  s->result(F15_CP_SENT,true);
+  clock_increment=0;
+  assert(s->pair->until==3897 && !s->published);
+  ms=0;
+}
+
 void check_ownership() {
   // The actual command uses an in-memory policy with no transport.
   struct chs& c=display;
@@ -290,6 +345,7 @@ int main() {
   banner_failures();
   initial_plan();
   interrupted_picture();
+  exact_pairs();
   check_ownership();
   char app[]="f15-receiver", option[]="--stream", other[]="--invalid";
   char *args[]={app,option,nullptr};

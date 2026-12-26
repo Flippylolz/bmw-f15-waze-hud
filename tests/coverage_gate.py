@@ -23,7 +23,9 @@ BINS = ("lab", "most", "profiles", "card", "fixturegen", "card_faults", "fixture
         "carplay_host", "carplay_host98", "arbiter_compat", "receiver_reader", "receiver_writer",
         "provider", "vehicle_guidance", "mac_decoder", "f15-receiver", "receiver_faults",
         "read_banner", "banner_geometry", "v6f1", "card_distance", "waze_flow", "waze_flow_faults",
-        "waze_card_faults", "f15-card")
+        "waze_card_faults", "f15-card", "banner_provider", "banner_owner_session", "owner_watchdog", "display_isolation", "owner_trace", "owner_model",
+        "turn_client", "turn_match", "turn_model", "turn_atlas",
+        "visual_review", "standard", "window_sample", "window_source", "window_app", "window_fixture")
 
 
 def require(ok, message):
@@ -168,7 +170,8 @@ def measured_python():
     execute("audit.py")
     execute("build_id.py")
     for suite in ("upstream.py", "refresh_pr.py", "scan_cases.py", "route_check.py", "backup_check.py",
-                  "bench_install.py", "bench_preflight.py", "bench_package.py", "menu_descriptors.py", "menu_profile.py",
+                  "bench_install.py", "bench_preflight.py", "bench_package.py", "window_package.py",
+                  "menu_descriptors.py", "menu_profile.py",
                   "startup_model.py", "banner_evidence.py"):
         runpy.run_path(str((Path("tests") / suite).resolve()), run_name="__main__")
     execute("preview.py", error="Run make preview")
@@ -272,13 +275,40 @@ def measure_script(name, page):
     print(report, end="")
 
 
+def check_archive_modes(stage, archive, members, env):
+    """Use the same ten real objects under two different input permissions."""
+    release = stage / "build-release"
+    files = {f.name: f for f in release.rglob("*.o")}
+    baseline = archive.read_bytes()
+    for mode in (0o600, 0o644):
+        # The temporary parent is private regardless of the developer's mask.
+        with tempfile.TemporaryDirectory(prefix="ar-mode-", dir=stage) as folder:
+            temp = Path(folder)
+            inputs = []
+            for name in members:
+                if name.startswith("__.SYMDEF"):
+                    continue
+                obj = temp / name
+                shutil.copyfile(files[name], obj)
+                obj.chmod(mode)
+                inputs.append(obj)
+            command("make", "RELEASE=1", "D=" + temp.name,
+                    "CP_OBJECTS=" + " ".join(str(p.relative_to(stage)) for p in inputs),
+                    "carplay-lib", env=env)
+            require((temp / archive.name).read_bytes() == baseline, "SDK archive depends on object permissions")
+            require(all(p.stat().st_mode & 0o777 == mode and p.read_bytes() == files[p.name].read_bytes()
+                        for p in inputs), "archiving changed an input")
+            require(not list(temp.glob("cp-lib.*")), "archive staging left behind")
+    print("Release library matched all ten objects at 0600 and 0644. Input modes and bytes preserved.")
+
+
 def run():
     require(sys.platform == "darwin", "the complete gate needs the macOS fixtures and LLVM tools")
     require(not sys.flags.optimize, "Python assertions must be enabled")
     original = Path.cwd()
     with tempfile.TemporaryDirectory(prefix="f15-coverage-") as tmp:
         stage = Path(tmp).resolve()
-        for directory in ("src","tools","tests","docs","hmi","patches","fixtures","vendor"):
+        for directory in ("src","tools","tests","docs","hmi","mac","patches","fixtures","vendor"):
             shutil.copytree(ROOT / directory, stage / directory,
                             ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
         for file in ("Makefile", "SOURCES.md"):
@@ -294,7 +324,8 @@ def run():
                 env.pop(name, None)
             command("make", "-j", "4", "CC=clang", "CXX=clang++", "D=build", "COV=1",
                     "SAN=0", "verify", "build/fixturegen", "build/card_faults", "build/fixture_faults",
-                    "build/replay_faults", "build/cockpit.wasm", "receiver", "bench-release", env=env)
+                    "build/replay_faults", "build/cockpit.wasm", "receiver", "window-test", "bench-release",
+                    "window-binaries", env=env)
             # Run the live deadline checks without competing with other suites.
             command("make", "-j", "4", "CC=clang", "CXX=clang++", "D=build", "COV=1",
                     "SAN=0", "receiver-test", env=env)
@@ -309,7 +340,9 @@ def run():
             members = command("ar", "-t", str(archive), capture=True).splitlines()
             require([m for m in members if not m.startswith("__.SYMDEF")] ==
                     ["f15_carplay_host.o", "f15_6wa.o", "f15_receiver_reader.o",
-                     "f15_receiver_writer.o", "f15_provider.o", "f15_card.o", "f15_mac_decoder.o"], "unexpected SDK member")
+                     "f15_receiver_writer.o", "f15_provider.o", "f15_card.o", "f15_turn.o", "f15_delivery.o", "f15_banner_provider.o",
+                     "f15_mac_decoder.o"], "unexpected SDK member")
+            check_archive_modes(stage, archive, members, env)
             redraw = stage / "build" / "redraw"
             (redraw / "fixtures").mkdir(parents=True)
             command(str(stage / "build" / "fixturegen"), cwd=redraw,

@@ -5,11 +5,11 @@ import json
 import os
 from pathlib import Path
 import platform
-import posixpath
-import re
 import runpy
 import struct
+import subprocess
 import sys
+import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,6 +18,7 @@ INSTALLER = TOOLS / "bench_install.py"
 CHECKER = TOOLS / "bench_check.py"
 RULES = runpy.run_path(str(INSTALLER))
 require = RULES["require"]
+package_guide = runpy.run_path(str(TOOLS / "package_guides.py"))["package_guide"]
 
 
 def inputs():
@@ -27,13 +28,14 @@ def inputs():
         ("build-release", ("f15-receiver", "f15-card", "libf15_carplay.a")),
         ("src", ("f15_carplay_host.h", "f15_rescue.h", "f15_mac_decoder.h",
                  "f15_receiver_reader.h", "f15_receiver_writer.h", "f15_provider.h", "f15_card.h",
-                 "f15_card_stream.h")),
+                 "f15_card_stream.h", "f15_banner_provider.h")),
         ("tools", ("bench_preflight.py", "startup_model.py", "banner_evidence.py")),
         ("tests", ("receiver_check.c", "banner_session.cpp", "banner_fixture.hpp")),
         ("vendor/clusterhud/include", ("clusterhud.h",)),
         ("docs", ("BENCH_INSTALL.md", "CARPLAY_HOST.md", "MAC_DECODER.md", "RECEIVER.md",
                   "PIPE_SDK.md", "PROVIDER.md", "PREFLIGHT.md", "WAZE_F15.md", "cockpit.html",
-                  "STARTUP_MODEL.md", "BANNER_EVIDENCE.md", "BANNER_STREAM.md")),
+                  "STARTUP_MODEL.md", "BANNER_EVIDENCE.md", "BANNER_STREAM.md", "BANNER_PROVIDER.md",
+                  "handover.html", "startup.html")),
         (".", ("SOURCES.md",)),
     ):
         for name in names:
@@ -52,6 +54,22 @@ def read(path):
     return path.read_bytes()
 
 
+def verify_programs(data, cpu, build):
+    # Check the precise bytes going into the ZIP in isolation. A valid local
+    # signature checks integrity only. It does not authenticate a publisher.
+    with tempfile.TemporaryDirectory(prefix="f15-signatures-") as tmp:
+        for name in ("f15-receiver", "f15-card"):
+            body = data[name]
+            require(body[:8] == struct.pack("<II", 0xfeedfacf, cpu))
+            require(f"{name} 1 {build} macOS bench".encode() in body)
+            path = Path(tmp) / name
+            require(path.write_bytes(body) == len(body))
+            result = subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "--all-architectures", path],
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, timeout=15)
+            require(result.returncode == 0)
+
+
 def assemble():
     require(sys.platform == "darwin")
     arch = platform.machine()
@@ -59,35 +77,36 @@ def assemble():
     require(arch in cpu)
     files = inputs()
     data = {name: read(path) for name, path in files.items()}
-    # Markdown is installed in one directory. Keep bundled licenses and
-    # headers reachable offline, link other source references to the repo.
     by_path = {path.relative_to(ROOT).as_posix(): name for name, path in files.items()}
-    origin = "https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/"
     for doc, path in files.items():
-        if not doc.endswith(".md"):
-            continue
-        folder = path.parent.relative_to(ROOT).as_posix()
-
-        def link(match):
-            name, anchor, section = match[1].partition("#")
-            target = posixpath.normpath(posixpath.join(folder, name))
-            return "](" + by_path.get(target, origin + target) + anchor + section + ")"
-        data[doc] = re.sub(r"\]\((?!https?://|#)([^)]+)\)", link, data[doc].decode()).encode()
+        if doc.endswith(".md"):
+            data[doc] = package_guide(ROOT, path, data[doc], by_path, require)
     programs = (data["f15-receiver"], data["f15-card"])
     library = data["libf15_carplay.a"]
     build = runpy.run_path(str(TOOLS / "build_id.py"))["build_id"]()
-    for exe in programs:
-        require(exe[:8] == struct.pack("<II", 0xfeedfacf, cpu[arch]))
-        require(build.encode() in exe)
     require(library.startswith(b"!<arch>\n"))
+    # Refuse a stale SDK or an accidental capture dependency before writing
+    # the ZIP. The installed client checks the real link separately.
+    require(b"_f15_card_open_units" in library)
+    for symbol in (b"open", b"open_units", b"deadline", b"frame", b"sent", b"read", b"finish", b"abort"):
+        require(b"_f15_banner_provider_" + symbol in library)
+    for symbol in (b"open", b"push", b"tick", b"stop"):
+        require(b"_f15_maneuver_" + symbol in library)
+    for symbol in (b"open", b"offer", b"take", b"tick", b"stop", b"retire_at"):
+        require(b"_f15_display_" + symbol in library)
+    for symbol in (b"open", b"push", b"take", b"tick", b"stop"):
+        require(b"_f15_owner_" + symbol in library)
     require(("const build = '" + build + "';").encode() in data["cockpit.html"])
     for body in (*programs, library):
-        for marker in (os.fsencode(ROOT), b"/Users/", b"/private/var/", b"__llvm_prf", b"__asan_"):
+        for marker in (os.fsencode(ROOT), b"/Users/", b"/private/var/", b"__llvm_prf", b"__asan_",
+                       b"ScreenCaptureKit", b"f15_window", b"SCShareableContent"):
             require(marker not in body)
+    verify_programs(data, cpu[arch], build)
     script = read(INSTALLER)
     checker = read(CHECKER)
     origins = read(ROOT / "vendor" / "origins.json")
-    metadata = {"arch": arch, "build": build, "format": 5, "host": "macOS", "minimum": "14.0",
+    metadata = {"arch": arch, "build": build, "format": 6, "host": "macOS", "minimum": "14.0",
+                "paired_secondary": True, "checked_units": True,
                 "vendor_inventory_sha256": sha256(origins).hexdigest(),
                 "checker_sha256": sha256(checker).hexdigest(),
                 "installer_sha256": sha256(script).hexdigest(), "target": "local-bench", "vehicle": False}
@@ -130,5 +149,5 @@ def package():
 if __name__ == "__main__":
     try:
         package()
-    except (OSError, ValueError):
-        raise SystemExit("Package refused. Check the Mac build and regenerate the matching cockpit.")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise SystemExit("Package refused. Check the Mac build, signatures and matching cockpit.") from None

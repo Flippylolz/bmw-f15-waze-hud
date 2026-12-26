@@ -8,6 +8,10 @@ The manifest covers `build.json`, including the architecture, build identifier a
 
 Build from a reviewed checkout with `make bench-package` on macOS 14 or newer using Command Line Tools and Python 3.9 or newer. The output is `build/f15-bench-macos-ARCH-CHECKSUM.zip` for the build Mac’s architecture. The build prints separate SHA-256 digests for the ZIP and the payload manifest. Save both outside the package after review. Building from modified sources requires a matching cockpit generated with `make cockpit`.
 
+The Mac archiver records the permission bits of its inputs. To make the SDK repeatable with both a private and a default file creation mask, the build archives temporary owner-only copies and preserves the original files. The coverage job compares all ten objects at modes `0600` and `0644`. Keep the toolchain and architecture fixed when comparing two builds.
+
+The linker adds local ad hoc signatures to both executables on Apple silicon and Intel. The packager checks each program name, build identifier and signature against the bytes going into the ZIP. The package tests repeat the signature checks after extraction and after installation. These signatures detect damage but establish no publisher identity. The ZIP, Python scripts and static library rely on the independent trust record below.
+
 For a distributed build, authenticate the complete ZIP through a trusted, independent release record **before running any Python from it**. Obtain the expected manifest digest for that exact build from the trusted record. The digest of a manifest inside the same download cannot establish who supplied it. Stop if the distribution or digest cannot be authenticated. The installer cannot authenticate itself or assess whether a receiver binary is safe or compatible with your Mac.
 
 Substitute the path to the downloaded Mac kit and check the whole archive.
@@ -21,7 +25,7 @@ Compare all 64 hexadecimal characters with the trusted ZIP digest. The generated
 
 ## Try a build before selecting it
 
-Use the scripts distributed with the candidate. The current kit uses format 5 and requires macOS Command Line Tools and Python 3.9 or newer for its trial. From the authenticated package directory, replace the placeholder with your independently reviewed manifest digest.
+Use the scripts distributed with the candidate. The current kit uses format 6 and requires macOS Command Line Tools and Python 3.9 or newer for its trial. From the authenticated package directory, replace the placeholder with your independently reviewed manifest digest.
 
 ```sh
 candidate='REVIEWED_MANIFEST_SHA256'
@@ -52,21 +56,23 @@ python3 -I -B bench_install.py status "$parent" "$first"
 
 The same folder contains the [receiver guide](RECEIVER.md), [C interface](CARPLAY_HOST.md), [Mac decoder guide](MAC_DECODER.md), static library, headers, offline cockpit, build record and notices. Write any outputs to a separate private folder. Each installation must retain its exact contents, including hidden files.
 
-Formats 3 through 5 include the [provider interface](PROVIDER.md) and a separate [offline backup check](PREFLIGHT.md). Format 4 adds the [F15 maneuver card](WAZE_F15.md). Keep the private transfer outside the installation. The copy-only installer `bench_install.py` never opens a backup. The separate checker `bench_check.py` reads a transfer only when you include `--backup`. A successful comparison does not establish a live Waze feed or a way to restore iDrive.
+Formats 3 through 6 include the [provider interface](PROVIDER.md) and a separate [offline backup check](PREFLIGHT.md). Format 4 adds the [F15 maneuver card](WAZE_F15.md). Keep the private transfer outside the installation. The copy-only installer `bench_install.py` never opens a backup. The separate checker `bench_check.py` reads a transfer only when you include `--backup`. A successful comparison does not establish a live Waze feed or a way to restore iDrive.
 
 Format 5 adds a [continuous Waze banner receiver](BANNER_STREAM.md), its installed test client, a [P6 file inspector](BANNER_EVIDENCE.md) and a [startup simulator](STARTUP_MODEL.md). The last two tools are independent offline checks. Neither supplies images to the receiver or changes the start count.
 
+Format 6 adds the [banner provider](BANNER_PROVIDER.md) for a local application that already has permission to process full-size pictures and can independently observe the active route. The kit includes no window capture or phone pairing. You can open the [guidance worksheet](handover.html) and [startup rehearsal](startup.html) directly in a browser. Both pages work offline and leave the receiver and its startup history alone.
+
 ## Optional test on your Mac
 
-From the reviewed `f15-bench` directory, run the separate checker with the verified installation and its manifest digest. The short test requires macOS Command Line Tools and an active format 2, 3, 4 or 5 build. Format 1 lacks the test client.
+From the reviewed `f15-bench` directory, run the separate checker with the verified installation and its manifest digest. The short test requires macOS Command Line Tools and an active build in formats 2 through 6. Format 1 lacks the test client.
 
 ```sh
 python3 -I -B bench_check.py "$parent" "$first"
 ```
 
-The checker verifies the active build, compiles its test clients in a temporary directory, runs the installed receiver over local pipes and verifies the files again. In this build it tests [CoreVideo input](MAC_DECODER.md#native-mac-pictures), packed I420 and H.264. Eleven generated input pictures produce six visible turns and three clear events. The two repeated blank inputs have no visible effect. Expect `Mac bench passed` after all three routes end. No iPhone, ENET or BMW session is needed. See the [pipe integration guide](PIPE_SDK.md) for what the check proves. If it fails, stop and check the package, host architecture, permissions and Command Line Tools. The installer itself never starts these programs.
+The checker verifies the active build, compiles its test clients in a temporary directory, runs the installed receiver over local pipes and verifies the files again. In this build it tests [CoreVideo input](MAC_DECODER.md#native-mac-pictures), packed I420 and H.264. Across the three base routes, eleven generated input pictures produce six visible turns and three clear events. The two repeated blank inputs have no visible effect. Expect `Mac bench passed` after all applicable checks finish. This revision also checks a separate [paired secondary](RECEIVER.md#paired-secondary-pictures) route. The client verifies the greeting, three clears, two exact images and handback. It runs inside the supervised trial before any optional switch. No iPhone, ENET or BMW session is needed. See the [pipe integration guide](PIPE_SDK.md) for what the check proves. If it fails, stop and check the package, host architecture, permissions and Command Line Tools. The installer itself never starts these programs.
 
-If you already have a compatible [private development transfer](PREFLIGHT.md), formats 3 through 5 can also verify it before the test. Use the transfer path and independently verified ZIP digest from that guide.
+If you already have a compatible [private development transfer](PREFLIGHT.md), formats 3 through 6 can also verify it before the test. Use the transfer path and independently verified ZIP digest from that guide.
 
 ```sh
 python3 -I -B bench_check.py "$parent" "$first" --backup "$transfer" "$expected"
@@ -74,11 +80,13 @@ python3 -I -B bench_check.py "$parent" "$first" --backup "$transfer" "$expected"
 
 This optional mode checks the active installation, runs its transfer checker and requires `OFFLINE_MATCH` before compiling the synthetic client. The receiver gets no backup bytes or file names. The final package check still runs after the receiver. A matching backup and a passing test only establish desktop readiness.
 
-In format 5 even the short test also checks 11 generated **center** pictures in a separate process. It expects six clears and five full F15 bitmaps, a timed expiry and a simulated handback to BMW. The checker verifies this exchange before accepting a trial or upgrade. It never uses the backup as a picture source.
+In formats 5 and 6, the short test also checks 11 generated **center** pictures in a separate process. It expects six clears and five full F15 bitmaps, a timed expiry and a simulated handback to BMW. The checker verifies this exchange before accepting a trial or upgrade. It never uses the backup as a picture source.
+
+The format 6 packager checks for the banner provider and maneuver session symbols and rejects known window capture dependencies. Before reserving a start, the checker compiles the installed provider header and requires the sender entry point at link time. The package tests build and run C99 and C++98 callers against the installed library. These checks do not confirm a live source or a physical display.
 
 ### Test a longer route
 
-For formats 3 through 5, add `--stream` at the very end of either command. Allow about one extra minute on the Mac.
+For formats 3 through 6, add `--stream` at the very end of either command. Allow about one extra minute on the Mac.
 
 ```sh
 python3 -I -B bench_check.py "$parent" "$first" --stream
@@ -95,11 +103,12 @@ A message such as `Bench check failed. Synthetic session stream end eof output` 
 | `end` | I420 | Route cancelled |
 | `factory` | H.264 | BMW navigation |
 | `yield` | I420 | Another display owner |
-| `banner` | BGRX center pictures in format 5 | BMW navigation |
+| `banner` | BGRX center pictures in formats 5 and 6 | BMW navigation |
+| `paired` | Two I420 pairs separated by a blank in this kit | Another display owner |
 
 For example, `eof output` means the client lost the stream and the receiver recorded an output failure. These labels narrow the investigation. They do not identify the root cause. When a trial fails, leave the prior build selected and investigate before trying another upgrade.
 
-The format 5 test clients distinguish these timing failures without logging times or input bytes. The last label may be `unknown` when the test client stops first.
+The test clients in formats 5 and 6 distinguish these timing failures without logging times or input bytes. The last label may be `unknown` when the test client stops first.
 
 | Third label | What the client observed |
 | --- | --- |
@@ -116,7 +125,9 @@ Every case fails the check. The 1,200 ms freshness limit, 120 ms output budget a
 
 ## Supervised starts and recovery
 
-The format 5 tools supervise installed checks and launches on the Mac. The [startup simulator](STARTUP_MODEL.md) separately models the upstream guidance-only policy. Neither tool protects iDrive at boot. Before playback, the checker locks the installation, verifies every retained build and records one pending attempt. The lock lasts through shutdown. A second managed run or installer command on the same parent refuses while the first is running. Nothing restarts automatically.
+The format 6 tools supervise installed checks and launches on the Mac. The [startup simulator](STARTUP_MODEL.md) separately models the upstream guidance-only policy. Neither tool protects iDrive at boot. The checker holds one installation lock from verification through any transfer check, compilation, playback and final verification. A competing managed command on the same parent refuses while that lock is held. Nothing restarts automatically.
+
+The checker requires macOS 14 or newer and a build record that matches the Mac architecture, local bench target, package format and minimum OS. It rejects a vehicle flag other than `false`. A copy-only install can retain a build without qualifying it for playback. Failed preparation leaves the previous count intact. After preparation, the checker verifies the retained files again and records one pending attempt before launch.
 
 **One counter covers all supervised modes in the installation.** After three failed or unfinished starts without successful playback, the next supervised launch is blocked. For example, three truncated `--card` inputs also block the receiver. A forced quit during playback leaves its pending attempt recorded. Transfer verification and compilation happen before a start is reserved, so failures at those steps do not count.
 
@@ -131,9 +142,11 @@ active='CURRENT_REVIEWED_MANIFEST_SHA256'
 python3 -I -B bench_install.py status "$parent" "$active"
 ```
 
-Direct supervised launches require format 4 or 5. Have your [local pipe client](PIPE_SDK.md) start `python3 -I -B bench_check.py --run "$parent" "$active"`. The default receiver mode uses `--stream --announce`. Append `--pixels` for `--pixels --announce`. Both require separate private input and output pipes and a clean handback. For a [two-sample offline replay](WAZE_F15.md), use `--card` instead and follow its private input and PNG output instructions. Close the input after the second sample and drain the output. The supervisor enforces a 30-second limit on this card replay while it is running.
+Direct supervised launches require format 4, 5 or 6. Have your [local pipe client](PIPE_SDK.md) start `python3 -I -B bench_check.py --run "$parent" "$active"`. The default receiver mode uses `--stream --announce`. Append `--pixels` for `--pixels --announce`. Both require separate private input and output pipes and a clean handback. For a [two-sample offline replay](WAZE_F15.md), use `--card-metric` or `--card-imperial` with the confirmed Waze setting and follow its private input and PNG output instructions. Close the input after the second sample and drain the output. The supervisor enforces a 30-second limit on this card replay while it is running.
 
-For a continuous center-screen source, use the [banner protocol](BANNER_STREAM.md) and append `--banner`. Only format 5 offers this mode. Its caller owns both pipes, the original observation times and the independent timer that clears the display. Without a local source, use the synthetic check above.
+For the two-picture secondary test, the local client starts `python3 -I -B bench_check.py --run "$parent" "$active" --paired` with private pipes. Only format 6 builds with explicit `paired_secondary` support can launch this mode. The supervisor rejects an incompatible build before consuming a start. Require the exact `listening paired 1\n` greeting, enforce the [fresh observation rule](RECEIVER.md#paired-secondary-pictures) and withdraw on the first clear. The older diagnostic modes can publish a single picture. No mode is a vehicle adapter.
+
+For a continuous center-screen source, use the [banner protocol](BANNER_STREAM.md) and append `--banner-metric` or `--banner-imperial` with the same setting. All four unit-specific options require format 6 with `checked_units` true. The installed trial tests both families and missing suffixes. Older `--card` and `--banner` modes skip the unit check and are for generated diagnostics only. Its caller owns both pipes, the original observation times and the independent timer that clears the display. Without a local source, use the synthetic check above.
 
 **If the supervisor disappears, close the producer’s private pipes.** A surviving receiver or card replay keeps the installation locked until it exits. The supervisor's timeout cannot end a stalled replay once the supervisor is gone. Retire any displayed image, wait for the remaining process to finish and check `status` before taking further action. A forced exit leaves the pending attempt in place.
 
@@ -148,13 +161,13 @@ python3 -I -B bench_install.py recover "$parent" "$active" &&
 
 Expect `RECOVERED` followed by `READY 0/3`. Recovery verifies the selected digest and all retained files. It does not repair software or start a process. Run the short check once with the recovered digest to confirm playback. If it fails, stop and investigate.
 
-If `status` or `recover` reports `REFUSED`, first check the digest and whether another managed run is in progress. A malformed record, partial write or staged switch to a different digest cannot be recovered as a start attempt. **Preserve the folder. Never edit or delete `current` or `.next` to clear a failure.** If the installation cannot be verified, investigate before rebuilding from reviewed sources in a new private parent.
+If `status` or `recover` reports `REFUSED`, first check the digest and whether another managed run is in progress. A malformed record, partial write or staged switch to a different digest cannot be recovered as a start attempt. **Preserve the folder. Never edit or delete `current` or `.next` to clear a failure.** A known interrupted switch has a [separate recovery procedure](#cancel-an-interrupted-switch). If the installation cannot be verified, investigate before rebuilding from reviewed sources in a new private parent.
 
 The counter belongs to one installation. Reinstalling, upgrading, or selecting the same build again preserves it. A rollback to a different verified build clears it. Disposable `--trial` and `--upgrade` checks use temporary copies and keep no trial history. Direct execution outside the supervised tools has no guard. This protection applies only to the Mac bench.
 
 ## Update, roll back and remove
 
-Use the format 5 installer to manage a directory containing multiple package formats. It checks every retained build against its original inventory. Older installers cannot manage a directory containing newer formats or a pending start record. Rolling back also changes which local tools and headers are available.
+Use the format 6 installer to manage a directory containing multiple package formats. It checks every retained build against its original inventory. Older installers cannot manage a directory containing a format 6 build. Installers without supervision support also reject pending start records. Rolling back changes which local tools and headers are available.
 
 | Format | Files before the manifest | Contents |
 | --- | ---: | --- |
@@ -163,6 +176,9 @@ Use the format 5 installer to manage a directory containing multiple package for
 | 3 | 26 | Format 2 plus the provider header, offline backup checker and their two guides |
 | 4 | 34 | Format 3 plus the F15 card executable, header, guide, licenses and notices |
 | 5 | 42 | Format 4 plus the stream header, test client, generated fixture source, two offline tools and three guides |
+| 6 | 46 | Format 5 plus the banner provider header and guide, guidance worksheet and startup rehearsal |
+
+Use the checker and installer from the same package as the trial candidate. After rolling back to format 5, use its existing stream interface. Its library has no format 6 sender.
 
 From the new, trusted package’s `f15-bench` directory, keep `$parent` set to the existing private parent. Use the reviewed manifest digests for both builds. Set `$first` to the currently active version and `$second` to the new candidate. They must differ.
 
@@ -196,6 +212,20 @@ After **VERIFIED** and **READY**, use `$second` for checks on the active build. 
 
 If a switch is interrupted or verification fails, check the selected version with `bench_install.py verify` against your saved digests before taking further action. A rename may already have completed. The copy-only `bench_install.py install` command still works independently and never runs a playback test.
 
+### Cancel an interrupted switch
+
+If either saved digest verifies, use that result to identify the active build. If neither verifies, stop other managed activity and preserve the installation. Only if you know the original and intended selections from trusted records, use the following Mac command. Here `$first` is the build active **before** the interruption and `$second` is the proposed selection. For an interrupted rollback, put the previously active digest first and the intended rollback digest second.
+
+```sh
+python3 -I -B bench_install.py abort-switch "$parent" "$first" "$second" &&
+  python3 -I -B bench_install.py verify "$parent" "$first" &&
+  python3 -I -B bench_install.py status "$parent" "$first"
+```
+
+`SWITCH_ABORTED` means the previous selection was still active and every retained build verified. The command discards only a complete pending switch to the exact second digest. It keeps both builds and the previous start count, even `BLOCKED 3/3`. It refuses a committed switch, a missing or incomplete record, a first install without a predecessor or a modified build. On refusal, preserve the folder and investigate. Do not retry with guesses.
+
+### Roll back or remove a verified installation
+
 Rollback selects any retained version by its trusted digest. It does not launch a program or stop a running process.
 
 ```sh
@@ -218,17 +248,18 @@ python3 -I -B bench_install.py remove "$parent" "$first"
 | `BLOCKED 3/3` | 2 | Further supervised starts require recovery or rollback to another verified build. |
 | `INTERRUPTED N/3` | 2 | A verified same-build transition is still staged. Inspect the cause and use explicit recovery. |
 | `RECOVERED` | 0 | The verified installation's start count is zero. |
+| `SWITCH_ABORTED` | 0 | The staged switch was cancelled. The previous build and its start count remain active. |
 | `REMOVED` | 0 | The specified installation was removed. |
 | `ABSENT` | 0 | That version was already absent. Check the digest if this was unexpected. |
 | `REFUSED` | 2 | Stop and inspect the command, permissions, digest and contents privately. |
 
 ## Checks and limitations
 
-The installer regenerates the canonical manifest from a fixed list of filenames, byte counts and SHA-256 digests. It compares the exact bytes with `manifest.json` and checks the independently supplied digest. Each payload file must be nonempty and at most 8 MiB. The total limit is 16 MiB, plus a manifest of up to 5 KiB for format 5 or 4 KiB for earlier builds. Only ordinary, single-link files are allowed. The receiver and card executables have mode `0700` and other installed files have mode `0600`. The installer rejects unexpected entries and checks every retained build before changes. At most 32 builds can be retained. Remove an unused version before adding another at that limit.
+The installer regenerates the canonical manifest from a fixed list of filenames, byte counts and SHA-256 digests. It compares the exact bytes with `manifest.json` and checks the independently supplied digest. Each payload file must be nonempty and at most 8 MiB. The total limit is 16 MiB, plus a manifest of up to 5 KiB for formats 5 and 6 or 4 KiB for earlier builds. Only ordinary, single-link files are allowed. The receiver and card executables have mode `0700` and other installed files have mode `0600`. The installer rejects unexpected entries and checks every retained build before changes. At most 32 builds can be retained. Remove an unused version before adding another at that limit.
 
 A private directory named for the manifest digest holds each build. The private `current` file records the selected digest and a newline. A pending attempt adds a count before that newline. The installer writes and syncs a staged record, verifies it, atomically replaces `current` and syncs the containing directory. The record contains no backup details, routes or timestamps. A directory lock coordinates managed invocations. It cannot stop other programs using the same account. The checks cover file bytes and installed permissions. They cannot verify extended attributes, ACLs, mount provenance or independence of the trust record.
 
-On a failed install, the installer attempts to remove its unchanged staged files. After an interruption, check which build is active with `verify` before retrying. An interruption can arrive after the system has already switched builds.
+On a failed install, the installer attempts to remove its unchanged staged files. If the switch may already have committed, it preserves both builds unless it can confirm the original staged record is still pending. After an interruption, check which build is active with `verify` before retrying. Use [the interrupted switch procedure](#cancel-an-interrupted-switch) only with the known pair of reviewed digests.
 
 During removal the installer keeps the verified bytes in memory. If interrupted while the build directory still exists, it attempts to restore missing files without overwriting any replacements. For the last build, it verifies the restored contents before recreating `current`. Once the system has deleted the build directory, the installer leaves that build removed. A repeat removal returns `ABSENT` even if an empty app folder remains. A verified install can reuse that empty private folder.
 

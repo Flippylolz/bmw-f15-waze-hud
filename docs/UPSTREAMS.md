@@ -1,5 +1,15 @@
 # Refreshing upstream sources
 
+## Compatibility review · 26 December 2026
+
+The existing local pins remain in force. The latest applicable HUD-Plus tag is 1.0.9. The [G30-specific branch](https://github.com/LeongKY/HUD-Plus/releases/tag/v1.0.7-g30.3) serves different equipment. CarPlay remains on beta.19. The [RC.1 comparison](https://github.com/st1ng/nbtevo-carplay-advanced/compare/v2.0.0-beta.19...v2.0.0-rc.1) changes the source of the video extracts. Keep this release outside the beta workflow. A local clusterhud comparison again stopped at the notice change described below.
+
+- The [Build 66 thread](https://github.com/st1ng/nbtevo-carplay-advanced/issues/1) concerns the same HMI revision on a different BMW. A matching build alone cannot establish the F15 display profile.
+- [A 6WA X5 report](https://github.com/st1ng/nbtevo-carplay-advanced/issues/92) describes intermittent arrows. [A separate 6WB report](https://github.com/ftojke/BMW-iDrive6-CarPlay-HUD/issues/19#issuecomment-7968670578) describes interference with warnings on another car. Require matching-bench priority and handback tests before any vehicle rollout.
+- [F15 beta.7](https://github.com/sukhk527/F15-X5-CarPlay-Plus/releases/tag/v1.1.0-beta.7) and [the Waze reader RC7](https://github.com/ftojke/BMW-iDrive6-CarPlay-HUD/releases/tag/v0.9.2-rc7) remain the manually selected sources. [F15 v1.1.0](https://github.com/sukhk527/F15-X5-CarPlay-Plus/releases/tag/v1.1.0) adds a 6WA startup watcher. The two selected drawing headers, license and notice are unchanged. Compare the [offline policies](STARTUP_MODEL.md) separately from the rendering code. Reports on the [older NBT family](https://github.com/valinet/nbt-aacp/discussions/271) suggest additional camera, expiry and unit checks. No original NBT package belongs on NBT Evo.
+
+## Scheduled checks
+
 The [refresh workflow](../.github/workflows/refresh.yml) checks the three release channels below every day at **04:17 UTC**. The jobs run one at a time against the latest `main`. A conflict in one project leaves the other two eligible for checking.
 
 The [visible banner reader and F15 artwork](WAZE_F15.md) use two additional, manually reviewed source pins. The audit checks all ten imported files on each build, including a reverse and reapplication of the reader’s [row offset fix](../patches/ftojke-rc7-row-offset.patch). Changing those pins requires a regular review of the reader, rendering, notices and synthetic regressions. None of the three refresh channels can update them.

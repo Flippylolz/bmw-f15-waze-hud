@@ -1,5 +1,33 @@
 # Change log
 
+## Standard Dashboard, U-turns and display handoff · 2026-12-26
+
+This is a local Mac and bench candidate. No vehicle release is included.
+
+- The [24-second demo](docs/WINDOW_REVIEW.md#replay-automatic-day-and-night) includes dark Dashboard and full-screen U-turns. Standard now checks explicit widget cards and rejects mixed layouts. All simulator sessions require a fixed unit group, including manual crops. The table after Stop groups redacted readings, delays, blanks and reminders. It stays in memory.
+- The Standard reader also checks for a partially visible competing Dashboard arrow during a switch. This can only hide a full-screen cue. A severely obscured incoming card can still leave an older cue visible.
+- The reviewer distinguishes stream and session interruptions without retaining error text. It checks the selected window’s owner before capture. The signed synthetic companion is bound to the reviewer by its code hashes. Offline demos need macOS 14 or newer. Sharing requires 15.2 or newer.
+- The [1440 × 540 reader](docs/WAZE_F15.md#u-turns-on-a-native-size-picture) also checks U-turns. It requires the complete downward point and bend to agree with the proposed side. Four generated undersized arrows returned an opposite side upstream and stay blank here.
+- Narrowed acceptance for hidden decimals and first digits. Added [recognition stress tests](docs/VERIFICATION.md#recognition-stress-tests) and a separate control where damaged miles can look like metres. The [Mac banner SDK](docs/BANNER_PROVIDER.md) and [pair replay](docs/WAZE_F15.md#replay-two-recorded-samples) now accept an independently selected unit family. These modes reject a new route observation at or before the previous capture.
+- Added [independent owner reports and display checks](docs/WAZE_F15.md#check-a-maneuver-without-a-visible-banner). Generated ordinary and U-turn pairs cover both sides and 1–1,500 m. The paired owner retires the source and consumer together on cancellation or loss of authority. A fresh route and display check is required after queueing. The simulated consumer withdraws after 1,200 ms even if the source stalls.
+- Added a [manual comparison](docs/WINDOW_REVIEW.md#read-the-results) to the Standard review. Score complete time groups as correct, wrong, stale, expected blanks or misses. Unknown groups stay unrated.
+- Added a [paired secondary receiver](docs/RECEIVER.md#paired-secondary-pictures) to the Mac bench. It waits for fresh observation evidence and byte-for-byte agreement, withdraws a changed picture, and runs an installed client test before a supervised switch. Single-picture diagnostics remain separate.
+- Improved [Mac startup and rollback](docs/BENCH_INSTALL.md) with local signature checks, a lock covering preparation and supervised execution, and a way to abandon a verified staged switch. These protections apply to the Mac kit.
+
+## Automatic appearance and Dashboard review · 2026-12-23
+
+- Added an 18-second [day and night demo](docs/WINDOW_REVIEW.md#replay-automatic-day-and-night) that runs without sharing. Standard fills in the map area automatically. The native manual area remains available.
+- Added [Test Standard](docs/WINDOW_REVIEW.md#test-standard-with-automatic-day-and-night) for the measured Apple simulator window. It recognizes ordinary full-screen arrows at two heights, checks a follow-up arrow independently and displays a limited Dashboard path shape.
+- Separated Mac history from current turns. App switches hide the distance and next turn immediately while an amber reminder shows the age. Ending the stream clears all three.
+- Added per-picture contrast measurements, day and night transition tests, masked input regions and separate messages for interrupted window streams. Vehicle output and the original native reader are unchanged.
+
+## Waze window review and live input on the Mac · 2026-12-23
+
+- Added the [Mac reviewer](docs/WINDOW_REVIEW.md) for a single window chosen with the macOS picker. Two generated turns are available without sharing a window. A separate synthetic window exercises the picker without a phone. Both apps support Apple silicon and Intel. The preview has no vehicle output.
+- Added the [banner sender](docs/BANNER_PROVIDER.md) for an application with independent guidance and priority observations. Tested partial transfers, missing replies, expiry and immediate withdrawal against the local receiver.
+- Added the sender, handover worksheet and startup rehearsal to [Mac kit format 6](docs/BENCH_INSTALL.md). The window picker stays separate. The kit can upgrade from and roll back to format 5.
+- The [phone and vehicle checklist](docs/INTEGRATION.md) still requires live Waze evidence, supported display control and a verified recovery path. No iDrive update is included.
+
 ## Continuous Waze input on the Mac · 2026-12-22
 
 - Added a [private stream](docs/BANNER_STREAM.md) for original 1440 × 540 BGRX pictures. It requires two agreeing observations, expires stale guidance and closes on cancellation, BMW priority, competing guidance or loss of permission.

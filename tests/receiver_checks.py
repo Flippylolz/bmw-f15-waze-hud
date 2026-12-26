@@ -102,6 +102,63 @@ class Sender:
         self.write(record(3, 1, body))
 
 
+def next_receipt(sender, mode=1):
+    time.sleep(0.005)
+    stamp = now()
+    sender.write(record(2, mode, SCREEN, stamp=stamp))
+    return stamp
+
+
+def check_paired(live, frames, blank):
+    """Only newly observed, equal full crops can leave the paired pipe."""
+    for mode in (1, 2):
+        with live(paired=True, supervised=True) as s:
+            s.ready(mode)
+            body, _ = frames["approach"]
+            stamp = now()
+            s.write(record(3, 1, body, stamp=stamp))
+            s.expect(b"clear\n")
+            s.write(record(3, 1, body, stamp=stamp))
+            assert not select.select([s.proc.stdout], [], [], 0.01)[0]
+            s.frame(body)  # newer image, no new independent route / screen
+            s.expect(b"clear\n")
+            for name in ("approach", "near", "turn", "next"):
+                image, pixels = frames[name]
+                next_receipt(s, mode)
+                s.frame(image)
+                s.expect(b"clear\n")
+                observation = next_receipt(s, mode)
+                s.frame(image)
+                s.expect(b"bitmap\n" + struct.pack(">Q", observation + 1200) + pixels)
+            if mode == 1:
+                # Status alone cannot renew a displayed pair. Keep the route
+                # evidence current while the picture source falls silent.
+                time.sleep(0.50)
+                next_receipt(s, mode)
+                s.expect(b"clear\n")
+                assert now() >= observation + 1200
+                next_receipt(s, mode)
+                s.frame(image)
+                s.expect(b"clear\n")
+            else:
+                next_receipt(s, mode)
+                s.frame(blank)
+                s.expect(b"clear\n")
+                next_receipt(s, mode)
+                s.frame(image)
+                s.expect(b"clear\n")
+            s.write(record(6))
+            s.expect(b"yield\n")
+    # A handback before a confirmed pair cannot certify a healthy launch.
+    with live(paired=True, supervised=True, expected=3) as s:
+        s.ready()
+        s.frame(frames["turn"][0])
+        s.expect(b"clear\n")
+        s.write(record(4))
+        s.expect(b"end\n")
+    print("Paired secondary passed. Eight byte-exact I420 confirmations, changed distances, stale receipts, expiry and handback.")
+
+
 def banner_record(kind=1, *, flags=7, session=SESSION, route=None, capture=None,
                   geometry=(1440, 540, 5760), magic=b"F15B", version=1, reserved=0):
     stamp = now()
@@ -121,7 +178,7 @@ def check_banners(live):
     blank = bytes(len(right))
     count = 286 * 150 * 4
 
-    def picture(sender, image, expect=None, *, age=0):
+    def picture(sender, image, expect=None, *, age=0, imperial=False):
         time.sleep(0.003)
         capture = now()
         route = capture - age
@@ -136,9 +193,30 @@ def check_banners(live):
             pixels = sender.take(count)
             assert now() < route+1200 and data["MARKER"] not in pixels
             assert tuple(pixels[4*(100*286+x)] for x in (51, 128)) == expect
-            assert all(pixels[4*(50*286+x)] == 255 for x in (167, 197, 243))
+            if not imperial:
+                assert all(pixels[4*(50*286+x)] == 255 for x in (167, 197, 243))
+            else:
+                assert any(pixels[4*(50*286+145):4*(50*286+285)])
         return capture
 
+    # Keep one unit setting across the session. A hidden suffix must
+    # immediately withdraw a live mile reading and break the next pair.
+    for family in ("metric", "imperial"):
+        miles = draw(miles=True, split=True)
+        imperial = family == "imperial"
+        good, bad = (miles, dashboard) if imperial else (dashboard, miles)
+        with live(banner=True, family=family, supervised=True) as s:
+            for _ in range(2):
+                picture(s, good)
+                picture(s, good, (255, 0), imperial=imperial)
+                picture(s, bad)
+                picture(s, bad)
+            s.write(finish())
+            s.expect(b"end\n")
+        with live(banner=True, family=family, reject="input") as s:
+            last = picture(s, good)
+            time.sleep(0.003)
+            s.write(banner_record(capture=now(), route=last))
     # Independent route time controls the deadline, even when pictures
     # arrive much later. A switch, blank or expiry needs a fresh pair.
     with live(banner=True, supervised=True) as s:
@@ -215,7 +293,8 @@ def run(build, work, receiver=None):
     info = re.fullmatch(rb"f15-receiver 1 ([0-9a-f]{16}) macOS bench\n", version)
     assert info, version
     build_id = info[1].decode()
-    for args in ([], ["--unknown"], ["--banner"], ["--banner", "--supervised"],
+    for args in ([], ["--unknown"], ["--banner"], ["--banner", "--supervised"], ["--paired"],
+                 ["--banner-metric"], ["--banner-imperial"], ["--banner-other", "--announce"],
                  ["--stream", "--pixels"], ["--version", "--announce"],
                  ["--stream", "--announce", "other"], ["--stream", "other", "--supervised"]):
         result = subprocess.run([executable, *args], input=b"", capture_output=True, timeout=10, **settings)
@@ -248,10 +327,13 @@ def run(build, work, receiver=None):
                 os.close(reader)
 
     @contextmanager
-    def live(*, pixels=False, reject=None, blocked=False, announce=True, supervised=False, expected=0, banner=False):
+    def live(*, pixels=False, reject=None, blocked=False, announce=True, supervised=False, expected=0,
+             banner=False, paired=False, family=None):
         args = [executable, "--pixels"] if pixels else command
         if banner:
-            args = [executable, "--banner"]
+            args = [executable, "--banner-" + family if family else "--banner"]
+        if paired:
+            args = [executable, "--paired"]
         if announce:
             args = [*args, "--announce"]
         if supervised:
@@ -260,7 +342,8 @@ def run(build, work, receiver=None):
             try:
                 sender = Sender(proc)
                 if announce:
-                    sender.expect(b"listening banner 1\n" if banner else b"listening 1\n")
+                    sender.expect(b"listening paired 1\n" if paired else
+                                  f"listening {family or 'banner'} 1\n".encode() if banner else b"listening 1\n")
                 yield sender
                 # Keep the writer open unless a test explicitly signals EOF.
                 status = proc.wait(timeout=6)
@@ -339,6 +422,7 @@ def run(build, work, receiver=None):
         assert len(expected) == 171600 and any(expected)
         frames[name] = body, expected
     assert len({v for _, v in frames.values()}) == len(frames)
+    check_paired(live, frames, blank)
     with live(pixels=True) as s:
         start = observed = s.ready()
         for i, name in enumerate(("approach",) * 3 + ("near",) * 5 + ("turn",) * 4 + ("next",) * 2):
@@ -377,6 +461,20 @@ def run(build, work, receiver=None):
     # length verbatim as the last four bytes of each receiver frame header.
     video = subprocess.check_output([str(build / "mac_decoder"), "--emit"], cwd=work,
                                     env=environment("mac_decoder"), timeout=20)
+    # One independent intra-coded test picture at two advancing, synthetic
+    # capture times. Repeating bytes tests the decoder, never source freshness.
+    with live(paired=True) as s:
+        s.ready(3)
+        size, = struct.unpack_from(">I", video)
+        first = video[4:4+size]
+        s.frame(first)
+        s.expect(b"clear\n")
+        observed = next_receipt(s)
+        s.frame(first)
+        s.expect(b"bitmap\n" + struct.pack(">Q", observed + 1200))
+        assert any(s.take(171600))
+        s.write(record(5))
+        s.expect(b"factory\n")
     with live() as s:
         s.ready(3)
         for event in (b"bitmap\n", b"clear\n"):

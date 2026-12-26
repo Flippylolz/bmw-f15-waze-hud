@@ -42,17 +42,18 @@ def sha(body):
     return hashlib.sha256(body).hexdigest()
 
 
-def package(folder, rev, version=5):
+def package(folder, rev, version=6):
     source = folder / rev
     source.mkdir(mode=0o700)
     inventory = {1: CODE["LEGACY_FILES"], 2: CODE["PIPE_FILES"],
-                 3: CODE["PROVIDER_FILES"], 4: CODE["CARD_FILES"], 5: CODE["FILES"]}[version]
+                 3: CODE["PROVIDER_FILES"], 4: CODE["CARD_FILES"],
+                 5: CODE["STREAM_FILES"], 6: CODE["FILES"]}[version]
     data = {name: (rev + "\0" + name).encode("ascii") for name in inventory}
     files = {k: {"bytes": len(v), "sha256": sha(v)} for k, v in data.items()}
     manifest = json.dumps({"format": version, "files": files}, sort_keys=True, separators=(",", ":"))
     record = (manifest + "\n").encode("ascii")
     assert CODE["manifest"](data) == record
-    assert (4096 < len(record) <= 5120) if version == 5 else len(record) <= 4096
+    assert (4096 < len(record) <= 5120) if version >= 5 else len(record) <= 4096
     for name, body in {**data, "manifest.json": record}.items():
         (source / name).write_bytes(body)
     return source, sha(record)
@@ -394,6 +395,72 @@ def staged_starts(parent, app, first, second):
     check("remove", parent, a, expect="REMOVED")
 
 
+def interrupted_switches(parent, app, first, second, third):
+    """Kill a real installer between staging and rename. Never execute the payload."""
+    _, a = first
+    _, b = second
+    _, c = third
+    marker = app / "current"
+    staged = app / ".next"
+    check("install", parent, *third, expect="ACTIVE")
+    check("install", parent, *first, expect="ACTIVE")
+    for _ in range(3):
+        abrupt_start(parent, a, "reserved")
+    check("status", parent, a, expect="BLOCKED 3/3")
+    current = CODE["stamp"](marker.stat())
+
+    def interrupt(*args):
+        stop = ("import os,runpy,sys\n"
+                "install=runpy.run_path(sys.argv[1])['main']\n"
+                "os.replace=lambda *args,**kwargs: os._exit(74)\n"
+                "install(sys.argv[2:])\n")
+        result = subprocess.run([sys.executable, "-I", "-B", "-c", stop, str(TOOL), *map(str, args)],
+                                timeout=15, capture_output=True)
+        assert result.returncode == 74 and not result.stdout and not result.stderr
+
+    interrupt("install", parent, *second)
+    held = snapshot(parent)
+    body = staged.read_bytes()
+    assert body == CODE["selector"](b, 3)
+    for args in ((a,), (b, a), (a, a), (a, c), (c, b), (a, UNKNOWN), (a, b.upper())):
+        check("abort-switch", parent, *args)
+    for command in ("status", "recover", "rollback", "verify"):
+        check(command, parent, a)
+    no_launch(parent, a)
+    with CODE["locked"](str(parent), a):
+        check("abort-switch", parent, a, b)
+    for bad in (b"", b"partial", body[:-1], CODE["selector"](a, 0), CODE["selector"](b, 2)):
+        staged.write_bytes(bad)
+        check("abort-switch", parent, a, b)
+        assert staged.read_bytes() == bad
+    staged.write_bytes(body)
+    for version in (a, b, c):
+        payload = app / version / "f15-receiver"
+        original = payload.read_bytes()
+        payload.write_bytes(b"changed")
+        check("abort-switch", parent, a, b)
+        payload.write_bytes(original)
+    assert snapshot(parent) == held
+    check("abort-switch", parent, a, b, expect="SWITCH_ABORTED", cli=True)
+    del held[staged.relative_to(parent)]
+    assert snapshot(parent) == held and CODE["stamp"](marker.stat()) == current
+    check("status", parent, a, expect="BLOCKED 3/3")
+    check("abort-switch", parent, a, b)
+
+    # A rollback stages a clean selector, but cancelling that rollback
+    # must never clear the currently blocked build.
+    interrupt("rollback", parent, b)
+    assert staged.read_bytes() == CODE["selector"](b, 0)
+    check("abort-switch", parent, a, b, expect="SWITCH_ABORTED")
+    assert snapshot(parent) == held and CODE["stamp"](marker.stat()) == current
+    no_launch(parent, a)
+    check("rollback", parent, b, expect="ACTIVE")
+    check("abort-switch", parent, a, b)
+    check("status", parent, b, expect="READY 0/3")
+    for digest in (a, c, b):
+        check("remove", parent, digest, expect="REMOVED")
+
+
 def no_image_starts(parent, app, first):
     start = CODE["supervised_start"]
     _, digest = first
@@ -542,7 +609,7 @@ def bad_source(parent, app, source, digest):
     manifest = source / "manifest.json"
     original = manifest.read_bytes()
     for bad in (b"", b"x" * 5121, original + b"\n", original.replace(b'"bytes":', b'"bytes":0,"bytes":'),
-                original.replace(b'"format":5', b'"format":4'), original.replace(b"LICENSE", b"../name")):
+                original.replace(b'"format":6', b'"format":5'), original.replace(b"LICENSE", b"../name")):
         assert bad != original
         manifest.write_bytes(bad)
         check("install", parent, source, sha(bad))
@@ -666,6 +733,17 @@ def failures(parent, app, first, second):
     check("rollback", parent, a)
     check("install", parent, *first, expect="ACTIVE")
     assert snapshot(app) == before
+    # A failure syncing the new directory, its entry or the installation
+    # parent must leave the selected generation intact.
+    for level in (app / b, app, parent):
+        def unsynced(fd):
+            if os.path.samestat(os.fstat(fd), level.stat()):
+                fail()
+            os.fsync(fd)
+
+        with patch.dict(SCOPE, os=Shim(fsync=unsynced)):
+            check("install", parent, *second)
+        assert snapshot(app) == before
     with patch.dict(SCOPE, os=Shim(replace=fail)):
         check("install", parent, *second)
     assert snapshot(app) == before
@@ -692,6 +770,62 @@ def failures(parent, app, first, second):
     assert (app / b / "cockpit.html").read_bytes() == b"new local data"
     assert (app / "current").read_text() == a + "\n"
     check("verify", parent, a)
+
+
+def uncertain_publication(base, first, second):
+    """Cleanup must never delete a generation after current points to it."""
+    _, a = first
+    _, b = second
+    with tempfile.TemporaryDirectory(dir=base) as tmp:
+        parent = Path(tmp)
+        app = parent / CODE["APP"]
+        check("install", parent, *first, expect="ACTIVE")
+        original = snapshot(parent)
+
+        # Allocating the detached stack can fail. Do so before committing.
+        with patch.object(CODE["ExitStack"], "pop_all", side_effect=MemoryError):
+            check("install", parent, *second)
+        assert snapshot(parent) == original
+
+        for committed in (False, True):
+            attempted = False
+
+            def interrupted(*args, **kwargs):
+                nonlocal attempted
+                attempted = True
+                if committed:
+                    os.replace(*args, **kwargs)
+                raise KeyboardInterrupt
+
+            def listing(fd):
+                if attempted:
+                    raise OSError("uncertain rename outcome")
+                return os.listdir(fd)
+
+            with patch.dict(SCOPE, os=Shim(replace=interrupted, listdir=listing)):
+                check("install", parent, *second)
+            assert attempted and (app / a).is_dir() and (app / b).is_dir()
+            if committed:
+                check("verify", parent, b, expect="VERIFIED")
+                check("rollback", parent, a, expect="ACTIVE")
+            else:
+                no_launch(parent, a)
+                check("abort-switch", parent, a, b, expect="SWITCH_ABORTED")
+            check("verify", parent, a, expect="VERIFIED")
+            check("remove", parent, b, expect="REMOVED")
+            assert snapshot(parent) == original
+
+        def replaced(*args, **kwargs):
+            os.replace(*args, **kwargs)
+            (app / ".next").write_bytes(b"unrelated")
+            raise KeyboardInterrupt
+
+        with patch.dict(SCOPE, os=Shim(replace=replaced)):
+            check("install", parent, *second)
+        assert (app / ".next").read_bytes() == b"unrelated"
+        assert (app / "current").read_bytes() == CODE["selector"](b, 0)
+        assert (app / b / "manifest.json").read_bytes() == (second[0] / "manifest.json").read_bytes()
+        no_launch(parent, b)
 
 
 def interrupted_removals(parent, app, first, second):
@@ -776,7 +910,8 @@ def previous_builds(base, parent, app, newer):
     pipes = package(base, "pipes", version=2)
     provider = package(base, "provider", version=3)
     card = package(base, "card", version=4)
-    builds = (legacy, pipes, provider, card, newer)
+    stream = package(base, "stream", version=5)
+    builds = (legacy, pipes, provider, card, stream, newer)
     for build in builds:
         check("install", parent, *build, expect="ACTIVE")
     for _, digest in builds:
@@ -792,6 +927,7 @@ def previous_builds(base, parent, app, newer):
          "F15-LICENSE", "F15-NOTICE", "f15-card"),
         ("f15_card_stream.h", "banner_session.cpp", "banner_fixture.hpp", "startup_model.py",
          "banner_evidence.py", "STARTUP_MODEL.md", "BANNER_EVIDENCE.md", "BANNER_STREAM.md"),
+        ("f15_banner_provider.h", "BANNER_PROVIDER.md", "handover.html", "startup.html"),
     ), 1):
         older, _ = builds[rev - 1]
         updated, _ = builds[rev]
@@ -811,12 +947,42 @@ def previous_builds(base, parent, app, newer):
         check("install", parent, older, sha(changed))
         (older / "manifest.json").write_bytes(record)
         assert snapshot(parent) == baseline
+    # Verify a retained sender's extra files even when an older version is active.
+    check("rollback", parent, stream[1], expect="ACTIVE")
+    for name in set(CODE["FILES"]) - set(CODE["STREAM_FILES"]):
+        extra = app / newer[1] / name
+        body = extra.read_bytes()
+        extra.write_bytes(body + b"bad")
+        check("verify", parent, stream[1])
+        check("rollback", parent, newer[1])
+        assert (app / "current").read_text() == stream[1] + "\n"
+        extra.write_bytes(body)
+    check("rollback", parent, newer[1], expect="ACTIVE")
     for _, digest in builds:
         check("remove", parent, digest, expect="REMOVED")
     assert not app.exists()
 
 
+def manifest_bounds():
+    # At most 13 of these 46 byte counts can need seven digits when all
+    # others need six. Even at that boundary, keep the format 5 read cap.
+    large, medium = b"x" * 1_000_000, b"x" * 100_000
+    data = {name: large if i < 13 else medium for i, name in enumerate(CODE["FILES"])}
+    assert len(data) == 46 and sum(map(len, data.values())) <= CODE["MAX_BUNDLE"]
+    record = CODE["manifest"](data)
+    assert 5100 < len(record) <= 5120
+    for version in range(1, 7):
+        assert CODE["manifest_limit"](version) == (5120 if version >= 5 else 4096)
+    with patch.dict(SCOPE, manifest_limit=lambda version: len(record) - 1):
+        try:
+            CODE["manifest"](data)
+        except ValueError:
+            return
+        raise AssertionError("Installer produced a manifest beyond its read limit")
+
+
 if __name__ == "__main__":
+    manifest_bounds()
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp).resolve()
         parent = base / "private"
@@ -826,8 +992,12 @@ if __name__ == "__main__":
         first, second, third = (package(base, name) for name in ("alpha", "beta", "gamma"))
         originals = [snapshot(root) for root, _ in (first, second, third)]
         guarded_install(base, parent, app, first, second)
-        managed_starts(parent, app, package(base, "guard-card", version=4), second)
+        guarded_stream = package(base, "guard-stream", version=5)
+        managed_starts(parent, app, package(base, "guard-card", version=4), guarded_stream)
+        managed_starts(parent, app, guarded_stream, second)
         staged_starts(parent, app, first, second)
+        interrupted_switches(parent, app, first, second, third)
+        uncertain_publication(base, first, second)
         no_image_starts(parent, app, first)
         interrupted_starts(parent, app, first)
         previous_builds(base, parent, app, first)

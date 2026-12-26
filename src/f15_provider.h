@@ -1,4 +1,5 @@
-/* One authorized source feeding one local --pixels process. C99 / C++98. */
+/* One authorized source feeding a local --paired or --pixels process.
+   The caller verifies the exact announcement before opening. C99 / C++98. */
 #ifndef F15_PROVIDER_H
 #define F15_PROVIDER_H
 #include "f15_receiver_reader.h"

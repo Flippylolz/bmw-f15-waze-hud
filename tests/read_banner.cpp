@@ -40,6 +40,82 @@ void accept(bool right,bool split,int padding) {
     assert(b.bytes==original);
 }
 
+// A U-turn needs agreement between topology and a complete downward
+// point. The small counterexample is why an upstream direction alone
+// cannot establish the returning side.
+void returning() {
+    using namespace cp::kombi;
+    for(bool right:{false,true}) for(bool split:{false,true}) {
+        const int x=split ? 880 : 122, y=split ? 19 : 12;
+        Banner b(right,split,8);
+        b.returning(right,split);
+        const auto ref=b.bytes;
+        const cp::waze::FrameView f(b.data(),b.width,b.height,b.stride,cp::waze::FMT_BGRX);
+        auto shape=[&](int left,int last,int first,int end,bool side) {
+            return f15card::detail::return_shape(f,x+left,last-left,y+first,y+end,split ? 255 : 0,side);
+        };
+        assert(shape(14,104,18,96,right));
+        assert(!shape(14,104,18,96,!right));
+        // A plausible symbol touching any edge might be clipped.
+        assert(!shape(14,104,21,96,right));
+        assert(!shape(14,104,18,87,right));
+        assert(!shape(right ? 36 : 25,104,18,96,right));
+        assert(!shape(14,right ? 92 : 81,18,96,right));
+        assert(!shape(14,104,18,62,right));
+
+        // At two thirds size the pinned reader has returned the opposite
+        // side in all four cases. Never trust a side without a full fit.
+        Banner small=b;
+        for(int j=18;j<96;++j) for(int i=14;i<104;++i) {
+            const int a=58+(i-58)*3/2, c=54+(j-54)*3/2;
+            auto p=small.data()+(y+j)*small.stride+4*(x+i);
+            p[0]=p[1]=p[2]=(a>=14 && a<104 && c>=18 && c<96)
+                ? b.data()[(y+c)*b.stride+4*(x+a)] : (split ? 255 : 0);
+        }
+        reject(small);
+
+        // Mask the crest, either leg or the entire point. No fallback
+        // to an ordinary arrow, a roundabout or the opposite U-turn.
+        for(int row:{26,55,72,78}) {
+            for(int j=row-4;j<=row+4;++j)
+                std::memset(b.data()+(y+j)*b.stride+4*(x+14),split ? 255 : 0,4*90);
+            assert(!shape(14,104,18,96,right));
+            reject(b);
+            std::copy(ref.begin(),ref.end(),b.bytes.begin());
+        }
+        // Extra strokes and saturated replacement pixels in the shaft.
+        auto pixel=[&](int i,int j) { return b.data()+(y+j)*b.stride+4*(x+i); };
+        std::memset(pixel(58,95),split ? 0 : 255,4);
+        assert(!shape(14,104,18,98,right));
+        std::copy(ref.begin(),ref.end(),b.bytes.begin());
+        pixel(40,52)[0]=split ? 255 : 0;
+        assert(!shape(14,104,18,96,right));
+        std::copy(ref.begin(),ref.end(),b.bytes.begin());
+
+        for(bool imperial:{false,true}) {
+            if(imperial) b.miles(split);
+            for(int offset:{0,10,19,37,55}) {
+                if(bool(offset)!=split) continue;
+                for(bool dark:{false,true}) {
+                    if(!split && !dark) continue;
+                    Banner moved;
+                    std::fill(moved.bytes.begin(),moved.bytes.end(),128);
+                    for(int j=0;j<(split ? 144 : 167);++j) for(int i=0;i<(split ? 542 : 487);++i) {
+                        auto dst=moved.data()+((split ? offset : 12)+j)*moved.stride+4*(x+i);
+                        const bool ink=(pixel(i,j)[0]==255)!=split;
+                        dst[0]=dst[1]=dst[2]=dark ? (ink ? 245 : (split ? 48 : 0)) : (ink ? 0 : 255);
+                    }
+                    Reading out;
+                    assert(read_banner(moved.data(),moved.width,moved.height,moved.stride,out));
+                    assert(out.direction==(right ? DIR_UTURN_RIGHT : DIR_UTURN_LEFT));
+                    assert(out.unit==(imperial ? U_MI : U_M) && out.layout==int(split));
+                    assert(!out.exit_number && !std::strcmp(out.digits,"100"));
+                }
+            }
+        }
+    }
+}
+
 void dark_dashboard(bool right) {
     const Banner original(right,true);
     Banner b;
@@ -73,6 +149,239 @@ void four_digit_labels() {
     for(int j=46;j<58;++j)
         std::memset(b.data()+(5+j)*b.stride+4*(880+217),255,4*14);
     reject(b);
+}
+
+void competing_distances() {
+    // When the second layout loses its symbol, the pinned reader can
+    // still confirm the old card. The intact distance alone must veto it.
+    for(int top:{0,5,19,37,55}) for(bool dark:{true,false}) {
+        if(!top && !dark) continue;
+        const int x=top ? 880 : 122, y=top ? top : 12;
+        Banner b(true,!top,7),other(false,top!=0);
+        if(top==5 || top==37) b.returning(true,false);
+        const int bg=dark ? 0 : 255;
+        for(int j=0;j<(top ? 144 : 167);++j) for(int i=0;i<(top ? 542 : 487);++i) {
+            const int lum=other.data()[((top ? 19 : 12)+j)*other.stride+4*(x+i)];
+            const bool ink=top ? lum==0 : lum==255;
+            std::memset(b.data()+(y+j)*b.stride+4*(x+i),ink && i>=106 ? 255-bg : bg,3);
+        }
+        const cp::waze::FrameView frame(b.data(),1440,540,b.stride,cp::waze::FMT_BGRX);
+        assert(f15card::detail::competing_distance(frame,top));
+        reject(b);
+
+        // A shifted row on its own cannot present a turn. A caption
+        // below the row cannot withdraw an intact full-screen cue.
+        if(top==5 && !dark) {
+            Banner alone=b;
+            for(int j=0;j<180;++j)
+                std::memset(alone.data()+j*alone.stride+4*122,128,4*487);
+            reject(alone);
+            Banner caption=b;
+            for(int j=28;j<96;++j)
+                std::memset(caption.data()+(y+j)*caption.stride+4*(x+106),255,4*364);
+            for(int j=0;j<37;++j)
+                std::memcpy(caption.data()+(y+104+j)*caption.stride+4*(x+106),
+                            other.data()+(19+34+j*49/37)*other.stride+4*(x+106),4*364);
+            Reading out;
+            assert(read_banner(caption.data(),1440,540,caption.stride,out));
+            assert(out.layout==0 && out.direction==cp::kombi::DIR_UTURN_RIGHT);
+        }
+        for(int j=38;j<84;++j) for(int i=34;i<45;++i)
+            std::memset(b.data()+(y+j)*b.stride+4*(x+i),dark ? 100 : 155,3);
+        reject(b);
+        if(top) continue;
+
+        // Benign material at the same origin. A coloured edge, a
+        // varying background or a small caption cannot prove a second row.
+        auto pixel=[&](int i,int j) { return b.data()+(y+j)*b.stride+4*(x+i); };
+        auto veto=[&]() { return f15card::detail::competing_distance(frame,0); };
+        pixel(106,28)[0]=100;
+        assert(!veto());
+        std::memset(pixel(106,28),0,3);
+        std::memset(pixel(122,28),60,3);
+        assert(!veto());
+        std::memset(pixel(122,28),0,3);
+        const auto label=b.bytes;
+        auto reset=[&]() { std::copy(label.begin(),label.end(),b.bytes.begin()); };
+        auto erase=[&](int a,int last) {
+            for(int j=28;j<96;++j) std::memset(pixel(a,j),0,4*(last-a));
+        };
+        erase(240,320); // No unit.
+        assert(!veto());
+        reset();
+        erase(106,320);
+        for(int j=28;j<96;++j)
+            std::memcpy(pixel(118,j),other.data()+(y+j)*other.stride+4*(x+190),4*130);
+        assert(!veto()); // Zero metres.
+        reset();
+        for(int j=35;j<82;++j) for(int i=110;i<113;++i) pixel(i,j)[1]=250;
+        assert(!veto()); // Extra coloured stroke.
+        erase(106,320);
+        for(int j=42;j<82;++j) std::memset(pixel(119,j),255,4*5);
+        assert(!veto()); // A vertical bar lacks the rest of the label.
+        // Shift a tall stroke into each neighbouring band.
+        erase(106,320);
+        for(int j=50;j<88;++j) std::memset(pixel(119,j),255,4*5);
+        assert(!veto());
+        erase(106,320);
+        for(int j=31;j<69;++j) std::memset(pixel(119,j),255,4*5);
+        assert(!veto());
+        for(int j=31;j<51;++j) std::memset(pixel(119,j),0,4*5);
+        assert(!veto());
+        Reading out;
+        assert(read_banner(b.data(),1440,540,b.stride,out));
+        assert(out.layout==1 && out.direction==7);
+    }
+}
+
+void secondary_conflicts() {
+    using namespace f15card::detail;
+    using namespace cp::waze;
+    for(const char* label:{"t00 m","t1 km","t.2 mi","t0 yd","t5 ft"})
+        assert(partial_label(label));
+    for(const char* label:{"","2 m","no","t. m","t20x","t21 min","x12000 m"})
+        assert(!partial_label(label));
+
+    // A y that reaches the bottom row is never evidence for publication.
+    // The full height numeral and unit may still withdraw an older tile.
+    Banner b(true,false);
+    const FrameView f(b.data(),1440,540,b.stride,FMT_BGRX);
+    auto pixel=[&](int i,int j) { return b.data()+(12+j)*b.stride+4*(122+i); };
+    auto fill=[&](int left,int top,int w,int h,int value) {
+        for(int j=top;j<top+h;++j) std::memset(pixel(left,j),value,4*w);
+    };
+    auto symbol=[&](bool empty) { return competing_symbol(f,142,30,0,empty); };
+    auto veto=[&]() { return competing_distance(f,0); };
+    for(int j=28;j<96;++j) for(int i=237;i<346;++i) {
+        const int row=j-47,u=i-244;
+        const bool fork=row>=0 && ((row<=32 && 5*u>=2*row && 5*u<2*row+50) ||
+                                   (5*u>=125-2*row && 5*u<175-2*row) ||
+                                   (row>=42 && u>=5 && u<11));
+        const int a=i-302,h=j-65;
+        const bool ring=a*a+h*h<=17*17 && a*a*100+h*h*49>=4900;
+        const bool shaft=i>=310 && i<=319 && j>=35 && j<=82;
+        std::memset(pixel(i,j),fork || ring || shaft ? 255 : 0,3);
+    }
+    assert(veto());
+    reject(b);
+    ParsedBanner row;
+    row.dist_text="100";
+    row.unit=cp::kombi::U_YD;
+    fill(165,95,1,1,255);
+    assert(!distance_evidence(f,228,40,364,0,row,32,DistanceUse::competing));
+    fill(165,95,1,1,0);
+    auto overlap=[&](bool old) {
+        Banner combined(false,true);
+        for(int j=0;j<167;++j)
+            std::memcpy(combined.data()+(12+j)*combined.stride+4*122,pixel(0,j),4*487);
+        if(!old) reject(combined);
+        else {
+            Reading out;
+            assert(read_banner(combined.data(),1440,540,combined.stride,out));
+            assert(out.layout==1 && out.direction==6);
+        }
+    };
+    overlap(false);
+    fill(20,18,84,78,0);
+    assert(veto());
+    assert(symbol(true) && !symbol(false));
+    overlap(false);
+    // Pause buttons are unrelated content beside a weaker label.
+    fill(40,40,8,36,255);
+    fill(60,40,8,36,255);
+    assert(!veto());
+    overlap(true);
+    fill(20,18,84,78,0);
+    fill(160,95,3,1,255);
+    assert(!veto());
+
+    // The compressed decimal passes only the veto threshold. The
+    // equally compressed whole number cannot use the decimal exception.
+    Banner label(true,false);
+    label.miles(false);
+    auto place=[&](bool decimal,int scale,int rise,int height) {
+        for(int j=28;j<96;++j) for(int i=118;i<450;++i) {
+            const int x=118+100*(i-118)/scale,y=35+100*(j-35-rise)/height;
+            int p=0;
+            if(y>=28 && y<96 && x<340) {
+                if(decimal && x>=140 && x<160)
+                    p=x>=146 && x<=154 && y>=73 && y<=81 ? 255 : 0;
+                else {
+                    const int col=x+(decimal && x>=160 ? 30 : 0);
+                    p=label.data()[(12+y)*label.stride+4*(122+col)];
+                }
+            }
+            std::memset(pixel(i,j),p,3);
+        }
+    };
+    place(false,67,0,100);
+    assert(!veto());
+    place(true,67,0,100);
+    assert(veto());
+    reject(b);
+    fill(111,35,3,44,80);
+    assert(!veto());
+    fill(111,35,3,44,0);
+    place(false,100,15,78);
+    assert(veto());
+    fill(122,95,1,1,255);
+    assert(!veto());
+
+    Banner marked(false,false);
+    std::copy(marked.bytes.begin(),marked.bytes.end(),b.bytes.begin());
+    // Unresolved leading glyph. Never treat it as a digit.
+    fill(118,28,27,68,0);
+    fill(125,36,8,46,255);
+    fill(118,46,24,8,255);
+    fill(130,74,11,8,255);
+    assert(veto());
+    reject(b);
+    overlap(false);
+    fill(20,18,84,78,0);
+    assert(!veto());
+    overlap(true);
+    fill(138,95,1,1,48);
+    assert(!veto());
+
+    const Banner pale(false,true);
+    const FrameView inverted(pale.data(),1440,540,pale.stride,FMT_BGRX);
+    assert(competing_symbol(inverted,900,37,255,false));
+    for(bool right:{false,true}) {
+        marked.returning(right,false);
+        for(int j=18;j<96;++j) std::memcpy(pixel(20,j),marked.data()+(12+j)*marked.stride+4*142,4*84);
+        assert(symbol(false));
+    }
+    fill(20,18,84,78,0);
+    for(int j=31;j<77;++j) for(int i=25;i<73;++i) pixel(i,j)[1]=255;
+    assert(!symbol(false));
+    fill(20,18,84,78,0);
+    fill(37,34,41,9,255);
+    assert(!symbol(false));
+    fill(37,34,9,40,255);
+    assert(!symbol(false));
+    fill(65,34,9,40,255);
+    assert(symbol(false));
+    fill(40,68,32,8,255);
+    assert(!symbol(false));
+    fill(20,18,84,78,0);
+    fill(38,33,38,43,255);
+    assert(!symbol(false));
+    // Short, wide, solid or closed shapes are not enough.
+    auto strokes=[&](int w,int h,int leg,int gap) {
+        fill(20,18,84,78,0);
+        fill(34,33,w,h,255);
+        fill(34,33,leg,40,255);
+        if(gap) fill(34+gap,33,leg,40,255);
+        assert(!symbol(false));
+    };
+    strokes(20,6,6,0);
+    strokes(40,18,7,0);
+    strokes(40,7,4,16);
+    strokes(40,7,2,34);
+    fill(20,18,84,78,0);
+    fill(37,34,8,40,255);
+    fill(37,66,40,6,255);
+    assert(!symbol(false));
 }
 
 void dashboard_transitions() {
@@ -247,7 +556,7 @@ void policy() {
     for(int d=0;d<=39;++d) {
         p.direction=d;
         p.arrival=d==DIR_DESTINATION;
-        assert(supported(p)==(d==6 || d==7));
+        assert(supported(p)==(d==DIR_LEFT || d==DIR_RIGHT || d==DIR_UTURN_LEFT || d==DIR_UTURN_RIGHT));
     }
     p=valid; p.arrival=true; assert(!supported(p));
     p=valid; p.valid=false; assert(!supported(p));
@@ -316,6 +625,54 @@ void numeral_shapes() {
     // Break the left stroke. A pocket connected to the outside is open.
     for(int x=1;x<10;++x) glyph[x*h+23]=0;
     assert(!numeral_shape('0',glyph) && numeral_shape('3',glyph));
+
+    // The Standard display adds a stroke check to the existing hole
+    // check. A zero cut open on the left must not masquerade as a one.
+    assert(numeral_shape('1',glyph));
+    assert(!numeral_shape('1',glyph,true));
+    assert(numeral_shape('1',centre,true));
+    assert(!numeral_shape('1',right,true));
+    // Use a tight left bound, as in the actual distance strip.
+    for(int y=8;y<56;++y) if(y!=23) glyph[y]=1;
+    for(char digit:{'3','5'}) {
+        assert(numeral_shape(digit,glyph,true));
+        auto shortTail=glyph;
+        for(int y=40;y<56;++y) shortTail[y]=0;
+        assert(!numeral_shape(digit,shortTail,true));
+        for(bool top:{false,true}) {
+            auto cut=glyph;
+            for(int x=0;x<5;++x) for(int y=0;y<24;++y)
+                cut[x*h+(top?y:y+40)]=0;
+            assert(numeral_shape(digit,cut));
+            assert(!numeral_shape(digit,cut,true));
+        }
+    }
+
+    // Open only the bottom loop of an eight. A straight cut across the
+    // left rim leaves the upper hole but no convincing tail for a nine.
+    std::fill(glyph.begin(),glyph.end(),0);
+    block(8,56,1);
+    hole(14,26);
+    hole(38,50);
+    for(int x=0;x<10;++x) for(int y=36;y<56;++y) glyph[x*h+y]=0;
+    assert(numeral_shape('9',glyph) && !numeral_shape('9',glyph,true));
+    for(int x=6;x<10;++x) for(int y=50;y<56;++y) glyph[x*h+y]=1;
+    assert(!numeral_shape('9',glyph,true)); // flat left edge
+    for(int y=50;y<54;++y) glyph[6*h+y]=0;
+    assert(!numeral_shape('9',glyph,true)); // sharp inward notch
+    for(int y=40;y<56;++y) {
+        const int edge=6+(55-y)/2;
+        for(int x=0;x<21;++x) glyph[x*h+y]=x>=edge;
+    }
+    assert(numeral_shape('9',glyph,true));  // diagonal tail
+    auto broken=glyph;
+    for(int x=0;x<24;++x) broken[x*h+45]=0;
+    assert(!numeral_shape('9',broken,true)); // gap in the diagonal
+    for(int y=40;y<56;++y) for(int x=0;x<21;++x)
+        glyph[x*h+y]=x>6 || (x==6 && y==55);
+    assert(!numeral_shape('9',glyph,true)); // nearly vertical tail
+    for(int x=3;x<7;++x) for(int y=52;y<56;++y) glyph[x*h+y]=1;
+    assert(numeral_shape('9',glyph,true));  // rounded tail
 }
 
 void unit_fragments() {
@@ -327,6 +684,67 @@ void unit_fragments() {
         std::memset(b.data()+y*b.stride+4*x,split ? 0 : 255,6*4);
         assert(parse(b).unit==cp::kombi::U_M);
         reject(b);
+    }
+}
+
+void fading_labels() {
+    for(bool split:{false,true}) for(bool right:{false,true}) {
+        const Banner clean(right,split);
+        const int x=(split ? 880 : 122)+118, y=(split ? 19 : 12)+28;
+        const int bg=split ? 255 : 0;
+        // Move the entire 100 m label to the right as if a leading 1
+        // had been erased during an app switch. An otherwise complete
+        // arrow, digits and unit can still agree on the wrong distance.
+        Banner wiped=clean;
+        for(int j=0;j<68;++j) {
+            auto* p=wiped.data()+(y+j)*wiped.stride+x*4;
+            std::memmove(p+28*4,p,200*4);
+            std::memset(p,bg,28*4);
+        }
+        assert(parse(wiped).dist_text=="100");
+        reject(wiped);
+        // The i in "mi" fades or becomes colored while the reader still
+        // sees a strong m. Cover both polarities and a broken i with dot.
+        for(int level:{1,8,24,32,72,96,255}) {
+            Banner suffix=clean;
+            for(int j=8;j<54;++j) {
+                if(j>=16 && j<22) continue;
+                for(int i=0;i<7;++i) {
+                    auto* p=suffix.data()+(y+j)*suffix.stride+4*(x+187+i);
+                    std::memset(p,split ? 255-level : level,3);
+                    if(level==255) p[0]=bg;
+                }
+            }
+            assert(parse(suffix).unit==cp::kombi::U_M);
+            reject(suffix);
+        }
+        // A faint uniform background or scattered compression noise in
+        // the same columns has no coherent vertical stem.
+        for(bool flat:{false,true}) {
+            Banner noisy=clean;
+            for(int j=0;j<68;++j) {
+                int shade=flat ? 8 : 1+j%11;
+                std::memset(noisy.data()+(y+j)*noisy.stride+4*(x+187),split ? 255-shade : shade,7*4);
+            }
+            Reading o;
+            assert(read_banner(noisy.data(),1440,540,noisy.stride,o));
+            assert(o.unit==cp::kombi::U_M && o.distance_m==100);
+        }
+        // A soft edge contiguous with the m is not a second character.
+        // Move the same weak stem past a gap and it can be a fading i.
+        Banner edge=clean;
+        auto stripe=[&](int column,int level,int length) {
+            for(int j=33;j<33+length;++j)
+                std::memset(edge.data()+(y+j)*edge.stride+4*(x+180+column),split ? 255-level : level,3);
+        };
+        stripe(1,56,19);
+        stripe(2,4,20);
+        stripe(3,1,17);
+        Reading o;
+        assert(read_banner(edge.data(),1440,540,edge.stride,o));
+        assert(o.unit==cp::kombi::U_M && o.distance_m==100);
+        for(int i=4;i<=6;++i) stripe(i,1,17);
+        reject(edge);
     }
 }
 
@@ -382,6 +800,24 @@ void strokes() {
     assert(label("110",U_YD) && label("110",U_FT));
     mark(126);
     assert(!label("1100",U_FT));
+
+    // A broad gap before the last digit of km/mi can conceal a decimal.
+    // Keep uniform letter spacing and the larger gap before a unit.
+    for(int unit:{U_KM,U_MI}) {
+        auto spaced=[&](int digits,int letters) {
+            std::fill(b.bytes.begin(),b.bytes.end(),0);
+            mark(20);
+            mark(26+digits);
+            mark(59);
+            mark(65+letters);
+            return label("11",unit);
+        };
+        assert(spaced(6,2));
+        assert(!spaced(7,3));
+        assert(!spaced(11,2));
+        assert(spaced(7,4));
+        assert(spaced(9,9));
+    }
 }
 
 void distances() {
@@ -415,7 +851,10 @@ int main() {
     accept(false,true,65536-5760);
     dark_dashboard(false);
     dark_dashboard(true);
+    returning();
     four_digit_labels();
+    competing_distances();
+    secondary_conflicts();
     dashboard_transitions();
     impostors(false);
     impostors(true);
@@ -428,6 +867,7 @@ int main() {
     policy();
     numeral_shapes();
     unit_fragments();
+    fading_labels();
     strokes();
     distances();
     std::puts("Waze banner reader: synthetic full-screen and dashboard checks passed.");

@@ -20,10 +20,13 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | --- | --- |
 | `make` | Build the display, controller, iDrive adapter and simulator tests, card converter and stream tool. |
 | `make host-lib` | Build the [ID6 host library](NATIVE_HOST.md) at `build/libf15_host.a`. |
+| `make window-review` | Build the universal [F15 Window Review and Synthetic Window](WINDOW_REVIEW.md) ZIP. Check both architectures and local signatures again after extraction. No capture starts at build time or on launch. |
+| `make check-recognition` | Run the [extended recognition stress tests](#recognition-stress-tests) with local macOS fonts, including clipping and independently specified units. |
+| `make window-test` | Check the single-window picker with substitutes, generated Apple samples, cropping, duplicate times, expiry, user cancellation and an offscreen AppKit window. Check the app for unexpected vehicle and network dependencies. |
 | `make check-vehicle` | Compare the six pairs of [entry descriptors](MY_VEHICLE.md) and generated route table, validate targets and button permissions, and exercise the [offline reference comparison](MENU_PROFILE.md). |
 | `make carplay-lib` | Build [the CarPlay host library](CARPLAY_HOST.md). On a Mac the archive also contains the [decoder factory](MAC_DECODER.md). |
 | `make build/arbiter_compat && build/arbiter_compat` | Check application claims, factory priority, competing guidance, expiry and reconnection with [the pinned upstream arbitration code](../vendor/clusterhud/src/svc/arbiter.c). All events and vehicle data are simulated. |
-| `make receiver-test` | On a Mac, run [pipe tests](../tests/receiver_checks.py) with real clocks, synthetic packed pictures and compressed H.264. Inspect decoder failure paths and bounded output waits. |
+| `make receiver-test` | On a Mac, run [pipe tests](../tests/receiver_checks.py) with real clocks, synthetic packed pictures and compressed H.264. The [paired path](RECEIVER.md#paired-secondary-pictures) checks eight exact I420 outputs, a repeated generated IDR, changed distances, independent receipt renewal, expiry during comparison and handback. Inspect decoder failure paths and bounded output waits. A [separate process test](../tests/owner_watchdog.py) exercises independent expiry, loss, priority and reconnection on the host. The [banner sender](BANNER_PROVIDER.md) also checks padded rows, fragmented pipes, exact pixels, original deadlines and four handbacks. |
 | `python3 -I -B tests/banner_cadence.py` | Exercise 31 synthetic center pictures at the [active and idle rates](BANNER_STREAM.md#check-timing-at-the-two-upstream-rates). The macOS CI job includes this test. |
 | `make check-banner-positions` | Run the [extended synthetic checks](WAZE_F15.md#check-dashboard-positions-and-damaged-labels) for all Dashboard positions, transitions, labels and two-frame output. |
 | `make build/provider build/vehicle_guidance` | Build the C99 [nonblocking provider](PROVIDER.md) and C++98 [read-only label](MY_VEHICLE.md) tests. Both run in `make test`. |
@@ -33,8 +36,10 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | `make bench-package` | Rebuild a Mac release and [package the executable, library, headers, notices, cockpit and guides](BENCH_INSTALL.md) in a ZIP. The build prints both digests. Nothing is installed automatically. |
 | `make build/menu_replay` | Link the [read-only report verifier](MENU_REPLAY.md) against the same ID6 host library used by the adapter. |
 | `make check-arm` | Compile the menu interface and C99 and C++98 CarPlay callers for freestanding ARMv7 EABI. Checks sizes and offsets. These are relocatable objects only. |
-| `make check-arm-link` | Use Zig 0.15.2 to statically link seven [ARMv7 Linux test programs](#arm-compatibility). |
-| `make check-arm-run` | Optionally run all seven programs on a local Docker builder that already supports 32-bit ARM Linux. |
+| `make check-turn-core` | Compare the reduced [C++98 turn path](#compact-turn-check) against 6,000 complete reference images and the independent ownership model. |
+| `make check-arm-card-link` | Statically link the full renderer with C99 and C++98 clients, the generated Waze flow and a separate compact turn client for ARMv7 Linux. |
+| `make check-arm-link` | Use Zig 0.15.2 to statically link twelve [ARMv7 Linux test programs](#arm-compatibility), including those four. |
+| `make check-arm-run` | Optionally run all twelve programs on a local Docker builder that already supports 32-bit ARM Linux. |
 | `make card` | Build the [single-frame converter](FEATURES.md#2-convert-one-decoded-frame). |
 | `make test` or `make check` | Check linked imports and input hashes. Run suites in a temporary directory, compare all five output hashes and verify converter output. |
 | `make audit` | Reverse the host and Waze reader patches in disposable copies, verify upstream Git blob IDs and local SHA-256 values, then reapply the patches and compare every byte. |
@@ -55,13 +60,31 @@ The Mac job checks executable imports and runs the four independent command-line
 
 After testing, `build/frames/` contains five 286 × 150 raw BGRA files and `sequence.json` with the measured image sizes and surface sequence. With a custom build directory, use that directory in place of `build`. The test binary uses private temporary preference files. Run it through Make to create and isolate that state.
 
+## Compact turn check
+
+The [confirmation and timing code](../src/f15_turn.cpp) can process explicit owner reports without pulling in the pixel recognizer. The full Mac library uses the normal [renderer](../src/f15_card.cpp). The separate `make check-turn-core` test links the same decision code and [delivery gate](../src/f15_delivery.c) to a [minimal drawing fixture](../tests/turn_render98.cpp). A C++14 host [build step](../tests/turn_atlas.cpp) derives horizontal runs for four fixed silhouettes from the pinned artwork. The fixture takes the original distance lettering and has no OCR or media decoder. It accepts only the four supported turns in whole metres. Both drawings are generated locally. See [source notices](../SOURCES.md).
+
+- The timing object and drawing fixture use C++98 mode without exceptions or RTTI. The unchanged vendor constants header is a system include for these two objects and uses the compiler's `long long` extension. Full banner recognition retains ordinary project instrumentation and C++14.
+- The [C99 client](../tests/card_caller.c) links with the C driver. [Every direction from 1 through 1,500 metres](../tests/turn_match.cpp) must match the full reference surface byte for byte, with two distinct observations, a fresh display decision, a scheduled retirement and handback to BMW. The [independent owner model](../tests/owner_model.cpp) also runs against the reduced link.
+- Only generated inputs are accepted by these tests. The reduced client, generated rows and ARM binaries stay outside both Mac packages. No supported vehicle provider, QNX build, hardware timer or display transport is implied.
+
+### Display timing in a separate process
+
+`make receiver-test` also runs a [display worker](../tests/display_isolation.py) against a [local client](../tests/display_isolation.cpp). Sixteen generated cases use 17 client processes. They exercise stop and end of stream, partial delivery, priority before and after a handoff, old callbacks, recovery and stalls. The worker times the erasure of a local buffer even if the client hangs. A deliberate stall of the worker itself must expose a late erasure. The measured margin only applies to that run. Timing and actual disappearance on a physical display need separate tests on the matching bench.
+
 ## ARM compatibility
 
-CI checks caller layout with Clang. It also links the portable C++14 host without exceptions or RTTI to C99 and C++98 clients and the display arbitration test. Two further binaries exercise the pipe reader and writer. The sixth links the C++98 [My Vehicle caller](../tests/vehicle_arm.cpp) with the C host and its C99 tests. The resulting programs use the ARMv7 hard-float Linux ABI and musl. The seventh tests the nonblocking provider, including a partial picture during cancellation. All seven programs use synthetic inputs. They stay out of the Mac package.
+CI checks caller layout with Clang and links twelve static test executables for the ARMv7 hard-float Linux ABI with musl. All inputs are generated. None of the executables belongs in a release package.
 
-For optional execution, use a trusted local Docker engine with Buildx and working `linux/arm/v7` support. The selected `default` or `desktop-linux` context must use a local Unix socket. Run `make check-arm-run`. Only the seven programs enter the build context. The build starts from scratch and runs the tests as an unprivileged user with networking disabled. It leaves local build cache and publishes no image. A missing runtime or unsupported architecture fails the target. No change to Docker is required for the normal CI suite.
+- Three link the portable C++14 CarPlay host without exceptions or RTTI to C99 and C++98 clients and the display arbitration test.
+- Four cover the pipe reader, writer, nonblocking provider and [visible banner provider](BANNER_PROVIDER.md). They include cancellation during a partial write, row padding and original picture deadlines.
+- One links the C++98 [My Vehicle caller](../tests/vehicle_arm.cpp) with the C host and its C99 tests.
+- Three link the [card renderer](../src/f15_card.cpp) with both [SDK clients](../tests/card_caller.c) and the [generated Waze flow](../tests/waze_flow.cpp). These include the independent owner path. The renderer retains C++ exceptions so it can retire a failing reader at the C interface.
+- One links the reduced drawing fixture to the same decision and delivery objects, using the C linker and an explicit-report client. This program exercises the compact interface. The full 6,000-image comparison runs on the host.
 
-The local ARM run passed 789 checks per CarPlay caller, 190 display checks, 259 sender checks, the incremental reader suite and 1,091 host checks including all six C++98 entry lifecycles. The clients exercise the callback boundary with a test decoder. Mac VideoToolbox, QNX, target libraries, physical output and an iPhone session each need separate evidence.
+For optional execution, use a trusted local Docker engine with Buildx and working `linux/arm/v7` support. The selected `default` or `desktop-linux` context must use an existing local Unix socket. Run `make check-arm-run`. Only the twelve programs enter the build context. The build starts from scratch and runs the tests as an unprivileged user with networking disabled. It leaves local build cache and publishes no image. A missing runtime or unsupported architecture fails the target. No change to Docker is required for the normal CI suite.
+
+An earlier local ARM run passed 789 checks per CarPlay caller, 190 display checks, 259 sender checks, the incremental reader suite and 1,091 host checks including all six C++98 entry lifecycles. That result predates the four new card links. The clients exercise the callback boundary with a test decoder. Check the current release report for execution status. Mac VideoToolbox, QNX, target libraries, physical output and an iPhone session each need separate evidence.
 
 ## Coverage gate
 
@@ -125,7 +148,7 @@ The separate publish job has no checkout. It checks the current `main` revision 
 | --- | --- | --- |
 | [Profile suite](../vendor/clusterhud/tests/profile/test_profiles.c) | Passed | The new family can be explicitly selected. The existing families still resolve. |
 | [Simulated MOST backend](../vendor/clusterhud/tests/most/test_most.c) | 1,087 checks, 0 failures | The upstream regression suite runs with the actual rendering functions and fake link. |
-| [F15-specific lab](../tests/lab.cpp) | 1,629 assertions, 0 failures | Cropping, torn banners, missing symbols, isolated marks, negotiation, bitmap rendering, queues and clearing. Counts include per-row and per-column checks. |
+| [F15-specific lab](../tests/lab.cpp) | 169,648 assertions, 0 failures | Cropping, torn banners, missing symbols, isolated marks, negotiation, bitmap rendering, queues and clearing. Counts include per-row and per-column checks. |
 | [Decoded player](../tests/stream.cpp) | 185 checks, 0 failures | Padded YUV planes, busy and partial callbacks, clock rollback, delayed frames after rejection, expiry during unrelated video, handoff at the deadline and two pictures through the fake backend. |
 | [CarPlay provider](../tests/carplay.cpp) | 5,676 checks | Explicit selection, confirmed feed and geometry, handoff inside callbacks, blanks with a one-second delay, display reacquisition, replacement after a timeout, duplicate access units and bounded recovery. |
 | [Private route comparison](../tests/route_check.py) | 1,296 four-frame patterns and up to 600 frames | Independent labels, optional opaque or transparent masks, mirrored arrows, one-pixel changes, stale output, file changes and final withdrawal. |
@@ -144,7 +167,9 @@ The separate publish job has no checkout. It checks the current `main` revision 
 | [Cockpit](../tests/cockpit.test.cjs) | Passed | Five scenarios, all mode choices, local image and report handling, cancellation, recovery and guardrails. [Native and browser output](../tests/wasm.cjs) agree on every pixel of the five images. |
 | [H.264 replay](../tests/video_mac.cpp) | 50 frames, 40 cards, 10 blanks, one clear | Apple VideoToolbox encodes a moving synthetic map at 25 fps. The session accepts Annex B access units and decodes the received bytes. The two display paths must agree pixel for pixel. Each accepted card has at least 94% bright-pixel mask intersection over union with its uncompressed reference, no output below the banner and a size within budget. |
 | Software I420 cover | All 42,900 positions matched | The software player’s colour conversion at each intended source position matches the 286-column crop. A separate greyscale card produces the same BGRA and planar result. |
-| [Encoder comparison](../vendor/hudplus/src/reference.c) | 59 of 59 byte-identical | One marker, two solid images, 48 deterministic stress images, four secondary turn cards and four independently recognized banner cards match HUD Plus. An independent decoder recovers every source pixel. |
+| [Encoder comparison](../vendor/hudplus/src/reference.c) | 6,059 of 6,059 byte-identical | One marker, two solid images, 48 deterministic stress images, four secondary turn cards, four recognized banners and 6,000 generated owner-report cases. Independently decoded pixels also matched. |
+| [Display handoff](../tests/display_handoff.hpp) | 51 takeover and invalidation cases plus queue, paired-owner and timing tests | Test a separate consumer timer, loss of display ownership, wrong destination or step, stale callbacks, cancellation, delayed handoff and independent expiry. |
+| [Standard results](WINDOW_REVIEW.md#read-the-results) | 95 generated observations at fixed times | 55 visual matches, four blanks including initial checks, 26 dated reminders and 10 map-only previews. No phone, live stream or driving claim. |
 | Reference marker | 2,408 compressed bytes plus 10 envelope bytes | The total of 2,418 matches the published test length. This is a reconstructed pattern. The original captured payload was unavailable for a byte comparison. |
 | Simulated card sequence | 21 → 22 → 21 → 22 → clear | All four uploads match the checked encoder. Each full image precedes its visibility change. Both image slots clear. |
 | [Reply tests](../tests/bench.c) | 11 reply cases and 25 state-change checks passed | A timely delayed result works. Changes to layout, ownership or readiness are rechecked before promotion. Either incorrect surface byte, nonzero status, wrong segment, incomplete result, late result, silence, refusal, wrong sender and cancellation prevent promotion. |
@@ -154,7 +179,8 @@ The separate publish job has no checkout. It checks the current `main` revision 
 | [Waze banner and F15 symbol](WAZE_F15.md) | Offline beta | Full and split views, 432 synthetic lookalikes, four roundabout cases, guarded typed input, two-picture agreement, expiry, turn changes, handback and PNG parity with the cockpit. A plain entry and a compact exit exercise the local reader patch. Both are suppressed. |
 | [Continuous banner stream](BANNER_STREAM.md) | Mac only | The [installed client](../tests/banner_session.cpp) checks 11 generated pictures, five full bitmaps, six clears, independent expiry and BMW priority. Real pipes also exercise interrupted records, conflicting sessions, mixed protocols and loss of permission. |
 | [P6 reference check](BANNER_EVIDENCE.md) | Offline only | The [inspector tests](../tests/banner_evidence.py) distinguish a complete reference image from either crop. Even a structurally valid image withholds timing and guidance. |
-| [Upstream startup policy](STARTUP_MODEL.md) | Simulation only | The [model tests](../tests/startup_model.py) check all 256 sequences of eight stable or interrupted starts, planned restarts, changing UI identity and observation boundaries. No newer guard is assumed for 6WA or unknown equipment. |
+| [Annotated owner trace](OWNER_TRACE.md) | Generated only | The C99 client scores provider reports and final deliveries independently. A strict hidden-change check requires a different turn or distance confirmed during a switch from a visible phase in the same session. |
+| [Upstream startup policy](STARTUP_MODEL.md) | Simulation only | The [model tests](../tests/startup_model.py) check all 256 sequences of eight stable or interrupted starts, planned restarts, changing UI identity and observation boundaries. 6WA requires explicit v1.1.0 simulation. Prior safe mode survives a stable run. Unknown equipment stays blocked. |
 | [Supervised launches](BENCH_INSTALL.md#supervised-starts-and-recovery) | Mac only | Three unfinished attempts block the next start. A neutral stop retains the count. A [real pipe test](../tests/bench_package.py) terminates each temporary supervisor after the receiver announces readiness. The surviving receiver retains the lock until it closes. Checks also cover broken exchanges, selector interruption and verified recovery. |
 | Source and isolation checks | Passed | 60 pinned files including license and notice files, six additions or wrapped extracts, two build guard checks and an import screen across the portable test binaries and tools. |
 | [Upstream release checks](UPSTREAMS.md) | Three clean synthetic updates, 11 rejection cases and 40 PR scenarios | Checks source selection, unchanged local files, patch and notice preservation, revision matching and merge refusal when required checks fail or the browser job is absent. |
@@ -162,6 +188,21 @@ The separate publish job has no checkout. It checks the current `main` revision 
 | [Cockpit](COCKPIT.md) | Six BMW tiles, My Vehicle, shortcuts, driver view and comparison | Both HUD layouts use the same rendered frames and preserve the display handoff. Chrome verifies the download and offline navigation. |
 
 The lab uses st1ng’s fake MOST link. The simulated backends accept only `state-lab` and `state-upstream` under the temporary working directory. Unknown and missing directory names fail before any state file is opened. The fallback link constructor aborts. The Makefile has no vehicle or network driver. The runner screens the host executables for selected networking and process-creation imports with `nm`. The import screen only covers the symbols on its list. The QNX guard is a host compiler test and makes no statement about a real SDK.
+
+## Recognition stress tests
+
+Run `make -j 4 check-recognition` on macOS with the same fonts used by the local holdout tests. It prints aggregate CSV. The extended sweeps are separate from the required coverage run. The ordinary and U-turn regressions in `make window-test` still run in CI.
+
+| Suite | Test result on the development Mac |
+| --- | --- |
+| [Distance and glyphs](../tests/recognition_matrix.cpp) | 25,236 generated frames, 3,993 exact, 21,243 withheld, zero wrong in the scored groups. Controls with indistinguishable labels are reported separately. |
+| [U-turns](../tests/recognition_uturn.cpp) | All 324 clean pairs matched. All 2,268 damaged pairs were withheld. |
+| [Negative controls](../tests/recognition_negatives.cpp) | 21,932 generated frames, 1,151 exact and 20,781 withheld. Includes Cyrillic units, lost decimals, erased first digits, unsupported symbols and mixed layouts. |
+| Occlusion with independently known units | 22,620 frames, 2,750 exact, 19,870 withheld, zero wrong in that sweep. |
+
+For a deliberate unfiltered challenge, run `build/recognition_negatives --occlusion` after building the suite. This **exits 1** because 24 damaged miles labels looked like metres. In 20 of them the remaining pixels were identical to the clean metre label. With `--occlusion --known-family`, the test supplies the correct group independently and rejects those 24 results. It never uses the displayed symbol to infer the group. Both simulator profiles require confirmation of this setting. [The window test](../tests/window_app.mm) covers exact, cropped and restarted streams. An incorrect selection, an untested font or a different layout may still produce an error. The low-level raw parser has no independent unit evidence. The Mac app calls `f15_visual_begin` before checking native samples.
+
+A blank can mean a correct rejection or a missed turn. These stress cases deliberately include damage and unsupported inputs. They do not measure live accuracy. A matching pair of redrawn, frozen images cannot establish an active route.
 
 ## Reproducing fixtures
 

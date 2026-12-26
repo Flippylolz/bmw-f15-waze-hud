@@ -8,7 +8,7 @@
 
 ## Try it on macOS
 
-For regular use from an installed format 4 or 5 kit, follow the [supervised launch instructions](BENCH_INSTALL.md#supervised-starts-and-recovery). The launch command wraps the same announcement and private pipes. Only an observed publication followed by clean handback clears earlier failures. Running the native binary directly skips that protection. For a continuous sequence of center-screen images, see the [format 5 banner stream](BANNER_STREAM.md). For two recorded center-screen banners, see the independent [Waze replay](WAZE_F15.md).
+For regular use from an installed format 4 through 6 kit, follow the [supervised launch instructions](BENCH_INSTALL.md#supervised-starts-and-recovery). The launch command wraps the same announcement and private pipes. Only an observed publication followed by clean handback clears earlier failures. Running the native binary directly skips that protection. For a continuous sequence of center-screen images, see the [banner stream in formats 5 and 6](BANNER_STREAM.md). For two recorded center-screen banners, see the independent [Waze replay](WAZE_F15.md).
 
 Use a developer Mac with Command Line Tools and Python 3.9 or newer. From a reviewed checkout, run these commands without a phone or vehicle.
 
@@ -25,9 +25,10 @@ Use one child process per route. Provide dedicated, private local stdin and stdo
 
 - `f15-receiver --stream` emits short status lines without image bytes.
 - `f15-receiver --pixels` adds a deadline and the private BGRA image after every `bitmap` line. Only use this with an authorized consumer. Do not pipe this into a public log.
+- `f15-receiver --paired --announce` requires two agreeing secondary pictures. It always opens with `listening paired 1\n`. Verify this complete line before using the same Open, plan, observation and picture records as the other secondary modes. Refuse any other greeting.
 - `f15-receiver --version` prints the protocol, build identifier and Mac bench designation. It reads no input.
 
-For either streaming mode, append `--announce` to receive `listening 1\n` on stdout after the receiver initializes its local pipes and buffers. Consume this one line first. Then observe the current route and send Open with its true timestamp. A slow process launch should never make a stale sample look new. The announcement carries no phone, layout or display confirmation. Without the option the first response remains the plan.
+For the single-picture diagnostics `--stream` and `--pixels`, append `--announce` to receive `listening 1\n` on stdout after the receiver initializes its local pipes and buffers. Consume this one line first. Then observe the current route and send Open with its true timestamp. A slow process launch should never make a stale sample look new. The announcement carries no phone, layout or display confirmation. Without the option the first response remains the plan.
 
 Each record begins with 28 bytes in network byte order. The Python format is `>4sBBHQQI`. Do not send a native structure with alignment padding.
 
@@ -59,6 +60,17 @@ Wait for `ready` and use a later capture millisecond for the first picture. Give
 - **H.264** reuses the [upstream length and access unit](https://github.com/st1ng/nbtevo-carplay-advanced/blob/be41194b9c37528fece43731f709b28ddc2d90f8/src/pipplayer.h#L4-L10). The final four header bytes are that big-endian length. Never prepend it twice. The maximum is 1 MiB. Start with SPS, PPS and an IDR. See the [Mac decoder restrictions](MAC_DECODER.md). A `keyframe` line asks the owner to supply fresh decoder state. A malformed picture ends this process.
 - A zero-length type 3 record is an end marker. The sender must explicitly end the stream before closing the input. Abrupt EOF or an incomplete message is a failure.
 
+## Paired secondary pictures
+
+Use this Mac test protocol when a trusted source can deliver two separate samples. A current kit advertises `paired_secondary: true` in its verified format 6 build record. Older kits may lack this capability. Never fall back to a single-picture mode after an unsuccessful negotiation.
+
+1. Complete Open and obtain `ready`. The first accepted nonblank picture returns `clear` and seeds the comparison.
+2. Sample both the route and actual screen again **after the previous capture** and no later than the new capture. Send the observation, then a newly captured picture. Reusing an observation cannot confirm a picture. Never relabel a cached image with a new timestamp.
+3. Before the first sample expires, every byte of the new 286 × 150 BGRA output must equal the preceding candidate. On success, use the new picture's own deadline. A changed picture, including a change in distance, withdraws the old output and starts a new pair. A blank, a missing decoded picture or inadequate observation evidence breaks the pair. A duplicate capture cannot count or renew the deadline.
+4. Retire on a terminal reply or error. The owner must also withdraw immediately on loss of rights, cancellation or BMW priority, even with bytes queued. Observations alone cannot preserve a picture. Expiry clears the candidate as well as a visible picture.
+
+Agreement only proves that two resulting crops matched. A stable wrong source could repeat the wrong pixels. Animation or decoder variation can cause a blank. There is no inference of Waze identity or maneuver semantics here. This pipe is independent of the simulator's visible-card reader and the [semantic owner](WAZE_F15.md#check-a-maneuver-without-a-visible-banner).
+
 ## Who owns the display
 
 The Mac receiver links the [F15 test profile](https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/vendor/clusterhud/src/profile/bmw_f15_6wa.c) with the [clusterhud arbitration function](https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/vendor/clusterhud/src/svc/arbiter.c). This function runs locally without a service or transport. A claim alone cannot win the map. A fresh, accepted bitmap must also win the display decision before it reaches the output pipe.
@@ -67,7 +79,7 @@ The sender reports a BMW takeover with type 5 and a competing guidance display w
 
 ## Timing, output and failures
 
-Events are ASCII with a single LF. With `--pixels`, consume eight big-endian bytes of **absolute expiry time** after `bitmap\n`, then exactly 171,600 BGRA bytes. Each row is 1,144 bytes. A reader must discard output at or past the deadline and use its own timer to remove previously visible content. The deadline is 1,200 ms after the earlier of the last verified observation and the capture. A refresh never prolongs already emitted pixels.
+Events are ASCII with a single LF. With `--paired` or `--pixels`, consume eight big-endian bytes of **absolute expiry time** after `bitmap\n`, then exactly 171,600 BGRA bytes. Each row is 1,144 bytes. A reader must discard output at or past the deadline and use its own timer to remove previously visible content. The deadline is 1,200 ms after the earlier of the last verified observation and the capture. A refresh never prolongs already emitted pixels.
 
 The receiver checks the clock during partial reads, with a 20 ms nominal poll interval. A stalled observation terminates the session even if pictures continue. A stalled picture clears the old turn while fresh observations continue. Output has a bounded wait of up to 120 ms per record, shortened for expiring images. Decoder calls are synchronous. Processing and OS scheduling can add latency. A local pipe cannot prioritize a takeover queued behind earlier bytes. The owner must revoke presentation immediately on route or display loss, independent of this stream. No physical display timing is established here.
 

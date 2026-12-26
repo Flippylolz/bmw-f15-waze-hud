@@ -43,7 +43,7 @@ enum {
     FAIL_LATE = 20, FAIL_VISIBILITY = 21, FAIL_WAKE = 22, FAIL_REFRESH = 23
 };
 static uint8_t input[64800];
-static int compressed, sustained;
+static int compressed, sustained, paired, waiting_clear;
 
 /* Two synthetic frames from paint() in tests/mac_decoder.cpp and --emit.
    Only SPS/PPS, one IDR and one P-picture. Supplemental metadata removed. */
@@ -117,9 +117,9 @@ static int retry(void) {
 }
 
 static void await_start(void) {
-    static const char expected[] = "listening 1\n";
+    const char *expected = paired ? "listening paired 1\n" : "listening 1\n";
     size_t i = 0;
-    while (i < sizeof expected - 1) {
+    while (expected[i]) {
         char ch;
         struct pollfd in = { STDIN_FILENO, POLLIN, 0 };
         int ready;
@@ -179,6 +179,11 @@ static void accept_result(f15_provider_result result) {
               FAIL_VISIBILITY);
         return;
     }
+    if (waiting_clear) {
+        check(d.event == F15_READ_CLEAR && d.clear && !d.bgra && !d.expires_ms && !was_visible, FAIL_EVENT);
+        waiting_clear = 0;
+        return;
+    }
     if (phase == START) {
         check(d.event == (compressed ? F15_READ_PLAN_FULL : F15_READ_PLAN_NORMAL), FAIL_HANDSHAKE);
     } else if (phase == PLANNED) {
@@ -219,7 +224,7 @@ static void receive_chunk(void) {
 /* Drain one record, processing replies in parallel. Some records produce no
    reply. Wait only for explicit milestones and distinct capture ticks. */
 static void pump(unsigned goal, uint64_t after) {
-    while (io.length || phase < goal || now_ms() <= after) {
+    while (io.length || waiting_clear || phase < goal || now_ms() <= after) {
         struct pollfd fds[2] = { { STDIN_FILENO, POLLIN, 0 }, { -1, POLLOUT, 0 } };
         int ready, timeout = 10;
         uint64_t now = now_ms();
@@ -341,6 +346,18 @@ static void picture(f15_rx_route *route, int turn, int refresh) {
     pump(READY, f.captured.ms);
 }
 
+/* The paired pipe requires a new route and screen observation after the
+   preceding capture. Only the second equal picture can publish. */
+static void check_pair(f15_rx_route *route) {
+    (void)observe(route);
+    pump(READY, 0);
+    waiting_clear = 1;
+    picture(route, 1, 0);
+    (void)observe(route);
+    pump(READY, 0);
+    picture(route, 1, 0);
+}
+
 int main(int argc, char **argv) {
     f15_rx_sample end;
     f15_rx_route route = { {0, 0, 0}, F15_RX_WAZE, 1 };
@@ -350,7 +367,9 @@ int main(int argc, char **argv) {
     sustained = argc == 3;
     groups = sustained ? STREAM_GROUPS : 1;
     period = sustained ? FRAME_MS : 0;
-    if (strcmp(argv[1], "factory") == 0) terminal = F15_READ_FACTORY;
+    paired = !sustained && strcmp(argv[1], "paired") == 0;
+    if (paired) terminal = F15_READ_YIELD;
+    else if (strcmp(argv[1], "factory") == 0) terminal = F15_READ_FACTORY;
     else if (strcmp(argv[1], "yield") == 0) terminal = F15_READ_YIELD;
     else {
         check(strcmp(argv[1], "end") == 0, FAIL_EVENT);
@@ -376,17 +395,24 @@ int main(int argc, char **argv) {
         if (group) phase = READY;
         due += period;
         pump(READY, due);
-        picture(&route, 1, 0);
+        if (paired) check_pair(&route);
+        else picture(&route, 1, 0);
         if (period) {
             due += period;
             pump(READY, due);
+        }
+        if (paired) {
+            pump(FIRST_TURN, 0);
+            (void)observe(&route);
+            pump(FIRST_TURN, 0);
         }
         picture(&route, 0, 0);
         due += period;
         pump(CLEARED, period ? due : 0);
         /* The I420 smoke test adds a silent blank. Never repeat a dependent P-picture. */
-        if (!period && !compressed) picture(&route, 0, 0);
-        picture(&route, 1, 1);
+        if (!period && !compressed && !paired) picture(&route, 0, 0);
+        if (paired) check_pair(&route);
+        else picture(&route, 1, 1);
         pump(NEXT_TURN, 0);
         check(visible_until && !io.length, FAIL_EVENT);
     }

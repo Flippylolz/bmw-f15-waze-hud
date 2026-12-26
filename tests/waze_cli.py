@@ -22,8 +22,8 @@ def header(magic=b"F15W", version=1, flags=7, reserved=0, session=SESSION,
     return HEADER.pack(magic, version, flags, reserved, session, *times)
 
 
-def banner(right=True, split=False, *, top=19, underlay=None, cover=None):
-    """Draw a high-contrast turn and 100 m label without SDK code or fonts."""
+def banner(right=True, split=False, *, top=19, underlay=None, cover=None, miles=False):
+    """Draw a high-contrast turn and 100 m or mi label without SDK code or fonts."""
     buf = bytearray(underlay if underlay is not None else b"\x80" * FRAME_SIZE)
     buf[:len(MARKER)] = MARKER
     x, y, width, height = (880, top, 542, 144) if split else (122, 12, 487, 167)
@@ -55,6 +55,10 @@ def banner(right=True, split=False, *, top=19, underlay=None, cover=None):
             radius = (i - (15 if i < 25 else 35))**2 + (j - 14)**2
             if i < 10 or j >= 14 and i % 20 < 10 or j <= 14 and 25 <= radius <= 196:
                 put(249 + i, 46 + j)
+    if miles:
+        for j in (*range(34, 44), *range(47, 82)):
+            for i in range(308, 318) if j < 44 else range(309, 317):
+                put(i, j)
     if cover:
         left, start, w, h = cover
         for j in range(start, start + h):
@@ -199,6 +203,20 @@ def test(work):
     assert HEADER.size == 48 and len(right) == FRAME_SIZE
     pair = header() + right * 2
     assert run("--pair", data=pair) == demo
+    # Identical when the i is lost. Admission depends on independent units.
+    for dashboard in (False, True):
+        meters = header() + banner(split=dashboard) * 2
+        miles = header() + banner(split=dashboard, miles=True) * 2
+        assert run("--pair-metric", data=meters) == demo
+        imperial = run("--pair-imperial", "--supervised", data=miles)
+        assert imperial.startswith(b"\x89PNG") and imperial != demo
+        assert not run("--pair-imperial", data=meters)
+        run("--pair-metric", "--supervised", data=miles, status=3)
+    # Keep the protected replay boundary aligned with banner_evidence.py.
+    for route in (100, 125, 150):
+        run("--pair-metric", data=header(times=(100, 150, route, 200)) + right * 2, status=2)
+    assert run("--pair-metric", data=header(times=(100, 150, 151, 200)) + right * 2) == demo
+    run("--pair-imperial", data=header(session=0) + right * 2, status=2)
     assert run("--pair", "--supervised", data=pair) == demo
     run("--pair", "--supervised", data=pair[:-1], status=2)
     run("--pair", "--supervised", data=header(times=(1, 1, 2, 1)) + right * 2, status=2)

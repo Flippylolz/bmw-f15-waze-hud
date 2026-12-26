@@ -117,7 +117,9 @@ def inspect_pair(stream):
     first, second = age(r1, c1), age(r2, c2)
     route, capture = order(r1, r2), order(c1, c2)
     window = "blocked"
-    if first == second == "fresh" and route != "regressed" and capture == "advanced":
+    # The checked-unit reader requires independent evidence for each
+    # picture. A route update during the preceding capture is too early.
+    if first == second == "fresh" and r2 > c1:
         # A fresh second picture can arrive after the first deadline.
         window = "open" if c2 - r1 < MAX_AGE else "expired"
     summary = (f"flags={declarations} first={first} second={second} "

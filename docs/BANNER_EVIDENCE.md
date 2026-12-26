@@ -40,7 +40,12 @@ PAIR_BLOCKED flags=declared first=fresh second=fresh route=advanced capture=adva
   Both times must be positive, the observation must precede or equal the
   capture and its age must be **under 1,200 ms**. A deadline must fit in an
   unsigned 64-bit clock.
-- `route` can repeat or advance. `capture` must advance. A failed age or ordering
+- In the checked-unit replay, the second route observation must come strictly
+  **after the first capture**. Both `route` and `capture` must advance. Those
+  two fields compare like timestamps only. They can both say `advanced`
+  while the second route observation still overlaps the first capture.
+  The inspector blocks these pairs even if legacy unfiltered diagnostics
+  could read them. A failed age or ordering
   check blocks the shared `window`. Otherwise it stays open only if the second
   capture is **under 1,200 ms from the first route observation**. Exactly
   1,200 ms is too late, even if the second route observation is recent.
@@ -64,7 +69,7 @@ ordinary file into the tool from the repository root.
 python3 -I -B tools/banner_evidence.py < "$HOME/Private/reference.ppm"
 ```
 
-With the authenticated format 5 kit, first set `parent` and `active` as
+With the authenticated format 6 kit, first set `parent` and `active` as
 shown in the [installer guide](BENCH_INSTALL.md#supervised-starts-and-recovery).
 Run the installed copy from the package directory.
 

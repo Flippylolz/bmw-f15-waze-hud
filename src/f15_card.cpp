@@ -1,26 +1,18 @@
-// Visible center-screen guidance. Independent of the CarPlay secondary
-// decoder and its screen handshake. No screen acquisition or transport.
-#include "f15_card.h"
+// Visible center-screen guidance. No acquisition or vehicle transport.
+#include "f15_card_private.h"
 #include "f15_read_banner.hpp"
 #include "f15_v6f1.hpp"
 #include "f15_card_distance.hpp"
 #include <cstring>
 
+using f15card::event;
+
+bool f15card::draw_turn(const Reading &next, uint8_t *surface) {
+    return render_v6f1(next.direction, next.exit_number, surface) &&
+           paint_distance(next.digits, next.unit, surface);
+}
+
 namespace {
-f15_provider_result event(uint32_t code, bool clear = false) {
-    f15_provider_result result = {};
-    result.display.event = code;
-    result.display.clear = clear;
-    return result;
-}
-
-void forget(f15_card &s) {
-    s.deadline_ms = 0;
-    s.direction = s.unit = s.layout = s.showing = 0;
-    std::memset(s.digits, 0, sizeof s.digits);
-    std::memset(s.surface, 0, sizeof s.surface);
-}
-
 bool valid(const f15_card &s, uint64_t now, const f15_card_frame &f, size_t size) {
     return f15_card_advances(&s, &f) && f.route_ms <= f.captured_ms &&
            f.captured_ms <= now && f15_rx_fresh(now, f.route_ms) &&
@@ -32,40 +24,15 @@ bool valid(const f15_card &s, uint64_t now, const f15_card_frame &f, size_t size
 
 f15_provider_result observe(f15_card &s, const f15_card_frame &f, const uint8_t *pixels,
                             f15_provider_result result) {
-    using namespace f15card;
     s.route_ms = f.route_ms;
     s.captured_ms = f.captured_ms;
-    Reading next = {};
-    if (!read_banner(pixels, int(f.width), int(f.height), int(f.stride), next)) {
-        forget(s);
+    f15card::Reading next = {};
+    if (!f15card::read_banner(pixels, int(f.width), int(f.height), int(f.stride), next) ||
+        (s.units && !f15card::matches_unit(next.unit, s.units == F15_CARD_METRIC))) {
+        f15_forget_card(&s);
         return event(F15_READ_CLEAR, true);
     }
-    // A changed distance, unit, layout or maneuver needs a fresh second
-    // picture too. Never leave a previously confirmed turn underneath.
-    const bool match = s.direction == next.direction && s.unit == next.unit &&
-                       s.layout == next.layout && std::strcmp(s.digits, next.digits) == 0;
-    if (!match) {
-        if (s.showing) result = event(F15_READ_CLEAR, true);
-        forget(s);
-        s.direction = next.direction;
-        s.unit = next.unit;
-        s.layout = next.layout;
-        std::memcpy(s.digits, next.digits, sizeof s.digits);
-    } else if (!s.showing) {
-        if (!render_v6f1(next.direction, next.exit_number, s.surface) ||
-            !paint_distance(s.digits, s.unit, s.surface)) {
-            forget(s);
-            return event(F15_READ_CLEAR, true);
-        }
-        s.showing = 1;
-    }
-    // The independently observed route is the oldest required sample.
-    // OCR and repeated calls to tick never extend it.
-    result.wake_ms = s.deadline_ms = f.route_ms + F15_RX_MAX_AGE_MS;
-    if (s.showing) {
-        result.display = {0, F15_READ_BITMAP, 0, s.surface, s.deadline_ms};
-    }
-    return result;
+    return f15card::confirm(s, next, true, result);
 }
 }  // namespace
 
@@ -76,25 +43,11 @@ int f15_card_open(f15_card *s, uint64_t session) {
     return session != 0;
 }
 
-f15_provider_result f15_card_stop(f15_card *s, uint32_t reason) {
-    if (!s || !s->session) return event(F15_READ_CLOSED, true);
-    std::memset(s, 0, sizeof *s);
-    return event(reason >= F15_READ_END && reason <= F15_READ_REVOKED ?
-                 reason : uint32_t(F15_READ_INVALID), true);
-}
-
-f15_provider_result f15_card_tick(f15_card *s, uint64_t now) {
-    if (!s || !s->session) return event(F15_READ_CLOSED, true);
-    if (!now || now < s->clock_ms) return f15_card_stop(s, F15_READ_INVALID);
-    s->clock_ms = now;
-    if (s->deadline_ms && now >= s->deadline_ms) {
-        forget(*s);
-        return event(F15_READ_EXPIRED, true);
-    }
-    auto result = event(F15_READ_NONE);
-    result.wake_ms = s->deadline_ms;
-    if (s->showing) result.display.expires_ms = s->deadline_ms;
-    return result;
+int f15_card_open_units(f15_card *s, uint64_t session, uint32_t units) {
+    if (units != F15_CARD_METRIC && units != F15_CARD_IMPERIAL) return f15_card_open(s, 0);
+    if (!f15_card_open(s, session)) return 0;
+    s->units = static_cast<uint8_t>(units);
+    return 1;
 }
 
 f15_provider_result f15_card_push(f15_card *s, uint64_t now, const f15_card_frame *f,

@@ -24,7 +24,7 @@ static const struct chs_profile_display* profile=&chs_profile_bmw_f15_6wa.displa
 static f15_cp_host host=F15_CP_INIT;
 static uint64_t route;
 static unsigned checks,opens,ends,claims_sent,queued,shown,releases;
-static enum { NORMAL, AT_CLAIM, AT_SUBMISSION } takeover;
+static enum { NORMAL, AT_CLAIM, AT_SUBMISSION, OTHER_AT_SUBMISSION } takeover;
 static uint8_t y[288*150],u[144*75],v[144*75];
 static f15_cp_frame frame={0,0,F15_CP_STREAM,F15_CP_SECONDARY,1,
                            {y,u,v,288,150,288,144,sizeof y,sizeof u,sizeof v}};
@@ -137,6 +137,9 @@ static int bitmap(chs_t* c,uint8_t d,uint8_t a,const struct chs_bitmap* b) {
   CHECK(c==&client && d==HUD && a==MAP && b->pixels && b->w==286 && b->h==150);
   ++queued;
   if (takeover==AT_SUBMISSION) environment.display[HUD].factory=1;
+  if (takeover==OTHER_AT_SUBMISSION)
+    claims[1]=(struct arb_claim){.session=99,.app="overlay",.display=HUD,.area=GUIDE,
+                                 .kinds=CHS_KIND_DRAWING,.fresh=CHS_KIND_DRAWING,.near=1};
   claims[0].fresh=CHS_KIND_BITMAP;
   decide();
   if (map().session==c->id) ++shown;
@@ -248,6 +251,25 @@ int main(void) {
   CHECK(tick(2379)==F15_CP_WAITING && map().session==client.id);
   CHECK(tick(2380)==F15_CP_CLEARED && releases==1 && map().level==255);
   CHECK(f15_cp_step(&host,2400,F15_CP_INACTIVE,NULL)==F15_CP_ENDED);
+  finish();
+  /* An independent drawing becomes active between the last poll and
+   * enqueue. No old Waze preview can reclaim the shared area when that
+   * drawing ends. This relies on both writers using the same arbiter. */
+  takeover=OTHER_AT_SUBMISSION;
+  start(2420);
+  CHECK(send_frame(2440)==F15_CP_SENT && queued==5 && shown==3);
+  CHECK(map().why==ARB_WHY_COVERED && map().by==99 && result.owner[HUD][GUIDE].session==99);
+  CHECK(tick(2460)==F15_CP_YIELDED && releases==1);
+  CHECK(result.owner[HUD][GUIDE].session==99);
+  memset(&claims[1],0,sizeof claims[1]);
+  decide();
+  CHECK(send_frame(2480)==F15_CP_IGNORED && !map().session && map().level==255);
+  CHECK(queued==5 && shown==3);
+  finish();
+  takeover=NORMAL;
+  start(2500);
+  CHECK(send_frame(2520)==F15_CP_SENT && shown==4 && map().session==client.id);
+  CHECK(f15_cp_step(&host,2540,F15_CP_INACTIVE,NULL)==F15_CP_ENDED);
   finish();
   printf("F15 ownership: %u checks, fresh claims, factory and shared-area priority, handback and expiry.\n",checks);
   return 0;

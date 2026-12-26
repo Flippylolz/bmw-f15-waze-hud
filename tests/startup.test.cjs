@@ -22,6 +22,7 @@ for (const [, id] of html.matchAll(/ id="([^"]+)"/g)) {
 const options = id => [...html.split('<select id="' + id + '">')[1].split('</select>')[0]
   .matchAll(/<option value="([^"]+)"/g)].map(m => m[1]);
 ui.profile.value = options('profile')[0];
+ui.policy.value = options('policy')[0];
 ui.event.value = options('event')[0];
 global.document = {
   getElementById(id) { assert.ok(ui[id], id); return ui[id]; },
@@ -69,7 +70,7 @@ test('the opening example, presets and replay command tell the same story', () =
   assert.equal(rows[2].children[2].children[1].textContent, 'Strikes · 1');
 });
 
-test('both 6WA variants and unknown clusters have no simulation or command', () => {
+test('beta.7 has no baseline for either 6WA variant or unknown clusters', () => {
   click('fails');
   assert.deepEqual(options('profile'), ['base','base_hud','6wb','6wb_hud','hud_only','6wa','6wa_nohud','unknown']);
   for (const profile of [...options('profile'), 'unexpected']) {
@@ -90,6 +91,44 @@ test('both 6WA variants and unknown clusters have no simulation or command', () 
   }
   choose('base');
   assert.equal(rows.length, 4);
+});
+
+test('v1.1.0 must be chosen explicitly and cannot resolve unknown hardware', () => {
+  const setPolicy = name => { ui.policy.value = name; ui.policy.onchange(); };
+  assert.deepEqual(options('policy'), ['beta', 'stable', 'safe']);
+  for (const profile of options('profile').slice(0, -1)) {
+    choose(profile);
+    for (const [policy, flag] of [['stable','--v1.1.0'], ['safe','--v1.1.0-safe']]) {
+      setPolicy(policy);
+      assert.equal(rows.length, 4);
+      assert.equal(rows[0].children[3].children[0].textContent, policy === 'safe' ? 'Suppressed' : 'Unchanged');
+      assert.equal(rows[3].children[3].children[1].textContent, policy === 'safe' ? 'Further warning' : 'Safe mode entered');
+      assert.equal(ui.command.textContent,
+        'python3 -I -B tools/startup_model.py ' + flag + ' ' + profile + ' interrupted interrupted interrupted stable');
+      assert.match(ui.assumption.textContent, /v1.1.0/);
+    }
+    setPolicy('beta');
+    assert.equal(ui.simulator.hidden, profile.startsWith('6wa'));
+  }
+  choose('6wa');
+  setPolicy('safe');
+  click('reset');
+  add('planned');
+  add('running');
+  assert.equal(heading(), 'Waiting for the first start');
+  add('stable');
+  assert.equal(heading(), 'Optional guidance suppressed');
+  assert.match(ui.why.textContent, /set before/);
+  for (const p of ['stable', 'safe', 'unexpected']) {
+    setPolicy(p);
+    choose('unknown');
+    assert.ok(ui.simulator.hidden);
+    assert.equal(ui.command.textContent, '');
+    assert.equal(rows.length, 0);
+  }
+  choose('base');
+  assert.ok(ui.simulator.hidden);
+  setPolicy('beta');
 });
 
 test('the sequence stays editable up to the CLI limit', () => {

@@ -8,9 +8,10 @@
 #include <new>
 namespace f15card {
 Reading fake;
-bool fail;
+bool fail, missing;
 bool inject(const unsigned char *,int,int,int,Reading &out) {
     if (fail) throw std::bad_alloc();
+    if (missing) return false;
     out=fake;
     return true;
 }
@@ -37,6 +38,14 @@ int main() {
         if (expected>=F15_READ_CLEAR) for (auto v:s.surface) assert(!v);
     };
     assert(f15_card_open(&s,2));
+    next(F15_READ_NONE);
+    next(F15_READ_BITMAP);
+    // A missing label withdraws the borrowed drawing immediately. The
+    // source remains open, but even an identical return needs a new pair.
+    missing=true;
+    next(F15_READ_CLEAR);
+    assert(s.session==2 && !s.showing && !f15_card_deadline(&s));
+    missing=false;
     next(F15_READ_NONE);
     next(F15_READ_BITMAP);
     fake.distance_m=80;

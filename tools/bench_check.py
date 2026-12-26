@@ -32,7 +32,8 @@ def test_session(receiver, caller, terminal, settings, *, stream=False):
     if terminal == "banner":
         mode, command, timeout = "--banner", [str(caller)], 12
     else:
-        mode, command, timeout = "--pixels", [str(caller), terminal], 7
+        mode = "--paired" if terminal == "paired" else "--pixels"
+        command, timeout = [str(caller), terminal], 7
         if stream:
             command.append("stream")
             timeout = 45
@@ -49,7 +50,7 @@ def test_session(receiver, caller, terminal, settings, *, stream=False):
 
 
 def playback(receiver, caller, terminal, settings, *, stream=False):
-    require(terminal in ("end", "factory", "yield") or (terminal == "banner" and not stream))
+    require(terminal in ("end", "factory", "yield") or (terminal in ("banner", "paired") and not stream))
     try:
         test_session(receiver, caller, terminal, settings, stream=stream)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
@@ -75,23 +76,30 @@ def playback(receiver, caller, terminal, settings, *, stream=False):
         raise PlaybackFailure(f"{mode} {terminal} {reason} {stage}") from None
 
 
+def host_info(where):
+    """Check the verified build record before using any installed program."""
+    def unique(pairs):
+        record = dict(pairs)
+        require(len(record) == len(pairs))
+        return record
+
+    meta = json.loads((where / "build.json").read_bytes(), object_pairs_hook=unique)
+    version = json.loads((where / "manifest.json").read_bytes())["format"]
+    require(type(meta["format"]) is int and meta["format"] == version)
+    require(meta["host"] == "macOS" and meta["minimum"] == "14.0")
+    require(meta["arch"] == platform.machine() and meta["arch"] in ("arm64", "x86_64"))
+    require(meta["target"] == "local-bench" and meta["vehicle"] is False)
+    return meta
+
+
 def exercise(install, parent, expected, backup, stream):
-    verify = install["manage"]
-    require(verify("status", parent, expected).startswith("READY "))
     where = Path.cwd() / parent / install["APP"] / expected
-    test = where / "receiver_check.c"
-    require(test.is_file())
-    if stream:
-        require((where / "f15_provider.h").is_file())
-    if backup:
-        # Only the independently verified tool sees the private transfer.
-        # No backup path, digest or data is forwarded to the receiver.
-        inspect = runpy.run_path(str(where / "bench_preflight.py"))["main"]
-        require(inspect(backup) == 0)
-        require(verify("verify", parent, expected) == "VERIFIED")
     with tempfile.TemporaryDirectory(prefix="f15-self-test-") as working:
         folder = Path(working).resolve()
         caller = folder / "receiver-check"
+        banner_client = folder / "banner-session"
+        version = None
+        paired = False
         settings = {"cwd": folder, "env": {"PATH": "/usr/bin:/bin", "TMPDIR": str(folder)}}
         library = str(where / "libf15_carplay.a")
         frameworks = ["-framework", "CoreFoundation", "-framework", "CoreVideo",
@@ -102,30 +110,47 @@ def exercise(install, parent, expected, backup, stream):
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                            check=True, timeout=60, **settings)
 
-        # A compiler or toolchain failure isn't a failed receiver launch.
-        compile_client(["/usr/bin/cc", "-std=c99", "-DF15_TEST_COREVIDEO", str(test), library, "-lc++"], caller)
-        banner = where / "banner_session.cpp"
-        banner_client = folder / "banner-session"
-        check_banner = json.loads((where / "manifest.json").read_bytes())["format"] == 5
-        if check_banner:
-            compile_client(["/usr/bin/c++", "-std=c++14", str(banner), library], banner_client)
-        with install["supervised_start"](parent, expected) as healthy:
+        def prepare(recheck):
+            nonlocal version, paired
+            meta = host_info(where)
+            version = meta["format"]
+            paired = version == 6 and meta.get("paired_secondary") is True
+            require(version >= 2 and (not stream or version >= 3))
+            if backup:
+                # Only this verified tool sees the private transfer. Recheck
+                # the retained files before compiling the synthetic clients.
+                require(version >= 3)
+                inspect = runpy.run_path(str(where / "bench_preflight.py"))["main"]
+                require(inspect(backup) == 0)
+                recheck()
+            test = where / "receiver_check.c"
+            compile_client(["/usr/bin/cc", "-std=c99", "-DF15_TEST_COREVIDEO", str(test), library, "-lc++"], caller)
+            if version >= 5:
+                # Format 6 also requires the installed sender symbol at link time.
+                command = ["/usr/bin/c++", "-std=c++14", str(where / "banner_session.cpp"), library]
+                if version == 6:
+                    command.extend(["-include", str(where / "f15_banner_provider.h"),
+                                    "-Wl,-u,_f15_banner_provider_open"])
+                compile_client(command, banner_client)
+
+        with install["supervised_start"](parent, expected, prepare=prepare) as healthy:
             settings["pass_fds"] = (healthy.lock_fd,)
             for terminal in ("end", "factory", "yield"):
                 playback(where / "f15-receiver", caller, terminal, settings)
             if stream:
                 for terminal in ("end", "factory"):
                     playback(where / "f15-receiver", caller, terminal, settings, stream=True)
-            if check_banner:
+            if version >= 5:
                 playback(where / "f15-receiver", banner_client, "banner", settings)
-            if (where / "f15-card").is_file():
+            if paired:
+                playback(where / "f15-receiver", caller, "paired", settings)
+            if version >= 4:
                 proof = subprocess.run([str(where / "f15-card"), "--self-test"], stdin=subprocess.DEVNULL,
                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True,
                                        timeout=15, **settings)
                 require(proof.stdout == b"F15 card passed.\n")
             healthy()
-    require(verify("verify", parent, expected) == "VERIFIED")
-    return check_banner
+    return version >= 5, paired
 
 
 def launch(install, args):
@@ -134,21 +159,26 @@ def launch(install, args):
     require(len(args) in (2, 3))
     parent, expected = args[:2]
     choice = args[2:]
-    require(choice in ([], ["--pixels"], ["--card"], ["--banner"]))
-    require(install["manage"]("status", parent, expected).startswith("READY "))
+    checked = choice in (["--card-metric"], ["--card-imperial"], ["--banner-metric"], ["--banner-imperial"])
+    require(checked or choice in ([], ["--pixels"], ["--card"], ["--banner"], ["--paired"]))
     where = Path.cwd() / parent / install["APP"] / expected
-    # Formats 4 and 5 support a neutral no-picture return. Only 5 can
-    # consume a banner stream. Reject incompatible choices before reserving.
-    require((where / "f15-card").is_file())
-    if choice == ["--banner"]:
-        require((where / "f15_card_stream.h").is_file())
-    if choice == ["--card"]:
-        command = [str(where / "f15-card"), "--pair"]
+
+    def prepare(recheck):
+        # Format 4 added a neutral no-picture return, 5 the banner stream.
+        meta = host_info(where)
+        require(meta["format"] >= (5 if choice == ["--banner"] else 4))
+        if checked:
+            require(meta["format"] == 6 and meta.get("checked_units") is True)
+        if choice == ["--paired"]:
+            require(meta["format"] == 6 and meta.get("paired_secondary") is True)
+
+    if choice and choice[0].startswith("--card"):
+        command = [str(where / "f15-card"), choice[0].replace("--card", "--pair")]
         limit = 30
     else:
         command = [str(where / "f15-receiver"), *(choice or ["--stream"]), "--announce"]
         limit = None  # The receiver enforces its own input and output deadlines.
-    with install["supervised_start"](parent, expected) as healthy:
+    with install["supervised_start"](parent, expected, prepare=prepare) as healthy:
         run = subprocess.run([*command, "--supervised"], cwd=parent, env={"PATH": "/usr/bin:/bin"},
                              pass_fds=(healthy.lock_fd,), timeout=limit)
         require(run.returncode in (0, 3))
@@ -156,7 +186,7 @@ def launch(install, args):
 
 
 def check(args):
-    require(sys.platform == "darwin")
+    require(sys.platform == "darwin" and int(platform.mac_ver()[0].split(".")[0]) >= 14)
     here = Path(__file__).absolute()
     script = here.with_name("bench_install.py")
     install = runpy.run_path(str(script))
@@ -173,8 +203,8 @@ def check(args):
     rest = args[width:]
     require(not rest or rest[0] == "--backup")
     if not upgrade and not trial:
-        banner = exercise(install, args[0], args[1], rest[1:], stream)
-        return stream, None, banner
+        banner, paired = exercise(install, args[0], args[1], rest[1:], stream)
+        return stream, None, banner, paired
 
     manage = install["manage"]
     source, expected = args[width - 2:width]
@@ -187,22 +217,21 @@ def check(args):
         stage = str(Path(tmp).resolve())
         require(manage("install", stage, expected, source) == "ACTIVE")
         folder = Path(stage) / install["APP"] / expected
-        meta = json.loads((folder / "build.json").read_bytes())
-        require(meta["format"] == json.loads((folder / "manifest.json").read_bytes())["format"] == 5)
-        require(meta["arch"] == platform.machine())
-        require(meta["target"] == "local-bench" and meta["vehicle"] is False)
+        meta = host_info(folder)
+        require(meta["format"] == 6)
+        require(meta.get("paired_secondary") is True and meta.get("checked_units") is True)
         require(meta["installer_sha256"] == sha256(script.read_bytes()).hexdigest())
         require(meta["checker_sha256"] == sha256(here.read_bytes()).hexdigest())
-        banner = exercise(install, stage, expected, rest[1:], stream)
-        require(banner)
+        banner, paired = exercise(install, stage, expected, rest[1:], stream)
+        require(banner and paired)
         require(manage("remove", stage, expected) == "REMOVED")
     if not upgrade:
-        return stream, "TRIAL_PASSED", banner
+        return stream, "TRIAL_PASSED", banner, paired
     # Revalidate the source and compare the old selector under the install
     # lock. An intervening switch belongs to the other operator.
     require(manage("install", parent, expected, source, expected_active=previous) == "ACTIVE")
     require(manage("verify", parent, expected) == "VERIFIED")
-    return stream, "UPGRADE_ACTIVE", banner
+    return stream, "UPGRADE_ACTIVE", banner, paired
 
 
 if __name__ == "__main__":
@@ -213,11 +242,13 @@ if __name__ == "__main__":
     except (Exception, KeyboardInterrupt):
         raise SystemExit("Bench check failed. Check installer status, active Mac build, scripts, Command Line Tools and any requested transfer before retrying.") from None
     if outcome is not None:
-        streamed, status, banner = outcome
+        streamed, status, banner, paired = outcome
         print("Mac bench passed. I420 and H.264, six displayed test images, three clears, route end, BMW priority and competing guidance.")
         if streamed:
             print("Provider stream passed. 300 I420 and 300 H.264 synthetic pictures at a target of 10 fps.")
         if banner:
             print("Visible banner stream passed. 11 synthetic frames, 5 images, expiry and BMW priority.")
+        if paired:
+            print("Paired secondary passed. Five I420 pictures, two confirmed images, three clears and handback.")
         if status:
             print(status)
