@@ -89,7 +89,7 @@ If the view is moving, partially covered, cancelled or uncertain, count a displa
 
 The Standard simulator reader now checks the strokes and enclosed spaces in the distance digits. For example, a damaged slashed zero once changed **270 m** to **276 m**. The surviving loop was at the top, where a six should be open. The reader now withholds that card. These checks can discard an uncertain reading but cannot fill in a missing digit. They also withhold some genuine distances.
 
-This experiment applies to the Mac Standard profile only. The [generated checks](VERIFICATION.md#recognition-stress-tests) include both light and dark cards. The connected iPhone test below used the earlier reader. The stricter checks still need a separate live comparison before replacing it. The native 1440 × 540 profile is unchanged.
+This experiment applies to the Mac Standard profile only. The [generated checks](VERIFICATION.md#partially-covered-distances) include both light and dark cards. The current source includes the stricter checks. Keep the phone-tested package separate until the new reader has its own live comparison. The native 1440 × 540 profile is unchanged.
 
 ### Automatic appearance
 
@@ -101,7 +101,20 @@ Standard tests cover light → dark → light, muted marker colors, inverted car
 
 On 26 December 2026 a connected iPhone ran Waze in the main Standard Instrument Cluster window. An explicit **left U-turn in 120 m** appeared on both the full screen and the split Dashboard. Changing the simulator's night signal exercised light and dark views with Waze left on automatic. The check included Dashboard → Waze → Dashboard → app grid → Waze. The app grid supplied no fresh distance. On return, a fresh pair was required.
 
-The earlier Mac build missed a light widget and a compact layout. After the corrections, a diagnostic build confirmed the same 120 m U-turn on 522 of 525 compact Dashboard observations. The first picture of each of the three segments was a confirmation wait. These are repeated frames of one stationary instruction. Some distance labels on a light card were still withheld when repeated digits disagreed in shape. Five supplied cards and one map-only example also passed replay. Those images informed the reader design.
+The [reader from PR #25](https://github.com/Flippylolz/bmw-f15-waze-hud/tree/6fe0055c4c26daa8b5dbde38c66071c6bc44c99a) produced the following results in four complete 30-second runs. The reviewer ZIP matched the tested ZIP byte for byte. The later digit checks have separate [generated results](VERIFICATION.md#partially-covered-distances).
+
+| What the reviewer showed | Observations |
+| --- | ---: |
+| Dashboard matching the reference turn | 408 |
+| Full screen matching the reference turn | 187 |
+| Aged reminder with no distance | 114 |
+| Waiting for confirmation | 6 |
+| Blank | 2 |
+| **Total** | **717** |
+
+During one continuous Dashboard segment the reference matched for 30 light, 77 dark and 31 light observations in sequence. A separate manual Stop cleared the preview and history. Restarting required fresh confirmation. This tested the Mac reviewer’s Stop control. Actual route cancellation and cable loss still need a live test.
+
+The 595 matches repeat one stationary instruction. The totals include screen switches and there was no independent route reference for every sample. They cannot establish an accuracy rate. Earlier diagnostics on the compact widget scored 522 of 525 observations in each of two trials. Those trials are separate from the table. Five supplied cards and one map-only example also passed replay. Those images informed the reader design.
 
 The test did not establish accuracy on a moving route, a natural sunset, a new iPhone layout, the native BMW feed or the windshield. When the card is hidden, the reviewer has no independent source of current maneuvers. An amber reminder has no live distance. An older card that remains visible during a transition can still be mistaken for a current one.
 

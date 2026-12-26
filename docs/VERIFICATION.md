@@ -201,7 +201,17 @@ Run `make -j 4 check-recognition` on macOS with the same fonts used by the local
 | Occlusion with independently known units | 22,620 frames, 2,747 exact, 19,873 withheld, zero wrong in that sweep. |
 | [Partially hidden digits](../tests/recognition_covered.cpp) | Five generated Standard Dashboard labels. Of 50 covered variants, 15 were exact and 35 were withheld. No wrong readings. Four of five clean controls and two of five faint-edge controls were exact. |
 
-Compared with the reader tested on the iPhone at `5a8d224`, the stricter Standard checks withheld 12 more correct readings in the distance suite and three in the known-unit sweep. All five wrong confirmations in the short covered-digit regression became blanks. Two correct covered readings were also lost.
+### Partially covered distances
+
+The [phone-tested reader](WINDOW_REVIEW.md#stationary-iphone-check) and the [stricter Standard reader](https://github.com/Flippylolz/bmw-f15-waze-hud/tree/034860b64e76e3576b981cc9b974bccc7d62da75) saw the same synthetic labels. In the short regression, the new reader withheld all five wrong confirmations and two correct covered readings. It also withheld 12 more correct readings in the distance suite and three more in the known-unit sweep.
+
+| Generated covered labels | Cases | Wrong confirmations, earlier → stricter | Exact readings, earlier → stricter |
+| --- | ---: | ---: | ---: |
+| Eight development seeds | 408,780 | 103 → 0 | 55,478 → 53,164 |
+| Four additional seeds | 204,230 | 36 → 0 | 29,035 → 27,909 |
+| All twelve seeds | 613,010 | 139 → 0 | 84,513 → 81,073 |
+
+Across the twelve seeds, the stricter reader returned 3,440 fewer exact readings. On 93,700 clean or faint-edge controls, both readers gave 44,702 exact readings, 48,998 blanks and no wrong readings. The additional seeds use the same fonts and damage model. The [per-seed CSV](standard-distance-results.csv) labels the earlier reader `phone_build` and the stricter one `lab`. All rows are generated. No connected iPhone run used the stricter reader.
 
 To stress the reader further, run `build/recognition_covered 2296133` or `build/recognition_covered 915633712 --four-corners` after building the suite. A positive 32-bit seed generates 5,400 metric labels using 12 local fonts. Each separable label gets ten partial masks. The original distribution omits the lower right and samples the lower left twice. The four-corner mode samples corners equally and allows repeated digits. Exact counts vary with rasterization. A missing font stops the run.
 

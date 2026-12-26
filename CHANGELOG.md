@@ -1,5 +1,10 @@
 # Change log
 
+## Partially covered distances in the Standard simulator · 2026-12-26
+
+- The Mac reviewer checks the positions of strokes and loops before showing a distance. It withholds ambiguous digits. The separate 1440 × 540 reader is unchanged.
+- In the [generated comparison](docs/VERIFICATION.md#partially-covered-distances), the stricter reader avoided 139 wrong confirmations and returned 3,440 fewer exact readings on damaged labels. The [stationary iPhone results](docs/WINDOW_REVIEW.md#stationary-iphone-check) apply to the earlier reader. No vehicle package is included.
+
 ## Standard Dashboard, U-turns and display handoff · 2026-12-26
 
 This is a local Mac and bench candidate. No vehicle release is included.
