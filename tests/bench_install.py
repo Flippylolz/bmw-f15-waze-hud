@@ -772,6 +772,62 @@ def failures(parent, app, first, second):
     check("verify", parent, a)
 
 
+def uncertain_publication(base, first, second):
+    """Cleanup must never delete a generation after current points to it."""
+    _, a = first
+    _, b = second
+    with tempfile.TemporaryDirectory(dir=base) as tmp:
+        parent = Path(tmp)
+        app = parent / CODE["APP"]
+        check("install", parent, *first, expect="ACTIVE")
+        original = snapshot(parent)
+
+        # Allocating the detached stack can fail. Do so before committing.
+        with patch.object(CODE["ExitStack"], "pop_all", side_effect=MemoryError):
+            check("install", parent, *second)
+        assert snapshot(parent) == original
+
+        for committed in (False, True):
+            attempted = False
+
+            def interrupted(*args, **kwargs):
+                nonlocal attempted
+                attempted = True
+                if committed:
+                    os.replace(*args, **kwargs)
+                raise KeyboardInterrupt
+
+            def listing(fd):
+                if attempted:
+                    raise OSError("uncertain rename outcome")
+                return os.listdir(fd)
+
+            with patch.dict(SCOPE, os=Shim(replace=interrupted, listdir=listing)):
+                check("install", parent, *second)
+            assert attempted and (app / a).is_dir() and (app / b).is_dir()
+            if committed:
+                check("verify", parent, b, expect="VERIFIED")
+                check("rollback", parent, a, expect="ACTIVE")
+            else:
+                no_launch(parent, a)
+                check("abort-switch", parent, a, b, expect="SWITCH_ABORTED")
+            check("verify", parent, a, expect="VERIFIED")
+            check("remove", parent, b, expect="REMOVED")
+            assert snapshot(parent) == original
+
+        def replaced(*args, **kwargs):
+            os.replace(*args, **kwargs)
+            (app / ".next").write_bytes(b"unrelated")
+            raise KeyboardInterrupt
+
+        with patch.dict(SCOPE, os=Shim(replace=replaced)):
+            check("install", parent, *second)
+        assert (app / ".next").read_bytes() == b"unrelated"
+        assert (app / "current").read_bytes() == CODE["selector"](b, 0)
+        assert (app / b / "manifest.json").read_bytes() == (second[0] / "manifest.json").read_bytes()
+        no_launch(parent, b)
+
+
 def interrupted_removals(parent, app, first, second):
     _, a = first
     _, b = second
@@ -941,6 +997,7 @@ if __name__ == "__main__":
         managed_starts(parent, app, guarded_stream, second)
         staged_starts(parent, app, first, second)
         interrupted_switches(parent, app, first, second, third)
+        uncertain_publication(base, first, second)
         no_image_starts(parent, app, first)
         interrupted_starts(parent, app, first)
         previous_builds(base, parent, app, first)

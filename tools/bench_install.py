@@ -287,14 +287,18 @@ def select_build(parent, app, previous, version, attempts, cleanup):
     write(app, ".next", body, cleanup)
     require(versions(app, staging=True) == previous)
     require(read(app, ".next", MARKER_LIMIT) == body)
+    staged = stamp(lookup(app, ".next"))
     require(stamp(lookup(parent, APP)) == stamp(os.fstat(app)))
+    # Detach destructive cleanup before publishing. Even pop_all() can fail
+    # to allocate, and an error after rename must never delete the active build.
+    uncommitted = cleanup.pop_all()
     try:
         os.replace(".next", MARKER, src_dir_fd=app, dst_dir_fd=app)
-        cleanup.pop_all()
     except (OSError, KeyboardInterrupt):
-        # An interrupt can land after the rename has already committed.
-        if ".next" not in os.listdir(app):
-            cleanup.pop_all()
+        # If the outcome is uncertain, preserve both builds. Clean up only
+        # while the original staged record is still present.
+        if ".next" in os.listdir(app) and stamp(lookup(app, ".next")) == staged:
+            uncommitted.close()
         raise
     os.fsync(app)
 
