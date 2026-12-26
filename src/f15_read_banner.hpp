@@ -178,8 +178,12 @@ inline bool nearby_strokes(const std::vector<unsigned char>& a,
 // A partially hidden character can still produce a high average score.
 // Check each visible run against the proposed reading. No inferred text
 // or scores from this check can create a turn.
+enum class DistanceUse { active, competing };
+
 inline bool distance_evidence(const cp::waze::FrameView& f,int x,int y,int w,int bg,
-                              const cp::waze::ParsedBanner& card,int max_first=20) {
+                              const cp::waze::ParsedBanner& card,int max_first=20,
+                              DistanceUse use=DistanceUse::active) {
+    const bool yardTail=use==DistanceUse::competing && card.unit==cp::kombi::U_YD;
     const bool dark=bg<128;
     const int threshold=(dark ? 255-bg : bg)/2;
     const std::size_t digits=card.dist_text.size();
@@ -190,6 +194,7 @@ inline bool distance_evidence(const cp::waze::FrameView& f,int x,int y,int w,int
     const bool wholeDistance=(card.unit==cp::kombi::U_KM || card.unit==cp::kombi::U_MI) &&
                              card.dist_text.find('.')==std::string::npos;
     for(int i=0;i<w;++i) {
+        const std::size_t activeRun=count+(i!=last+1);
         unsigned char column[strip_height]={};
         int ink=0,faint=0,run=0,longest=0,previous=0;
         for(int j=0;j<strip_height;++j) {
@@ -210,7 +215,9 @@ inline bool distance_evidence(const cp::waze::FrameView& f,int x,int y,int w,int
             if(contrast>threshold/5) ++faint;
             if(contrast>threshold) {
                 // Another Dashboard position can clip the end of a unit.
-                if(!j || j==strip_height-1) return false;
+                // Only a competing yard label can lose the tail of its y.
+                // Keep both borders intact when confirming any distance.
+                if(!j || (j==strip_height-1 && (!yardTail || activeRun!=digits+1))) return false;
                 ++ink;
                 column[j]=1;
             }
@@ -261,6 +268,64 @@ inline bool distance_evidence(const cp::waze::FrameView& f,int x,int y,int w,int
     return true;
 }
 
+// An unresolved leading glyph supplies no number. A large aligned row
+// with subsequent digits, a separate distance unit and substantial ink
+// in the opposite symbol area is still reason to withdraw the old card.
+inline bool partial_label(const std::string& text) {
+    const auto end=text.find_first_not_of("0123456789.,",1);
+    if(end<2 || end>5 || text[end]!=' ' || text.find_first_of("0123456789")>=end)
+        return false;
+    const auto suffix=text.substr(end+1);
+    return suffix=="m" || suffix=="km" || suffix=="mi" || suffix=="yd" || suffix=="ft";
+}
+
+// Additional vetoes only. Preserve an existing cue beside an unrelated
+// visible control. An absent icon requires a fully parsed label.
+inline bool competing_symbol(const cp::waze::FrameView& f,int x,int y,int bg,bool allowEmpty) {
+    const bool dark=bg<128;
+    const int range=dark ? 255-bg : bg;
+    // A bend must span a continuous band of ink. Two pause bars
+    // or a lone pointer cannot establish the pair of return legs.
+    Column columns[84];
+    int widest=0,axis=0,bottom=-1,occupied=0;
+    for(int j=0;j<78;++j) {
+        int run=0;
+        for(int i=0;i<84;++i) {
+            int sat;
+            const int lum=cp::waze::detail::pixelLumaSat(f,x+i,y+j,sat);
+            if(sat<75 && (dark ? lum-bg : bg-lum)*5<range) {
+                run=0;
+                continue;
+            }
+            ++occupied;
+            if(sat>=75) { run=0; continue; }
+            columns[i].add(j);
+            if(++run>widest) { widest=run; axis=j; }
+            bottom=j;
+        }
+    }
+    if(occupied<48) return allowEmpty;
+    if(widest<18) return false;
+    int first=84,last=-1,stemColumns=0,left=84,right=-1;
+    for(int i=0;i<84;++i) {
+        const auto& c=columns[i];
+        if(c.ink>=2) { left=std::min(left,i); right=i; }
+        if(c.bottom>=bottom-8 && c.ink>=23 && c.bottom-c.top<=c.ink) {
+            first=std::min(first,i);
+            last=i;
+            ++stemColumns;
+        }
+    }
+    // A single lower stem needs a long, narrow shaft and a taper.
+    // Two separated stems need an open gap between their lower ends.
+    if(last-first<16) {
+        if(stemColumns<3 || widest<32 || bottom-axis<18) return false;
+        return columns[(left+right)/2].ink<=14 && std::min(columns[left].ink,columns[right].ink)<=7;
+    }
+    return last-first>=24 && stemColumns>=5 && stemColumns<=21 &&
+           columns[(first+last)/2].bottom<bottom-14;
+}
+
 // During a layout change the new card can lose its icon before its
 // distance. Only veto an otherwise complete cue. The opposite layout's
 // fixed numeric strip can never supply a maneuver or a distance to show.
@@ -274,9 +339,10 @@ inline bool competing_distance(const cp::waze::FrameView& f,int dashboard) {
     if(dashboard ? (bg>115 && bg<135) : bg>38) return false;
     // Require a quiet backing and full-size leading numerals. Small
     // subheadings, map labels and horizontal controls are common here.
+    int lower=0;
     for(int j:{0,strip_height-1}) for(int i=0;i<w;i+=16) {
         const int lum=pixelLumaSat(f,x+i,y+j,sat);
-        if(sat>=75 || std::abs(lum-bg)>28) return false;
+        if(sat>=75 || (std::abs(lum-bg)>28 && (!j || ++lower>1))) return false;
     }
     const bool dark=bg<128;
     const int threshold=(dark ? 255-bg : bg)/2;
@@ -290,13 +356,24 @@ inline bool competing_distance(const cp::waze::FrameView& f,int dashboard) {
     }
     // The usual baseline is 54 pixels into the strip. A lower Dashboard
     // position can otherwise overlap a different row in a higher tile.
-    if(last-first+1<36 || first>20 || std::abs(last-53)>8) return false;
+    if(last-first+1<36 || first>21 || std::abs(last-53)>8) return false;
     ParsedBanner row;
     const auto text=ocrLine(f,x,y,w,strip_height,dark,bg,kDistTemplates,kDistCount,
                             false,row.dist_score);
-    // A clear decimal and unit can score below the 0.80 publication gate.
-    return row.dist_score>=0.70f && parseDistance(text,row.dist_text,row.unit,row.distance_m) &&
-           distance_matches(row) && distance_evidence(f,x,y,w,bg,row,32);
+    // These scores only suppress competing pictures. The publication
+    // threshold and the requirement for a complete label remain unchanged.
+    if(row.dist_score<0.65f) return false;
+    if(!parseDistance(text,row.dist_text,row.unit,row.distance_m))
+        return !lower && partial_label(text) && competing_symbol(f,x-86,y-10,bg,false);
+    if(!distance_matches(row)) return false;
+    // Keep every existing withdrawal. Require a compatible symbol area
+    // before allowing a lower decimal score, a slight shift or a y tail.
+    const bool strict=!lower && first<=20 && row.dist_score>=0.70f;
+    if(strict && distance_evidence(f,x,y,w,bg,row,32)) return true;
+    if((lower || strict) && row.unit!=cp::kombi::U_YD) return false;
+    if(row.dist_score<0.70f && row.dist_text.find('.')==std::string::npos) return false;
+    return distance_evidence(f,x,y,w,bg,row,32,DistanceUse::competing) &&
+           competing_symbol(f,x-86,y-10,bg,true);
 }
 
 // A returning arrow has a semicircular bend and a separate downward

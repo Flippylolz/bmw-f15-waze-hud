@@ -77,24 +77,15 @@ struct Fragment {
     }
 };
 
-bool incomingFragment(const FrameView &f, Box box, int bg) {
-    const bool light = bg < 128;
-    const int range = light ? 255 - bg : bg;
-    uint64_t observed[rows]{};
-    unsigned mass = 0;
-    for (int j = 0; j < rows; ++j) {
-        for (int i = 0; i < cols; ++i) {
-            int sat;
-            const int lum = cp::waze::detail::pixelLumaSat(f, box.x + 1 + 3 * i, box.y + 1 + 3 * j, sat);
-            if (sat < 75 && (light ? lum - bg : bg - lum) * 3 >= range) {
-                observed[j] |= uint64_t(1) << i;
-                ++mass;
-            }
-        }
-    }
+// A match can only withdraw an older card. Include small, partially
+// scaled glyphs during a slide. A large ordinary turn is too similar
+// to the outline of unrelated controls, so keep its upper scale bound.
+bool fragmentMatches(const uint64_t (&observed)[rows], unsigned mass) {
     if (mass < 65 || mass > 650) return false;
     static const Fragment patterns[] = {
         {true, false, 1}, {true, true, 1}, {false, false, 1}, {false, true, 1},
+        {true, false, .84}, {true, true, .84}, {false, false, .84}, {false, true, .84},
+        {true, false, 1.16}, {true, true, 1.16},
         {true, false, .91}, {true, true, .91}, {false, false, .91}, {false, true, .91},
         {true, false, 1.09}, {true, true, 1.09}, {false, false, 1.09}, {false, true, 1.09}
     };
@@ -132,6 +123,33 @@ bool incomingFragment(const FrameView &f, Box box, int bg) {
         }
     }
     return false;
+}
+
+bool incomingFragment(const FrameView &f, Box box, int bg) {
+    const bool light = bg < 128;
+    const int range = light ? 255 - bg : bg;
+    uint64_t observed[rows]{}, faint[rows]{};
+    unsigned mass = 0, faintMass = 0;
+    for (int j = 0; j < rows; ++j) {
+        for (int i = 0; i < cols; ++i) {
+            int sat;
+            const int lum = cp::waze::detail::pixelLumaSat(f, box.x + 1 + 3 * i, box.y + 1 + 3 * j, sat);
+            if (sat >= 75) continue;
+            const int contrast = light ? lum - bg : bg - lum;
+            if (contrast * 4 >= range) {
+                faint[j] |= uint64_t(1) << i;
+                ++faintMass;
+            }
+            if (contrast * 3 >= range) {
+                observed[j] |= uint64_t(1) << i;
+                ++mass;
+            }
+        }
+    }
+    // Preserve every normal-contrast veto. A second, lower threshold
+    // catches fades without losing the first registration to background ink.
+    return fragmentMatches(observed, mass) ||
+           (faintMass > mass && fragmentMatches(faint, faintMass));
 }
 
 // During a slide the tip or the entry stem may lie outside the widget.

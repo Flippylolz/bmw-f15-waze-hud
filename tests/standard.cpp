@@ -466,9 +466,33 @@ void switchFragments() {
                         assert(mixed.map == Trace::ambiguous && mixed.card.turn == Turn::none);
                     }
 
+    // A fading icon may be below one third contrast. Its outline can
+    // withdraw a prior cue, but cannot supply a new one. Check both
+    // cutoffs against a black card with a known white foreground.
+    const FrameView card(storage, 832, 656, 832 * 4, cp::waze::FMT_BGRX);
+    for (bool back : {false, true})
+        for (bool right : {false, true})
+            for (int intensity : {63, 74}) {
+                reset();
+                turn(back, right, 0);
+                for (int j = 0; j < primary.h; ++j)
+                    for (int i = 0; i < primary.w; ++i) {
+                        auto *q = storage + 4 * (832 * (primary.y + j) + primary.x + i);
+                        std::memset(q, q[0] * intensity / 255, 3);
+                    }
+                assert(incomingFragment(card, primary, 0) == (intensity == 74));
+                assert(read(storage).card.turn == Turn::none);
+            }
+    // A fading pause button has enough ink at the lower contrast,
+    // but neither bar has the shoulder of an approaching turn.
+    reset();
+    for (int j = 21; j < 91; ++j)
+        for (int i = 0; i < 13; ++i)
+            for (int x : {36, 76})
+                image.set(primary.x + x + i, primary.y + j, 74);
+    assert(!incomingFragment(card, primary, 0));
     // A bright panel or saturated artwork is insufficient. Neither a
     // missing centre nor an extra branch is evidence of this silhouette.
-    const FrameView card(storage, 832, 656, 832 * 4, cp::waze::FMT_BGRX);
     reset();
     for (int j = 0; j < primary.h; ++j)
         for (int i = 0; i < primary.w; ++i)

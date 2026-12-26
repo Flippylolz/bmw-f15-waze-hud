@@ -79,7 +79,7 @@ A route cancellation can look identical to switching apps when only window pixel
 
 ### Card changes and overlap
 
-During a switch, two matching pictures can still contain the same old card. The Standard reader looks for a second turn outline in either card region, even if part of the incoming symbol is faded or covered. The native-size reader also checks for a competing full-size distance row. These extra checks can suppress a turn. They can never supply an instruction.
+During a switch, two matching pictures can still contain the same old card. The Standard reader checks for another turn outline in either card region at normal and lower contrast. It keeps both checks so background detail cannot undo an earlier veto. At native size the reader also checks for a competing full-size distance row. Some shifted labels, clipped yards and partial labels beside a turn-like shape can suppress a cue. Unrelated large distance labels can cause blanks too. None of these checks supplies a new instruction.
 
 If the view is moving, partially covered, cancelled or uncertain, count a displayed old instruction as stale. A complete loss of a character can create a different, perfectly legible distance. A clean-looking result or a small number of blanks does not prove that the correct maneuver was chosen. Always compare independently with Waze while parked.
 

@@ -234,6 +234,156 @@ void competing_distances() {
     }
 }
 
+void secondary_conflicts() {
+    using namespace f15card::detail;
+    using namespace cp::waze;
+    for(const char* label:{"t00 m","t1 km","t.2 mi","t0 yd","t5 ft"})
+        assert(partial_label(label));
+    for(const char* label:{"","2 m","no","t. m","t20x","t21 min","x12000 m"})
+        assert(!partial_label(label));
+
+    // A y that reaches the bottom row is never evidence for publication.
+    // The full height numeral and unit may still withdraw an older tile.
+    Banner b(true,false);
+    const FrameView f(b.data(),1440,540,b.stride,FMT_BGRX);
+    auto pixel=[&](int i,int j) { return b.data()+(12+j)*b.stride+4*(122+i); };
+    auto fill=[&](int left,int top,int w,int h,int value) {
+        for(int j=top;j<top+h;++j) std::memset(pixel(left,j),value,4*w);
+    };
+    auto symbol=[&](bool empty) { return competing_symbol(f,142,30,0,empty); };
+    auto veto=[&]() { return competing_distance(f,0); };
+    for(int j=28;j<96;++j) for(int i=237;i<346;++i) {
+        const int row=j-47,u=i-244;
+        const bool fork=row>=0 && ((row<=32 && 5*u>=2*row && 5*u<2*row+50) ||
+                                   (5*u>=125-2*row && 5*u<175-2*row) ||
+                                   (row>=42 && u>=5 && u<11));
+        const int a=i-302,h=j-65;
+        const bool ring=a*a+h*h<=17*17 && a*a*100+h*h*49>=4900;
+        const bool shaft=i>=310 && i<=319 && j>=35 && j<=82;
+        std::memset(pixel(i,j),fork || ring || shaft ? 255 : 0,3);
+    }
+    assert(veto());
+    reject(b);
+    ParsedBanner row;
+    row.dist_text="100";
+    row.unit=cp::kombi::U_YD;
+    fill(165,95,1,1,255);
+    assert(!distance_evidence(f,228,40,364,0,row,32,DistanceUse::competing));
+    fill(165,95,1,1,0);
+    auto overlap=[&](bool old) {
+        Banner combined(false,true);
+        for(int j=0;j<167;++j)
+            std::memcpy(combined.data()+(12+j)*combined.stride+4*122,pixel(0,j),4*487);
+        if(!old) reject(combined);
+        else {
+            Reading out;
+            assert(read_banner(combined.data(),1440,540,combined.stride,out));
+            assert(out.layout==1 && out.direction==6);
+        }
+    };
+    overlap(false);
+    fill(20,18,84,78,0);
+    assert(veto());
+    assert(symbol(true) && !symbol(false));
+    overlap(false);
+    // Pause buttons are unrelated content beside a weaker label.
+    fill(40,40,8,36,255);
+    fill(60,40,8,36,255);
+    assert(!veto());
+    overlap(true);
+    fill(20,18,84,78,0);
+    fill(160,95,3,1,255);
+    assert(!veto());
+
+    // The compressed decimal passes only the veto threshold. The
+    // equally compressed whole number cannot use the decimal exception.
+    Banner label(true,false);
+    label.miles(false);
+    auto place=[&](bool decimal,int scale,int rise,int height) {
+        for(int j=28;j<96;++j) for(int i=118;i<450;++i) {
+            const int x=118+100*(i-118)/scale,y=35+100*(j-35-rise)/height;
+            int p=0;
+            if(y>=28 && y<96 && x<340) {
+                if(decimal && x>=140 && x<160)
+                    p=x>=146 && x<=154 && y>=73 && y<=81 ? 255 : 0;
+                else {
+                    const int col=x+(decimal && x>=160 ? 30 : 0);
+                    p=label.data()[(12+y)*label.stride+4*(122+col)];
+                }
+            }
+            std::memset(pixel(i,j),p,3);
+        }
+    };
+    place(false,67,0,100);
+    assert(!veto());
+    place(true,67,0,100);
+    assert(veto());
+    reject(b);
+    fill(111,35,3,44,80);
+    assert(!veto());
+    fill(111,35,3,44,0);
+    place(false,100,15,78);
+    assert(veto());
+    fill(122,95,1,1,255);
+    assert(!veto());
+
+    Banner marked(false,false);
+    std::copy(marked.bytes.begin(),marked.bytes.end(),b.bytes.begin());
+    // Unresolved leading glyph. Never treat it as a digit.
+    fill(118,28,27,68,0);
+    fill(125,36,8,46,255);
+    fill(118,46,24,8,255);
+    fill(130,74,11,8,255);
+    assert(veto());
+    reject(b);
+    overlap(false);
+    fill(20,18,84,78,0);
+    assert(!veto());
+    overlap(true);
+    fill(138,95,1,1,48);
+    assert(!veto());
+
+    const Banner pale(false,true);
+    const FrameView inverted(pale.data(),1440,540,pale.stride,FMT_BGRX);
+    assert(competing_symbol(inverted,900,37,255,false));
+    for(bool right:{false,true}) {
+        marked.returning(right,false);
+        for(int j=18;j<96;++j) std::memcpy(pixel(20,j),marked.data()+(12+j)*marked.stride+4*142,4*84);
+        assert(symbol(false));
+    }
+    fill(20,18,84,78,0);
+    for(int j=31;j<77;++j) for(int i=25;i<73;++i) pixel(i,j)[1]=255;
+    assert(!symbol(false));
+    fill(20,18,84,78,0);
+    fill(37,34,41,9,255);
+    assert(!symbol(false));
+    fill(37,34,9,40,255);
+    assert(!symbol(false));
+    fill(65,34,9,40,255);
+    assert(symbol(false));
+    fill(40,68,32,8,255);
+    assert(!symbol(false));
+    fill(20,18,84,78,0);
+    fill(38,33,38,43,255);
+    assert(!symbol(false));
+    // Short, wide, solid or closed shapes are not enough.
+    auto strokes=[&](int w,int h,int leg,int gap) {
+        fill(20,18,84,78,0);
+        fill(34,33,w,h,255);
+        fill(34,33,leg,40,255);
+        if(gap) fill(34+gap,33,leg,40,255);
+        assert(!symbol(false));
+    };
+    strokes(20,6,6,0);
+    strokes(40,18,7,0);
+    strokes(40,7,4,16);
+    strokes(40,7,2,34);
+    fill(20,18,84,78,0);
+    fill(37,34,8,40,255);
+    fill(37,66,40,6,255);
+    assert(!symbol(false));
+}
+
 void dashboard_transitions() {
     // Both positions can independently say "10 m" after a stripe hides
     // the centre of the last zero. Even an agreeing pair must stay blank.
@@ -656,6 +806,7 @@ int main() {
     returning();
     four_digit_labels();
     competing_distances();
+    secondary_conflicts();
     dashboard_transitions();
     impostors(false);
     impostors(true);
