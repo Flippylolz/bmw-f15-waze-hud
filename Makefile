@@ -24,7 +24,7 @@ endif
 MAC_FRAMEWORKS = -framework VideoToolbox -framework CoreVideo -framework CoreMedia -framework CoreFoundation
 CP_OBJECTS = $(D)/src/f15_carplay_host.o $(D)/$(CH)/src/render/f15_6wa.o \
     $(D)/src/f15_receiver_reader.o $(D)/src/f15_receiver_writer.o $(D)/src/f15_provider.o \
-    $(D)/src/f15_card.o $(D)/src/f15_banner_provider.o
+    $(D)/src/f15_card.o $(D)/src/f15_delivery.o $(D)/src/f15_banner_provider.o
 BENCH_HUD = $(D)/$(CH)/src/svc/arbiter.o $(D)/$(CH)/src/profile/bmw_f15_6wa.o
 ifeq ($(shell uname -s),Darwin)
   CP_OBJECTS += $(D)/src/f15_mac_decoder.o
@@ -139,7 +139,7 @@ $(D)/receiver_reader $(D)/receiver_writer $(D)/provider $(D)/banner_provider: $(
 	@$(CC) $(COMMON) $^ -o $@
 # Use the C++98 inline definitions shared with the existing Mac SDK. The
 # installed interface and ARM build exercise the same API with plain C99.
-$(D)/src/f15_banner_provider.o $(D)/tests/banner_provider.o: $(D)/%.o: %.c
+$(D)/src/f15_banner_provider.o $(D)/src/f15_delivery.o $(D)/tests/banner_provider.o: $(D)/%.o: %.c
 	@mkdir -p $(@D)
 	@$(CXX) $(COMMON) -x c++ -std=c++98 -fno-rtti -fno-exceptions -pedantic-errors -MMD -MP -c $< -o $@
 $(D)/banner_owner_session: $(D)/tests/banner_owner_session.o $(D)/libf15_carplay.a
@@ -210,7 +210,7 @@ $(D)/%.o: %.c
 $(D)/%.o: %.cpp
 	@mkdir -p $(@D)
 	@$(CXX) $(COMMON) -std=c++14 -MMD -MP -c $< -o $@
-$(D)/lab: $(OBJ) $(D)/vendor/hudplus/src/reference.o $(D)/tests/bench.o $(D)/tests/lab.o $(D)/tests/stream.o $(D)/src/f15_card.o
+$(D)/lab: $(OBJ) $(D)/vendor/hudplus/src/reference.o $(D)/tests/bench.o $(D)/tests/lab.o $(D)/tests/stream.o $(D)/src/f15_card.o $(D)/src/f15_delivery.o
 	@$(CXX) $(COMMON) $^ -o $@
 .PHONY: video
 $(D)/video-mac: $(OBJ) $(D)/vendor/hudplus/src/reference.o $(D)/tests/bench.o $(D)/tests/video_mac.o
@@ -276,11 +276,12 @@ check-arm-card-link:
 	@$(ZIG) c++ $(CP_LINUX_FLAGS) -std=c++14 -fno-rtti -ffp-contract=off -Ivendor/ftojke/src -isystem vendor/f15/src \
 	    -c src/f15_card.cpp -o $(D)/card-linux-host.o
 	@$(ZIG) cc $(CP_LINUX_FLAGS) -std=c99 -c tests/card_caller.c -o $(D)/card-linux-c.o
+	@$(ZIG) cc $(CP_LINUX_FLAGS) -std=c99 -c src/f15_delivery.c -o $(D)/delivery-linux.o
 	@$(ZIG) c++ $(CP_LINUX_FLAGS) -std=c++98 -fno-rtti -fno-exceptions -x c++ \
 	    -c tests/card_caller.c -o $(D)/card-linux-cpp98.o
-	@$(CARD_LINUX_LINK) $(D)/card-linux-c.o $(D)/card-linux-host.o -o $(D)/card-arm-linux
-	@$(CARD_LINUX_LINK) $(D)/card-linux-cpp98.o $(D)/card-linux-host.o -o $(D)/card98-arm-linux
-	@$(CARD_LINUX_LINK) tests/waze_flow.cpp $(D)/card-linux-host.o -o $(D)/waze-flow-arm-linux
+	@$(CARD_LINUX_LINK) $(D)/card-linux-c.o $(D)/card-linux-host.o $(D)/delivery-linux.o -o $(D)/card-arm-linux
+	@$(CARD_LINUX_LINK) $(D)/card-linux-cpp98.o $(D)/card-linux-host.o $(D)/delivery-linux.o -o $(D)/card98-arm-linux
+	@$(CARD_LINUX_LINK) tests/waze_flow.cpp $(D)/card-linux-host.o $(D)/delivery-linux.o -o $(D)/waze-flow-arm-linux
 	@echo 'Linked C99 and C++98 card clients and generated Waze cases for ARMv7 Linux with musl (no execution).'
 check-arm-link: check-arm-card-link
 	@$(ZIG) c++ $(CP_LINUX_FLAGS) -std=c++14 -fno-rtti -fno-exceptions \

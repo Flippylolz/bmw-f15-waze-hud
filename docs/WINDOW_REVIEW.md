@@ -1,6 +1,6 @@
 # Review a Waze turn on a Mac
 
-**Mac beta · macOS 14 or later · no ENET.** F15 Window Review looks for an ordinary left or right turn and its distance in a single window you select. It draws a candidate on a 286 × 150 windshield preview on your Mac. Never use this tool for driving. It has no connection to iDrive, the instrument cluster or the windshield.
+**Mac beta · offline demos on macOS 14+ · window checks on macOS 15.2+ · no ENET.** Compare a Waze card with a 286 × 150 preview at your desk. Start with **Day & night demo**. Use **Test Standard** for the measured Apple simulator window. The preview has no connection to iDrive, the instrument cluster or the windshield. Never use it to drive.
 
 ## Open the apps
 
@@ -12,7 +12,7 @@ Open **F15 Window Review.app** and choose **Try example**. No phone, sharing per
 
 ## Replay automatic day and night
 
-Select **Day & night demo** in **F15 Window Review**. The 18-second demo draws synthetic inputs and passes them through the Standard reader. It opens no picker and needs no phone. This button starts a replay. It never sets the appearance of Waze.
+Select **Day & night demo** in **F15 Window Review**. The 24-second demo draws synthetic inputs and passes them through the Standard reader. It opens no picker and needs no phone. This button starts a replay. It never sets the appearance of Waze.
 
 | Elapsed | Look for |
 | --- | --- |
@@ -21,7 +21,11 @@ Select **Day & night demo** in **F15 Window Review**. The 18-second demo draws s
 | 6–9 s | The sun changes to a moon. The same turn and distance remain. |
 | 9–12 s | The dark Dashboard returns. **Last seen** shows just the old direction and age. |
 | 12–15 s | Another app covers the map. The appearance becomes unknown and the reminder keeps aging. |
-| 15–18 s | The map turns light. Two matching pictures confirm a new left turn in 100 m. The preview clears at the end. |
+| 15–18 s | A dark split Dashboard shows an explicit U-turn left in 100 m above the media area. |
+| 18–21 s | The same turn moves to full screen. The reader needs two observations in this layout. |
+| 21–24 s | The map turns light. Two matching pictures confirm an ordinary left in 100 m. The preview clears at the end. |
+
+Open **Review readings…** when it finishes. In the fixed-clock test, 95 pictures yielded 56 matches, 4 blanks including confirmation waits, 25 dated reminders and 10 map-only previews. On a busy Mac, the app may skip timer steps. It never fills gaps with copies.
 
 **Stop** clears the demo early. The blue **Choose window…** button starts a separate sharing session.
 
@@ -32,22 +36,30 @@ Select **Day & night demo** in **F15 Window Review**. The 18-second demo draws s
 3. Watch one complete 12-second loop. Expect a full-screen right turn at 100 m, a blank, a Dashboard left turn at 100 m, and a blank. Each phase lasts three seconds. The blue strip is a test animation. It keeps the window updating without changing the turn card.
 4. Click **Stop** while an arrow is visible. The preview should clear immediately. Close the other app with **Close** or Escape. If the test window is missing from the picker, shows another size, or never produces a match, stop here and record the status. No ENET or iPhone is needed to investigate this step.
 
-**Pictures checked** counts pictures with advancing display times. **Full-screen matches** and **Dashboard matches** count confirmed pictures, including fresh updates during one turn. **Expiries** counts gaps that time out waiting or confirmed pictures. A fresh blank clears the cue without an expiry. The totals remain visible after Stop until the next session. They say nothing about driving accuracy.
+**Pictures checked** counts pictures with advancing display times. **Full-screen cards** and **Dashboard cards** count confirmed pictures, including fresh updates during one instruction. **Map shapes** counts repeated path geometry even while there is an amber reminder. **Expiries** counts gaps that time out waiting or confirmed pictures. A fresh blank clears the live cue without an expiry. These five counters do not measure navigation accuracy.
 
 ## Test Standard with automatic day and night
 
 Apple's **Standard** and **Standard Instrument Cluster** presets can show an 800 × 480 CarPlay display on the Mac. The experimental reader supports the measured 760 × 708 point main window at 2×, or **1520 × 1416 window pixels**. Its CarPlay area is 1480 × 888 pixels beginning at (20, 124). The simulator controls must be visible. A second cluster window and the small Navigation panel have different layouts.
 
-1. With the Mac stationary, open a disposable Waze route. Select **Choose window…** and share only the main simulator window.
-2. Select **Test Standard**. This option requires the measured window size and Apple's simulator identifier in the picker metadata. A different zoom, simulator build or macOS version can hide the option. Standard sets the area for you. **Manual area…** is for a separate, original 1440 × 540 image. Check that the **Standard test** countdown starts.
-3. Leave the split Dashboard visible for five seconds, open full-screen Waze for five seconds, then return to Dashboard. Try another app, then Waze again. Keep the same window and size throughout the test.
+1. Connect the iPhone to your Mac and follow [Apple’s CarPlay Simulator instructions](https://developer.apple.com/documentation/carplay/testing-your-app-in-carplay-simulator). Leave appearance automatic. Use a disposable route. Select **Choose window…** and share only the main simulator window. Keep the two auxiliary windows out of the selection.
+2. Choose the units set in Waze, **m / km** or **ft / yd / mi**. No group is preselected. A cropped “mi” can look identical to “m”. Check the phone independently. The wrong choice can admit the wrong unit. Select **Test Standard**. The chosen group is fixed until Stop. A conflicting unit erases the live drawing and any reminder. The reader sets the region automatically and starts a 30-second countdown. If the choice is missing, verify the main window, simulator preset, toolbar and zoom. **Manual area…** is only for an original 1440 × 540 image.
+3. Spend five seconds each on **Dashboard → Waze → Dashboard → app grid → Waze**. Leave the final view up for the remaining five seconds. Keep the same window and size. Note the actual Waze card at each change, including when the Dashboard shows only Search. Do not copy any street or destination.
 4. Repeat in light and dark conditions when convenient. Leave your automatic settings in place. Compare the turn and distance with the actual Waze card. The 30-second test ends on its own. **Stop** ends it early.
+
+### Read the results
+
+After **Test Standard** or **Day & night demo** stops, choose **Review readings…** to see a separate, historical table. Rows split when the reading or appearance changes and at five-second boundaries. Elapsed times refer to sampled pictures. No observation is implied in a gap. **Last picture** gives the elapsed time at the last accepted sample. **Longest gap** measures the greatest spacing between successive checked sample timestamps. It excludes time before the first and after the last sample. **Max lag** is the longest time from the original picture timestamp to the review check in that group. It cannot measure phone or windshield latency. **Checking** counts toward blank. **Reminder** has no distance. A group never contains an address or window title.
+
+Use **Previous**, **Next** and **Back to review**. The table keeps at most 240 groups in memory. An overflow message gives the count included only in totals. **Clear**, a new test, hiding or minimizing the reviewer, a session or sleep notification, and closing the window discard the table. The two shorter native examples and manual 1440 × 540 profile use the five counters only.
+
+Compare matched frames against an independent observation from the same interval. A wrong symbol, side, number or unit is an error. Count a missed card, a correct blank with no card, an expired cue still presented as fresh, and an unscored frame separately. Without the matching observation, mark the result unknown.
 
 ### What the preview means
 
 | Display | Evidence |
 | --- | --- |
-| White arrow with a distance | Two fresh full-screen pictures agree on the turn, digits and units. The reader checks both card positions, including when controls move the card down. A second turn appears only after two readings agree on it. |
+| White arrow with a distance | Two advancing observations in the same layout agree on side, turn type, digits and units. The Standard reader accepts ordinary turns and explicit left or right U-turns. It checks full-screen cards in both positions and the turn widget above the Dashboard media tile. A second ordinary turn requires two matching full-screen observations. The widget never supplies a second turn. |
 | Purple path and cyan dot | Two pictures show a matching short lateral bend that continues forward near the position marker. This experimental drawing shows the shape only. The reader never turns the ETA, trip duration, path length or zoom into a maneuver distance. |
 | Amber **Last seen** or **Last map** | The picture has changed or the live match expired. A Mac-only reminder shows its age. The distance, follow-up turn and live preview buffer have cleared. Map shapes cannot renew the time on a full-screen turn. |
 | Blank preview | No usable match, a conflict or an ended session. An explicit stop, lost stream, clock failure, window resize or session timeout removes all reminders. |
@@ -58,11 +70,11 @@ A route cancellation can look identical to switching apps when only window pixel
 
 The reader checks the brightness of the map separately from the contrast of the card. A black card can sit on a light map. The sun and moon indicate **Light map** and **Dark map**. **Day / night** means there is too little evidence to label the map. No switch, location permission, time zone or phone setting change is needed. Waze documents its [automatic dark-mode options](https://support.google.com/waze/answer/13772684?hl=en).
 
-Generated tests cover light → dark → light, muted marker colors, inverted card text, both arrow directions, a shifted card and missing outlines. The native 1440 × 540 tests also change the colors in both layouts within a session. Live night appearance and continuous background navigation remain unverified.
+Generated tests cover light → dark → light, muted marker colors, inverted card text, both arrow directions, a shifted card and missing outlines. The native 1440 × 540 tests also change the colors in both layouts within a session. An earlier reader detected a dark map during a live stationary check. Updated U-turn recognition was checked on user-provided examples and generated inputs. Live agreement on this build, a natural day/night transition and continuous hidden guidance still need confirmation.
 
 ### If the test stops early
 
-Keep the status message and the four counters. The reviewer distinguishes a blank display, suspended updates, a stopped or inactive stream, a changed selection, a video effect and a stream error. These events end the review even when the route continues on the phone. Start a fresh selection when the window is visible again. No screen-wide recording permission is needed for this test.
+Keep the status, elapsed time, last confirmed observation and the five counters. The reviewer distinguishes a blank display, suspended updates, a stopped or inactive stream, a changed selection, a video effect and a stream error. These events end the review even when the route continues on the phone. Start a fresh selection when the window is visible again. No screen-wide recording permission is needed for this test.
 
 ## Check an actual CarPlay layout
 
@@ -71,7 +83,7 @@ The steps below apply to the native 1440 × 540 profile. For the measured 800 ×
 1. At your desk, use an iPhone connected to your Mac and [Apple's CarPlay Simulator instructions](https://developer.apple.com/documentation/carplay/testing-your-app-in-carplay-simulator). Depending on the tools available, launch it through Device Hub or [Additional Tools for Xcode](https://developer.apple.com/download/all/?q=additional%20tools%20for%20xcode). The iPhone, Apple tools and Waze are separate. If Waze is unavailable or the simulator cannot show an original-size 1440 × 540 image, record that limitation and stop.
 2. Use a disposable test route. Keep the Waze card visible. Avoid personal addresses, messages and account information. Use only a window you have permission to share.
 3. Click **Choose window…** and select only the CarPlay Simulator window in the [macOS picker](https://developer.apple.com/documentation/screencapturekit/sccontentsharingpicker). If you select another window by mistake, use **Stop** immediately.
-4. Check **Window pixels**. An exact 1440 × 540 window starts automatically. If there are borders, enter the left and top offsets of the 1440 × 540 image in **physical pixels** from the window's top-left corner. For example, a 1440 × 600 window with only a 60-pixel toolbar above the image uses Left 0 and Top 60. Choose **Apply area**. The blue sketch shows the selected rectangle. No measurement is inferred from the contents.
+4. Check **Window pixels**. Confirm **m / km** or **ft / yd / mi** from the Waze settings, then choose **Use these units**. An exact 1440 × 540 window starts after confirmation. The matching synthetic companion uses its known metric setting automatically. If there are borders, enter the left and top offsets of the 1440 × 540 image in **physical pixels** from the window's top-left corner. For example, a 1440 × 600 window with only a 60-pixel toolbar above the image uses Left 0 and Top 60. Choose **Apply area**. The blue sketch shows the selected rectangle. No measurement is inferred from the contents.
 5. Check full screen and Dashboard separately. A usable match requires two fresh pictures with the same layout, direction, digits and units. One picture, a duplicate timestamp or a paused display cannot sustain a turn. Inactivity can therefore leave the preview blank on a static screen. Compare the candidate with the actual card. End the review with **Stop** or close the window.
 
 The app never scales a picture to fit. A cropped or scaled simulator image may be unreadable even if the outer window is large. The selected window must fit within 4096 × 2160 pixels. Changing its size or display scale can end the session. Re-select at native resolution. Editing an offset clears the candidate until you apply the area and fresh samples arrive.
@@ -86,12 +98,18 @@ The app never scales a picture to fit. A cropped or scaled simulator image may b
 | Stop, hide, minimize, loss of access, or sleep | The display clears. Restart explicitly to continue. |
 | Stop while a turn is visible and select again | Old callbacks must never restore the turn. |
 
-Keep only the Waze and iOS versions, light or dark appearance, layout, pixel dimensions, offsets, expected turn, expected distance, observed result and whether it cleared. If sharing fails, the status and the four totals are useful. No screenshot, destination, coordinates, VIN, backup or passwords are needed.
+Keep only the Waze and iOS versions, light or dark appearance, layout, pixel dimensions, offsets, expected turn, expected distance, observed result and whether it cleared. If sharing fails, note the status, approximate elapsed time and five counters. No screenshot, destination, coordinates, VIN, backup or passwords are needed.
+
+### When a test stops early
+
+Read the heading and, if available, **Review readings…**. [ScreenCaptureKit's stop callback](https://developer.apple.com/documentation/screencapturekit/scstreamdelegate/stream(_:didstopwitherror:)) can distinguish a user stop, a system stop, loss of a source and a connection error. Only [known error categories](https://developer.apple.com/documentation/screencapturekit/scstreamerror/code) are displayed. An unknown error stays generic. A blank or suspended [frame](https://developer.apple.com/documentation/screencapturekit/scframestatus) ends sharing. An idle one leaves the expiry timer running.
+
+Hiding or minimizing this reviewer and macOS sleep or inactive-session notifications erase readings. A short heading identifies the event on return. No error description or window name is saved. An early stop requires a new selection. The old session cannot continue.
 
 ## Boundaries and evidence
 
-Window sharing uses ScreenCaptureKit for one user-selected window. The app asks for video only and excludes its own window. It processes frames in memory, clears its input buffer and displays only a locally generated drawing. There is no capture file, audio, analytics upload, network listener, clipboard export or vehicle output. The Standard option checks the simulator identifier reported by the picker. It cannot identify the app running inside CarPlay or determine whether BMW guidance has priority.
+Window sharing uses ScreenCaptureKit for one user-selected window. The app asks for video only and excludes its own window. It processes frames in memory, clears its input buffer and displays only a locally generated drawing. There is no capture file, audio, analytics upload, network listener, clipboard export or vehicle output. Before starting a stream the reviewer requires exactly one window in [the filter’s included windows](https://developer.apple.com/documentation/screencapturekit/sccontentfilter/includedwindows) and verifies the owning process. Only Apple’s signed CarPlay Simulator or the ad hoc signed synthetic companion matching this kit is eligible. A missing owner, mixed selection or another program is refused. This check is why sharing requires macOS 15.2 or later. A valid simulator process can also own auxiliary windows. Select only the main one. It cannot identify the app running inside CarPlay or determine whether BMW guidance has priority.
 
 The reader compares original [display timestamps](https://developer.apple.com/documentation/screencapturekit/scstreamframeinfo/displaytime). A timer checks expiry every 50 ms while the Mac event loop runs. A stalled desktop can delay repainting. This is a local visual test. A picture alone cannot authorize an active route, a display handoff or a vehicle install. The separate banner provider requires independent route and priority observations.
 
-The test suite uses real Apple video buffer objects with generated pixels, a substitute picker and an offscreen app window. It does not open your windows or validate an iPhone session. [Upstream draft #108](https://github.com/st1ng/nbtevo-carplay-advanced/pull/108) reports simulator examples with Waze 5.30 and a different reader. Those results do not validate this build or an F15. Only ordinary left and right turns are candidates here.
+The test suite uses real Apple video buffer objects with generated pixels, a substitute picker and an offscreen app window. It does not open your windows or validate an iPhone session. [Upstream draft #108](https://github.com/st1ng/nbtevo-carplay-advanced/pull/108) reports simulator examples with Waze 5.30 and a different reader. Those results do not validate this build or an F15. Only the separate 1440 × 540 reader is limited to ordinary left and right candidates. A unit mismatch clears the candidate immediately. A completely obscured part of a symbol can still look valid within the chosen group. Never infer the unit group from a damaged label.

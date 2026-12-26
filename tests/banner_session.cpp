@@ -159,10 +159,60 @@ void expire() {
     visible_until=0;
     reply(F15_READ_EXPIRED,limit);
 }
+// An isolated SDK check before the private banner pipe starts. The actual
+// owner and monitor must provide their own observations independently.
+void simulated_owner() {
+    static f15_maneuver_session source;
+    static f15_owner monitor;
+    for (bool warning : {false,true}) {
+        const uint64_t connection=warning ? 2 : 1;
+        const uint64_t target=connection+8;
+        check(f15_owner_open(&monitor,100,connection,1,target) &&
+              f15_maneuver_open(&source,100,connection,1),Handshake);
+        f15_maneuver_sample turn={{connection,1,110,112,1,1,F15_MANEUVER_AVAILABLE},
+                                  111,1,F15_MANEUVER_UTURN_LEFT,120};
+        f15_display_status owner={{connection,1,113,114,1,1,F15_MANEUVER_AVAILABLE},target,1};
+        f15_owner_ticket ticket{};
+        check(!f15_maneuver_push(&source,113,&turn).display.bgra,Protocol);
+        auto first=f15_owner_push(&monitor,114,&turn,&owner,&ticket);
+        check(first.display.clear && !ticket.display.route_ms && !first.display.bgra && first.wake_ms==1310,Protocol);
+        turn.status.route_ms=210;
+        turn.observed_ms=211;
+        turn.status.priority_ms=212;
+        auto confirmed=f15_maneuver_push(&source,213,&turn);
+        check(confirmed.display.bgra && confirmed.wake_ms==1410,Pixels);
+        owner.owner.route_ms=213;
+        owner.owner.priority_ms=214;
+        auto queued=f15_owner_push(&monitor,214,&turn,&owner,&ticket);
+        check(!queued.display.bgra && queued.wake_ms==1410 && ticket.display.route_ms==210,Protocol);
+        check(ticket.session==connection && ticket.generation==1 && ticket.display.destination==target,Protocol);
+        owner.owner.route_ms=225;
+        owner.owner.priority_ms=226;
+        if (warning) owner.owner.priority=F15_MANEUVER_WARNING;
+        auto take=f15_owner_take(&monitor,226,&owner,ticket);
+        if (warning) {
+            check(take.display.event==F15_READ_YIELD && take.display.clear && !take.display.bgra,Visibility);
+        } else {
+            check(take.display.bgra && take.display.bgra!=confirmed.display.bgra &&
+                  !std::memcmp(take.display.bgra,confirmed.display.bgra,F15_READ_BYTES),Pixels);
+            check(take.wake_ms==1410 && take.display.expires_ms==1410,WrongDeadline);
+            // Advance the receiver's timer without another producer call.
+            owner.owner.route_ms=1408;
+            owner.owner.priority_ms=1409;
+            check(f15_owner_tick(&monitor,1409,&owner).wake_ms==1410,Expiry);
+            auto end=f15_owner_tick(&monitor,1410,&owner);
+            check(end.display.clear && end.display.event==F15_READ_EXPIRED && !end.wake_ms,Expiry);
+        }
+        check(f15_owner_stop(&monitor,F15_READ_END).display.clear &&
+              f15_maneuver_stop(&source,F15_READ_END).display.clear,Protocol);
+        check(f15_owner_take(&monitor,1411,&owner,ticket).display.event==F15_READ_CLOSED,Protocol);
+    }
+}
 } // namespace
 
 int main(int argc,char **) {
     check(argc==1,Protocol);
+    simulated_owner();
     limit=now_ms()+10000;
     check(signal(SIGPIPE,SIG_IGN)!=SIG_ERR,Pipe);
     for(int fd:{STDIN_FILENO,STDOUT_FILENO}) {

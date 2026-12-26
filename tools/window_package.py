@@ -79,7 +79,7 @@ def bundle(folder, title, name, plist):
         data = checked(path)
         require(all(marker not in data for marker in (b"/Users/", b"/private/var/", b"__asan_",
                 b"__llvm_prf", b"_f15_banner_provider_", b"_f15_host_", b"_f15_cp_", b"_f15_maneuver_",
-                b"_f15_card_", b"_f15_rx_", b"_f15_provider_")))
+                b"_f15_card_", b"_f15_display_", b"_f15_owner_", b"_f15_rx_", b"_f15_provider_")))
     command("/usr/bin/lipo", "-create", *slices, "-output", binary)
     binary.chmod(0o755)
     command("/usr/bin/codesign", "--force", "--sign", "-", "--timestamp=none", app)

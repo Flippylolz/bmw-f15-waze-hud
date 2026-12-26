@@ -358,9 +358,8 @@ Trace mapTrace(const dashboard::Probe &p) {
 } // namespace
 
 bool accepts(Units family, int unit) {
-    using namespace cp::kombi;
-    if (family == Units::metric) return unit == U_M || unit == U_KM;
-    return family == Units::imperial && (unit == U_MI || unit == U_FT || unit == U_YD);
+    return (family == Units::metric || family == Units::imperial) &&
+           f15card::matches_unit(unit, family == Units::metric);
 }
 
 Reading read(const uint8_t (&pixels)[bytes]) {

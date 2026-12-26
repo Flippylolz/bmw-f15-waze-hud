@@ -389,7 +389,9 @@ void independent_limits() {
 }
 }
 
+#include "display_handoff.hpp"
 int main() {
+    delivery_test::run();
     independent_turns();
     independent_uturns();
     independent_limits();

@@ -239,6 +239,28 @@ void bad_samples() {
     hidden(send(b, UINT64_MAX - 1199), F15_VISUAL_INVALID);
 }
 
+void unit_selection() {
+    using namespace f15card;
+    f15_visual_begin(nullptr,1);
+    for (bool split : {false, true}) for (bool metric : {false, true}) {
+        Banner b(true,split);
+        f15_visual_begin(&review,metric);
+        fault=metric ? Normal : Miles;
+        hidden(send(b,1),F15_VISUAL_WAITING,1201);
+        assert(send(b,2).status==F15_VISUAL_READY);
+        fault=metric ? Miles : Normal;
+        hidden(send(b,3),F15_VISUAL_UNIT_CONFLICT);
+        hidden(send(b,4),F15_VISUAL_UNIT_CONFLICT);
+        assert(!review.unit && !review.direction && !*review.digits && review.displayed_ms==4);
+        fault=metric ? Normal : Miles;
+        hidden(send(b,4),F15_VISUAL_UNIT_CONFLICT);
+        hidden(send(b,5),F15_VISUAL_WAITING,1205);
+        auto v=send(b,6);
+        assert(v.status==F15_VISUAL_READY && !std::strcmp(v.unit,metric ? "m" : "mi"));
+    }
+    fault=Normal;
+}
+
 void faults() {
     using namespace f15card;
     Banner b;
@@ -266,6 +288,7 @@ int main() {
     for (bool right : {false,true}) for (bool split : {false,true}) appearance(right,split);
     for (bool right : {false,true}) for (bool split : {false,true}) obscured(right,split);
     transitions();
+    unit_selection();
     bad_samples();
     faults();
     std::puts("Window review passed. Exact previews, roundabout rejection, expiry and immediate clearing.");

@@ -6,6 +6,24 @@
 #import <Security/Security.h>
 #include <atomic>
 
+// Keep only a fixed category. Error details can contain a title, an
+// application identifier or other text unrelated to the selected card.
+static F15WindowEnd streamReason(NSError *error, F15WindowEnd fallback) {
+    if (![error.domain isEqualToString:SCStreamErrorDomain]) return fallback;
+    switch (error.code) {
+        case SCStreamErrorSystemStoppedStream: return F15WindowSystemStop;
+        case SCStreamErrorUserDeclined: return F15WindowDeclined;
+        case SCStreamErrorUserStopped: return F15WindowUserStop;
+        case SCStreamErrorNoWindowList:
+        case SCStreamErrorNoDisplayList:
+        case SCStreamErrorNoCaptureSource: return F15WindowNoSource;
+        case SCStreamErrorFailedApplicationConnectionInvalid:
+        case SCStreamErrorFailedApplicationConnectionInterrupted:
+        case SCStreamErrorFailedNoMatchingApplicationContext: return F15WindowConnection;
+        default: return fallback;
+    }
+}
+
 // These public controls arrived in macOS 14.2 and 15.0. Ask the actual
 // configuration which inputs it supports, including on earlier systems.
 @protocol F15OptionalInputs <NSObject>
@@ -159,7 +177,7 @@
     __weak SCStream *pending = stream;
     [stream startCaptureWithCompletionHandler:^(NSError *error) {
         if (error) {
-            [self finish:F15WindowFailed];
+            [self finish:streamReason(error, F15WindowFailed)];
             return;
         }
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -193,11 +211,11 @@
 }
 
 - (void)contentSharingPickerStartDidFailWithError:(NSError *)error {
-    [self finish:F15WindowFailed];
+    [self finish:streamReason(error, F15WindowFailed)];
 }
 
 - (void)stream:(SCStream *)stream didStopWithError:(NSError *)error {
-    [self finish:F15WindowInterrupted];
+    [self finish:streamReason(error, F15WindowInterrupted)];
 }
 
 - (void)streamDidBecomeInactive:(SCStream *)stream {

@@ -530,8 +530,12 @@ static void visible_turns() {
 // Exercise every admitted direction and whole-metre label through the same
 // fake display. No foreground window, real route or physical connection.
 static void independent_turns() {
+  // Keep the low-level producer as a byte oracle for the paired path.
   static f15_maneuver_session route;
+  static f15_owner monitor;
+  f15_owner_ticket ticket{};
   uint64_t now=6000;
+  REQUIRE(f15_owner_open(&monitor,now,1,1,7));
   REQUIRE(f15_maneuver_open(&route,now,1,1));
   unsigned largest=0,count=0;
   for (unsigned direction:{F15_MANEUVER_LEFT,F15_MANEUVER_RIGHT,
@@ -545,23 +549,44 @@ static void independent_turns() {
       const auto first=f15_maneuver_push(&route,now+3,&report);
       REQUIRE(!first.display.bgra && first.display.event==(count ? F15_READ_CLEAR : F15_READ_NONE));
       REQUIRE(bool(first.display.clear)==bool(count));
-      if (first.display.clear) REQUIRE(lab_withdraw());
+      f15_display_status status={{1,1,now+3,now+4,1,1,F15_MANEUVER_AVAILABLE},7,count+1};
+      const auto initial=f15_owner_push(&monitor,now+4,&report,&status,&ticket);
+      REQUIRE(initial.display.clear && !initial.display.bgra && !ticket.display.route_ms);
+      REQUIRE(initial.wake_ms==now+1200 && !ticket.session && !ticket.generation);
+      if (count) REQUIRE(lab_withdraw());
       report.status.route_ms+=100;
       report.observed_ms+=100;
       report.status.priority_ms+=100;
       const auto second=f15_maneuver_push(&route,now+103,&report);
       REQUIRE(second.display.expires_ms==now+1300);
       REQUIRE(std::to_string(m)==route.card.digits);
-      largest=std::max(largest,present_turn(second,now+103,reference));
+      status.owner.route_ms=now+103;
+      status.owner.priority_ms=now+104;
+      const auto queued=f15_owner_push(&monitor,now+104,&report,&status,&ticket);
+      REQUIRE(queued.wake_ms==now+1300 && !queued.display.bgra && ticket.display.route_ms==now+100);
+      REQUIRE(ticket.session==1 && ticket.generation==1 && ticket.display.destination==7);
+      // Separate final ownership observation after the simulated queue.
+      status.owner.route_ms=now+120;
+      status.owner.priority_ms=now+121;
+      const auto view=f15_owner_take(&monitor,now+121,&status,ticket);
+      REQUIRE(view.display.bgra && view.display.bgra!=second.display.bgra);
+      REQUIRE(!std::memcmp(view.display.bgra,second.display.bgra,F15_READ_BYTES));
+      largest=std::max(largest,present_turn(view,now+121,reference));
       ++count;
       now+=250;
     }
   }
   const uint64_t due=now-250+1300;
   f15_maneuver_status status={1,1,due,due,1,1,F15_MANEUVER_AVAILABLE};
-  const auto expired=f15_maneuver_tick(&route,due,&status);
+  // The consumer clears even when no further source callback is made.
+  f15_display_status owner={status,7,count};
+  const auto expired=f15_owner_tick(&monitor,due,&owner);
   REQUIRE(expired.display.event==F15_READ_EXPIRED && expired.display.clear && lab_withdraw());
+  REQUIRE(f15_maneuver_tick(&route,due,&status).display.event==F15_READ_EXPIRED);
   status.priority=F15_MANEUVER_WARNING;
+  owner.owner=status;
+  REQUIRE(f15_owner_tick(&monitor,due+1,&owner).display.event==F15_READ_YIELD);
+  REQUIRE(f15_owner_take(&monitor,due+1,&owner,ticket).display.event==F15_READ_CLOSED);
   const auto handback=f15_maneuver_tick(&route,due+1,&status);
   REQUIRE(handback.display.event==F15_READ_YIELD && handback.display.clear && !handback.display.bgra);
   REQUIRE(count==6000);

@@ -130,8 +130,9 @@ void standardController(TestController *app) {
         [app choose:nil];
         ready(1520,1416,2);
         assert(!p.standard.hidden && p.example.hidden && !p.apply.enabled && !p.manual.hidden);
-        assert(!p.units.hidden && p.units.selectedSegment==-1 && !p.standard.enabled);
+        assert(!p.units.hidden && p.units.selectedSegment==-1 && !p.standard.enabled && !p.manual.enabled);
         [app testStandard:nil];
+        [app manual:nil];
         assert(!p.standard.hidden && !p.standard.enabled);
         p.units.selectedSegment=0;
         assert([NSApp sendAction:p.units.action to:p.units.target from:p.units]);
@@ -142,7 +143,48 @@ void standardController(TestController *app) {
     [app manual:nil];
     for (auto spec : {f15_window_spec{1521,1416,2,0,0}, {1520,1415,2,0,0}, {1520,1416,1,0,0}}) {
         [app choose:nil];ready(spec.width,spec.height,spec.scale);
-        assert(p.standard.hidden);
+        assert(!p.standard.hidden && [p.standard.title isEqual:@"Use these units"]);
+        assert(p.manual.hidden && !p.units.hidden && !p.apply.enabled);
+        [app stop:nil];
+    }
+    // Both an original window and a manual crop must ask before reading
+    // simulator pixels. A completely lost i in mi could look exactly like m.
+    for (bool cropped : {false,true}) for (bool metric : {false,true}) {
+        const unsigned w = cropped ? 1600 : 1440, h = cropped ? 600 : 540;
+        const unsigned x = cropped ? 80 : 0, y = cropped ? 60 : 0;
+        auto picture = [&](unsigned elapsed) {
+            now += elapsed;
+            input(w,h,SCFrameStatusComplete,x,y);
+        };
+        [app choose:nil];
+        ready(w,h,2);
+        assert(!p.standard.enabled && !p.apply.enabled && p.units.selectedSegment==-1);
+        if (metric && !cropped) snapshot(p,@"NativeUnits");
+        [app testStandard:nil];
+        [app apply:nil];
+        picture(200);picture(200);
+        assert(!p.counts[0].integerValue && !p.picture.image && !p.units.hidden);
+        p.units.selectedSegment=metric ? 0 : 1;
+        [app confirmUnits:nil];
+        assert([NSApp sendAction:p.standard.action to:p.standard.target from:p.standard]);
+        assert(p.units.hidden && p.apply.enabled==cropped);
+        if (cropped) {
+            picture(120);
+            assert(!p.counts[0].integerValue && !p.picture.image);
+            p.left.stringValue=@"80";p.top.stringValue=@"60";
+            [app apply:nil];
+        }
+        picture(0);
+        assert(!p.counts[0].integerValue);
+        picture(200);
+        assert(!p.picture.image);
+        picture(200);
+        assert(p.counts[0].integerValue==2);
+        assert((p.picture.image!=nil)==metric && p.counts[1].integerValue==metric);
+        if (!metric) assert([p.heading.stringValue isEqual:@"Check Waze units"]);
+        input(w,h,SCFrameStatusStarted);
+        picture(250);picture(200);
+        assert((p.picture.image!=nil)==metric && p.counts[1].integerValue==2*metric);
         [app stop:nil];
     }
     select();
@@ -433,6 +475,7 @@ void trialCounts() {
     trial.restart();
     push(Phase::confirmed, 6500, 20, F15_VISUAL_UTURN_RIGHT, Turn::right);
     assert(trial.expiries==1 && trial.restarts==1 && trial.confirmed==5 && trial.size==4);
+    assert(trial.lastMs==6500 && trial.maxGap==1400);
     assert(trial.rows[0].count==2 && trial.rows[0].maxDelay==19);
     push(Phase::oldMap,6600,1,F15_VISUAL_LEFT, Turn::left);
     push(Phase::empty,6700,1,F15_VISUAL_RIGHT, Turn::right);
@@ -505,7 +548,8 @@ void exercise(TestController *app) {
     assert([p.heading.stringValue isEqual:@"Clock unavailable"] && !p.stop.enabled);
     now = goodTime;
     for (auto reason : {F15WindowCancelled,F15WindowFailed,F15WindowRevoked,F15WindowUnsupported,
-                        F15WindowInactive,F15WindowInterrupted,F15WindowEffect}) {
+                        F15WindowInactive,F15WindowInterrupted,F15WindowEffect,F15WindowUserStop,
+                        F15WindowNoSource,F15WindowConnection,F15WindowDeclined,F15WindowSystemStop}) {
         [app choose:nil];
         assert(attached);
         ended(reason);
@@ -630,13 +674,24 @@ void exercise(TestController *app) {
     }
     [app choose:nil];
     [app windowWillMiniaturize:notice()];
-    assert(!attached);
+    assert(!attached && [p.heading.stringValue isEqual:@"Window minimized"]);
     [app choose:nil];
     [app applicationWillHide:notice()];
-    assert(!attached);
-    [app choose:nil];
-    [NSWorkspace.sharedWorkspace.notificationCenter postNotificationName:NSWorkspaceWillSleepNotification object:nil];
-    assert(!attached);
+    assert(!attached && [p.heading.stringValue isEqual:@"Reviewer hidden"]);
+    NSDictionary *stops = @{NSWorkspaceWillSleepNotification:@"Mac went to sleep",
+                            NSWorkspaceScreensDidSleepNotification:@"Display went to sleep",
+                            NSWorkspaceSessionDidResignActiveNotification:@"Mac session inactive"};
+    for (NSString *name in stops) {
+        [app example:p.dayDemo];
+        now+=250;[app tick:nil];now+=250;[app tick:nil];
+        assert(p.picture.image);
+        [NSWorkspace.sharedWorkspace.notificationCenter postNotificationName:name object:nil];
+        assert(!p.picture.image && !p.counts[0].integerValue && p.results.hidden);
+        assert([p.heading.stringValue isEqual:stops[name]]);
+        [app choose:nil];
+        [NSWorkspace.sharedWorkspace.notificationCenter postNotificationName:name object:nil];
+        assert(!attached);
+    }
     [app choose:nil];
     [app windowWillClose:notice()];
     assert(!attached);

@@ -23,7 +23,7 @@ static inline NSString *F15Dimensions(uint32_t w, uint32_t h) {
 - (void)area:(f15_window_spec)spec adjustable:(BOOL)adjustable;
 - (void)message:(NSString *)title detail:(NSString *)detail;
 - (void)show:(f15_visual_result)result;
-- (void)offerStandard;
+- (void)offerUnits:(BOOL)standard;
 - (void)startStandard:(BOOL)example;
 - (void)showStandard:(const f15standard::Display&)view now:(uint64_t)now;
 @end

@@ -52,6 +52,18 @@ Use the SDK’s `f15_maneuver_direction` values to describe the actual owner rep
 
 The [generated tests](../tests/waze_flow.cpp) exercise 120 m U-turns, conflicting turns, changed steps and warning takeover. The [receiving status adapter](../tests/vehicle_guidance.cpp) rejects a delayed card at its original deadline. The [display lab](../tests/lab.cpp) checks all 6,000 direction and distance combinations against an independent scan of the pinned glyphs and a reference encoder. An owner that supplies one observation per turn or a continuously changing distance can leave the display blank. Confirm the real update rate and route identity before considering this path.
 
+### Check final ownership before display
+
+Use the [paired owner](../src/f15_delivery.c) for the Mac SDK handoff. The [installed example](../tests/banner_session.cpp) checks a queued U-turn followed by silence, then the same U-turn interrupted by a warning. A display service capable of enforcing these guarantees on a real vehicle remains unverified.
+
+1. Reserve one fixed-address `f15_owner` on the heap or in static storage. Use only its paired operations. Open it with `f15_owner_open` before collecting observations. Supply a new connection, route generation and destination identity. Use one serialized owner and monotonic clock.
+2. Call `f15_owner_push` with an original maneuver sample and an independent display observation. The observer must know the active step, route generation, destination, display priority and authority. The priority timestamp must equal the decision time. An unconfirmed step withdraws both displayed and pending work. A confirmed turn enters one pending slot. Its ticket carries no authority to display.
+3. Before presentation, obtain a route observation newer than the offer and current priority at the decision timestamp. Pass those to `f15_owner_take` with the original single-use ticket. A late or replaced ticket, a different destination, cancellation or occupied display retires the handoff. Always apply `display.clear` first, including when a newer bitmap arrives just as its predecessor expires. Only `F15_READ_BITMAP` supplies pixels. Consume them immediately before the exclusive deadline and before any further operation on the owner.
+4. Call `f15_owner_tick` on every ownership or route change and by `wake_ms` even during silence. Status updates cannot prolong a queued or visible turn. A new step clears prior confirmation. On a known end, cancellation, reroute, failure or disconnect, call `f15_owner_stop` immediately. Every terminal result retires both ends. Restart with fresh identities and two new agreeing reports.
+5. The library has no autonomous timer, service or physical output. Its host must act on the deadline even during silence. A physical implementation also needs a watchdog outside a hung consumer. Prove takeover, expiry and recovery independently on matching hardware.
+
+The separate `f15_display_*` and `f15_maneuver_*` operations remain available for isolated component tests. Stopping a producer alone does not notify a separate consumer. The paired API handles this lifetime in one operation. See [the C caller](../tests/card_caller.c) for a complete generated sequence and [the handoff tests](../tests/display_handoff.hpp) for interrupted transfers.
+
 ## Replay two recorded samples
 
 Use the verified format 4 through 6 tools in the extracted kit. The [installer guide](BENCH_INSTALL.md) defines the private parent and reviewed active manifest digest. An input should already have been produced by a trusted local owner with the required evidence. Never fabricate missing observations for a real route.

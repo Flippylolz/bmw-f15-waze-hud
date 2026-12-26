@@ -8,6 +8,14 @@
 #include <kombi_defs.hpp>
 
 namespace f15card {
+// A damaged mile label may be indistinguishable from metres. The expected
+// unit family must come from outside the card being checked.
+inline bool matches_unit(int unit, bool metric) {
+    using namespace cp::kombi;
+    if (metric) return unit == U_M || unit == U_KM;
+    return unit == U_MI || unit == U_FT || unit == U_YD;
+}
+
 namespace distance_detail {
 
 enum { Left=148,Right=279,Top=20,Bottom=121,Stroke=5,Gap=4 };

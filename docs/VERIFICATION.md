@@ -21,6 +21,7 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | `make` | Build the display, controller, iDrive adapter and simulator tests, card converter and stream tool. |
 | `make host-lib` | Build the [ID6 host library](NATIVE_HOST.md) at `build/libf15_host.a`. |
 | `make window-review` | Build the universal [F15 Window Review and Synthetic Window](WINDOW_REVIEW.md) ZIP. Check both architectures and local signatures again after extraction. No capture starts at build time or on launch. |
+| `make check-recognition` | Run the [extended recognition stress tests](#recognition-stress-tests) with local macOS fonts, including clipping and independently specified units. |
 | `make window-test` | Check the single-window picker with substitutes, generated Apple samples, cropping, duplicate times, expiry, user cancellation and an offscreen AppKit window. Check the app for unexpected vehicle and network dependencies. |
 | `make check-vehicle` | Compare the six pairs of [entry descriptors](MY_VEHICLE.md) and generated route table, validate targets and button permissions, and exercise the [offline reference comparison](MENU_PROFILE.md). |
 | `make carplay-lib` | Build [the CarPlay host library](CARPLAY_HOST.md). On a Mac the archive also contains the [decoder factory](MAC_DECODER.md). |
@@ -133,7 +134,7 @@ The separate publish job has no checkout. It checks the current `main` revision 
 | --- | --- | --- |
 | [Profile suite](../vendor/clusterhud/tests/profile/test_profiles.c) | Passed | The new family can be explicitly selected. The existing families still resolve. |
 | [Simulated MOST backend](../vendor/clusterhud/tests/most/test_most.c) | 1,087 checks, 0 failures | The upstream regression suite runs with the actual rendering functions and fake link. |
-| [F15-specific lab](../tests/lab.cpp) | 1,629 assertions, 0 failures | Cropping, torn banners, missing symbols, isolated marks, negotiation, bitmap rendering, queues and clearing. Counts include per-row and per-column checks. |
+| [F15-specific lab](../tests/lab.cpp) | 169,648 assertions, 0 failures | Cropping, torn banners, missing symbols, isolated marks, negotiation, bitmap rendering, queues and clearing. Counts include per-row and per-column checks. |
 | [Decoded player](../tests/stream.cpp) | 185 checks, 0 failures | Padded YUV planes, busy and partial callbacks, clock rollback, delayed frames after rejection, expiry during unrelated video, handoff at the deadline and two pictures through the fake backend. |
 | [CarPlay provider](../tests/carplay.cpp) | 5,676 checks | Explicit selection, confirmed feed and geometry, handoff inside callbacks, blanks with a one-second delay, display reacquisition, replacement after a timeout, duplicate access units and bounded recovery. |
 | [Private route comparison](../tests/route_check.py) | 1,296 four-frame patterns and up to 600 frames | Independent labels, optional opaque or transparent masks, mirrored arrows, one-pixel changes, stale output, file changes and final withdrawal. |
@@ -152,7 +153,9 @@ The separate publish job has no checkout. It checks the current `main` revision 
 | [Cockpit](../tests/cockpit.test.cjs) | Passed | Five scenarios, all mode choices, local image and report handling, cancellation, recovery and guardrails. [Native and browser output](../tests/wasm.cjs) agree on every pixel of the five images. |
 | [H.264 replay](../tests/video_mac.cpp) | 50 frames, 40 cards, 10 blanks, one clear | Apple VideoToolbox encodes a moving synthetic map at 25 fps. The session accepts Annex B access units and decodes the received bytes. The two display paths must agree pixel for pixel. Each accepted card has at least 94% bright-pixel mask intersection over union with its uncompressed reference, no output below the banner and a size within budget. |
 | Software I420 cover | All 42,900 positions matched | The software player’s colour conversion at each intended source position matches the 286-column crop. A separate greyscale card produces the same BGRA and planar result. |
-| [Encoder comparison](../vendor/hudplus/src/reference.c) | 59 of 59 byte-identical | One marker, two solid images, 48 deterministic stress images, four secondary turn cards and four independently recognized banner cards match HUD Plus. An independent decoder recovers every source pixel. |
+| [Encoder comparison](../vendor/hudplus/src/reference.c) | 6,059 of 6,059 byte-identical | One marker, two solid images, 48 deterministic stress images, four secondary turn cards, four recognized banners and 6,000 generated owner-report cases. Independently decoded pixels also matched. |
+| [Display handoff](../tests/display_handoff.hpp) | 51 takeover and invalidation cases plus queue, paired-owner and timing tests | Test a separate consumer timer, loss of display ownership, wrong destination or step, stale callbacks, cancellation, delayed handoff and independent expiry. |
+| [Standard results](WINDOW_REVIEW.md#read-the-results) | 95 generated observations at fixed times | 56 visual matches, four blanks including initial checks, 25 dated reminders and 10 map-only previews. No phone, live stream or driving claim. |
 | Reference marker | 2,408 compressed bytes plus 10 envelope bytes | The total of 2,418 matches the published test length. This is a reconstructed pattern. The original captured payload was unavailable for a byte comparison. |
 | Simulated card sequence | 21 → 22 → 21 → 22 → clear | All four uploads match the checked encoder. Each full image precedes its visibility change. Both image slots clear. |
 | [Reply tests](../tests/bench.c) | 11 reply cases and 25 state-change checks passed | A timely delayed result works. Changes to layout, ownership or readiness are rechecked before promotion. Either incorrect surface byte, nonzero status, wrong segment, incomplete result, late result, silence, refusal, wrong sender and cancellation prevent promotion. |
@@ -170,6 +173,21 @@ The separate publish job has no checkout. It checks the current `main` revision 
 | [Cockpit](COCKPIT.md) | Six BMW tiles, My Vehicle, shortcuts, driver view and comparison | Both HUD layouts use the same rendered frames and preserve the display handoff. Chrome verifies the download and offline navigation. |
 
 The lab uses st1ng’s fake MOST link. The simulated backends accept only `state-lab` and `state-upstream` under the temporary working directory. Unknown and missing directory names fail before any state file is opened. The fallback link constructor aborts. The Makefile has no vehicle or network driver. The runner screens the host executables for selected networking and process-creation imports with `nm`. The import screen only covers the symbols on its list. The QNX guard is a host compiler test and makes no statement about a real SDK.
+
+## Recognition stress tests
+
+Run `make -j 4 check-recognition` on macOS with the same fonts used by the local holdout tests. It prints aggregate CSV. The extended sweeps are separate from the required coverage run. The ordinary and U-turn regressions in `make window-test` still run in CI.
+
+| Suite | Test result on the development Mac |
+| --- | --- |
+| [Distance and glyphs](../tests/recognition_matrix.cpp) | 25,236 generated frames, 3,993 exact, 21,243 withheld, zero wrong in the scored groups. Controls with indistinguishable labels are reported separately. |
+| [U-turns](../tests/recognition_uturn.cpp) | All 324 clean pairs matched. All 2,268 damaged pairs were withheld. |
+| [Negative controls](../tests/recognition_negatives.cpp) | 21,932 generated frames, 1,151 exact and 20,781 withheld. Includes Cyrillic units, lost decimals, erased first digits, unsupported symbols and mixed layouts. |
+| Occlusion with independently known units | 22,620 frames, 2,750 exact, 19,870 withheld, zero wrong in that sweep. |
+
+For a deliberate unfiltered challenge, run `build/recognition_negatives --occlusion` after building the suite. This **exits 1** because 24 damaged miles labels looked like metres. In 20 of them the remaining pixels were identical to the clean metre label. With `--occlusion --known-family`, the test supplies the correct group independently and rejects those 24 results. It never uses the displayed symbol to infer the group. Both simulator profiles require confirmation of this setting. [The window test](../tests/window_app.mm) covers exact, cropped and restarted streams. An incorrect selection, an untested font or a different layout may still produce an error. The low-level raw parser has no independent unit evidence. The Mac app calls `f15_visual_begin` before checking native samples.
+
+A blank can mean a correct rejection or a missed turn. These stress cases deliberately include damage and unsupported inputs. They do not measure live accuracy. A matching pair of redrawn, frozen images cannot establish an active route.
 
 ## Reproducing fixtures
 

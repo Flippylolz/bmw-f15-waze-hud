@@ -108,8 +108,8 @@ void menu() {
 }
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app { return YES; }
-- (void)windowWillMiniaturize:(NSNotification *)notification { [self privacyStop:nil]; }
-- (void)applicationWillHide:(NSNotification *)notification { [self privacyStop:nil]; }
+- (void)windowWillMiniaturize:(NSNotification *)notification { [self discard:@"Window minimized"]; }
+- (void)applicationWillHide:(NSNotification *)notification { [self discard:@"Reviewer hidden"]; }
 - (void)windowWillClose:(NSNotification *)notification { [self privacyStop:nil]; }
 - (void)applicationWillTerminate:(NSNotification *)notification {
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
@@ -118,7 +118,7 @@ void menu() {
 
 - (void)resetReader {
     _expires = 0;
-    f15_visual_reset(&_review);
+    f15_visual_begin(&_review, _trial.units == f15standard::Units::metric);
     std::memset(_pixels, 0, sizeof _pixels);
 }
 
@@ -155,9 +155,17 @@ void menu() {
     [_panel message:@"Results cleared" detail:@"No previous readings are available."];
 }
 
-- (void)privacyStop:(id)sender {
+- (void)discard:(NSString *)title {
     [self detach];
     [self forget:nil];
+    [_panel message:title detail:@"Review stopped and past readings cleared. Start a new test to continue."];
+}
+
+- (void)privacyStop:(NSNotification *)notice {
+    if ([notice.name isEqual:NSWorkspaceWillSleepNotification]) [self discard:@"Mac went to sleep"];
+    else if ([notice.name isEqual:NSWorkspaceScreensDidSleepNotification]) [self discard:@"Display went to sleep"];
+    else if ([notice.name isEqual:NSWorkspaceSessionDidResignActiveNotification]) [self discard:@"Mac session inactive"];
+    else [self discard:@"Review closed"];
 }
 
 - (void)readings:(id)sender {
@@ -237,7 +245,22 @@ void menu() {
         case F15WindowEffect:
             [_panel message:@"Video effect started" detail:@"An effect may change the picture. End the effect and select the window again."];
             break;
-        default: // Revoked or an unknown end reason. Forget the session.
+        case F15WindowDeclined:
+            [_panel message:@"Sharing declined" detail:@"No further pictures will be checked. Try a demo without sharing."];
+            break;
+        case F15WindowUserStop:
+            [_panel message:@"Sharing stopped" detail:@"Sharing ended through the macOS controls. Choose a window to start again."];
+            break;
+        case F15WindowSystemStop:
+            [_panel message:@"macOS ended sharing" detail:@"The system stopped this stream. Make sure the simulator is visible and select it again."];
+            break;
+        case F15WindowNoSource:
+            [_panel message:@"Source unavailable" detail:@"macOS lost the selected window. Check the simulator before sharing again."];
+            break;
+        case F15WindowConnection:
+            [_panel message:@"Capture link lost" detail:@"macOS reported a capture connection error. Select the main simulator window again."];
+            break;
+        default: // Revoked or an unknown end reason. Drop all callbacks.
             [_panel message:@"Sharing ended" detail:@"The selection or access changed. Choose the window again to resume."];
             break;
     }
@@ -279,30 +302,51 @@ void menu() {
         return;
     }
     [_panel source:@"Sharing one window" active:YES];
-    _accepted = w == F15_WINDOW_WIDTH && h == F15_WINDOW_HEIGHT;
+    if (_source.simulatorWindow) {
+        _accepted = NO;
+        [_panel area:_spec adjustable:NO];
+        [_panel offerUnits:f15standard::matches(w, h, scale)];
+        return;
+    }
+    // The pinned generated fixture has a known metric card.
+    [self nativeArea];
+}
+
+- (void)nativeArea {
+    [self resetReader];
+    _accepted = _spec.width == F15_WINDOW_WIDTH && _spec.height == F15_WINDOW_HEIGHT;
     _acceptedAfter = _now();
     [_panel area:_spec adjustable:!_accepted];
     if (_accepted) [_panel message:@"Waiting for pictures" detail:@"Keep the selected window visible. Two fresh pictures are needed."];
-    else if (_source.simulatorWindow && f15standard::matches(w, h, scale)) [_panel offerStandard];
     else [_panel message:@"Set the image area" detail:@"Exclude the toolbar and borders. Apply the offsets before checking a turn."];
 }
 
 - (void)manual:(id)sender {
-    if (_panel.manual.hidden) return;
+    if (_panel.manual.hidden || ![self selectUnits]) return;
     [_panel source:@"Sharing one window" active:YES];
-    [_panel area:_spec adjustable:YES];
+    [self nativeArea];
     [_panel message:@"Manual area" detail:@"Use this only for an original 1440 × 540 image. Set the offsets and apply the area."];
 }
 
 - (void)confirmUnits:(id)sender {
     const NSInteger choice = _panel.units.selectedSegment;
-    _panel.standard.enabled = choice == 0 || choice == 1;
+    _panel.manual.enabled = _panel.standard.enabled = choice == 0 || choice == 1;
+}
+
+- (BOOL)selectUnits {
+    [self confirmUnits:nil];
+    if (_panel.standard.hidden || !_panel.standard.enabled) return NO;
+    _trial.units = _panel.units.selectedSegment == 0 ? f15standard::Units::metric : f15standard::Units::imperial;
+    return YES;
 }
 
 - (void)testStandard:(id)sender {
-    [self confirmUnits:nil];
-    if (_panel.standard.hidden || !_panel.standard.enabled) return;
-    _trial.units = _panel.units.selectedSegment == 0 ? f15standard::Units::metric : f15standard::Units::imperial;
+    if (![self selectUnits]) return;
+    if (!f15standard::matches(_spec.width, _spec.height, _spec.scale)) {
+        [_panel source:@"Sharing one window" active:YES];
+        [self nativeArea];
+        return;
+    }
     _accepted = YES;
     _spec.x = f15standard::originX;
     _spec.y = f15standard::originY;

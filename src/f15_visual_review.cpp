@@ -47,6 +47,13 @@ void f15_visual_reset(f15_visual_review *s) {
     if (s) std::memset(s, 0, sizeof *s);
 }
 
+void f15_visual_begin(f15_visual_review *s, int metric) {
+    if (!s) return;
+    f15_visual_reset(s);
+    s->check_units = 1;
+    s->metric = metric;
+}
+
 f15_visual_result f15_visual_tick(f15_visual_review *s, uint64_t now) {
     if (!advance(s, now)) return clear_candidate(s, F15_VISUAL_INVALID);
     return current(*s);
@@ -65,6 +72,8 @@ f15_visual_result f15_visual_push(f15_visual_review *s, uint64_t now,
         f15card::Reading next = {};
         if (!f15card::read_banner(bgrx, F15_VISUAL_WIDTH, F15_VISUAL_HEIGHT, F15_VISUAL_WIDTH * 4, next))
             return clear_candidate(s, F15_VISUAL_BLANK);
+        if (s->check_units && !f15card::matches_unit(next.unit, s->metric))
+            return clear_candidate(s, F15_VISUAL_UNIT_CONFLICT);
         if (s->direction != next.direction || s->layout != next.layout || s->unit != next.unit ||
             std::memcmp(s->digits, next.digits, sizeof s->digits)) {
             clear_candidate(s, F15_VISUAL_WAITING);

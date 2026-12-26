@@ -210,6 +210,27 @@ static void readyCases() {
 }
 
 static void streamCases() {
+    // Nothing from the error description is sent to the view. A code
+    // from an unrelated domain must not match.
+    const auto report = [](NSErrorDomain domain, NSInteger code, F15WindowEnd expected) {
+        start(); stream.started(nil); drain();
+        NSError *e = [NSError errorWithDomain:domain code:code
+            userInfo:@{NSLocalizedDescriptionKey:@"arbitrary text"}];
+        [stream.delegate stream:(SCStream *)stream didStopWithError:e];
+        checkEnd(expected);
+    };
+    report(@"test", SCStreamErrorUserDeclined, F15WindowInterrupted);
+    report(SCStreamErrorDomain, SCStreamErrorUserDeclined, F15WindowDeclined);
+    report(SCStreamErrorDomain, SCStreamErrorUserStopped, F15WindowUserStop);
+    if (@available(macOS 15.0, *))
+        report(SCStreamErrorDomain, SCStreamErrorSystemStoppedStream, F15WindowSystemStop);
+    for (auto code : {SCStreamErrorNoWindowList, SCStreamErrorNoDisplayList, SCStreamErrorNoCaptureSource})
+        report(SCStreamErrorDomain, code, F15WindowNoSource);
+    for (auto code : {SCStreamErrorFailedApplicationConnectionInvalid,
+                      SCStreamErrorFailedApplicationConnectionInterrupted,
+                      SCStreamErrorFailedNoMatchingApplicationContext})
+        report(SCStreamErrorDomain, code, F15WindowConnection);
+    report(SCStreamErrorDomain, SCStreamErrorInternalError, F15WindowInterrupted);
     start();
     emit(stream.output); assert(!frames);
     stream.started(failure()); checkEnd(F15WindowFailed); assert(!starts);

@@ -102,6 +102,10 @@ def assemble():
         require(b"_f15_banner_provider_" + symbol in library)
     for symbol in (b"open", b"push", b"tick", b"stop"):
         require(b"_f15_maneuver_" + symbol in library)
+    for symbol in (b"open", b"offer", b"take", b"tick", b"stop"):
+        require(b"_f15_display_" + symbol in library)
+    for symbol in (b"open", b"push", b"take", b"tick", b"stop"):
+        require(b"_f15_owner_" + symbol in library)
     require(("const build = '" + build + "';").encode() in data["cockpit.html"])
     for body in (*programs, library):
         for marker in (os.fsencode(ROOT), b"/Users/", b"/private/var/", b"__llvm_prf", b"__asan_",

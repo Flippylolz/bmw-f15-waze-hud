@@ -36,6 +36,7 @@ struct Trial {
     Row rows[capacity]{};
     unsigned size = 0, pictures = 0, confirmed = 0, reminders = 0, maps = 0;
     unsigned expiries = 0, restarts = 0, unlisted = 0, conflicts = 0;
+    unsigned lastMs = 0, maxGap = 0;
     f15standard::Units units = f15standard::Units::metric;
     bool separate = false, demo = false;
 
@@ -73,6 +74,8 @@ struct Trial {
         }
         const unsigned at = unsigned(session.last - session.start);
         const unsigned delay = unsigned(session.clock - session.last);
+        if (pictures > 1) maxGap = std::max(maxGap, at - lastMs);
+        lastMs = at;
         // Keep five-second test intervals separate even for identical cues.
         if (size && !separate && rows[size-1].to / 5000 == at / 5000 &&
             rows[size-1].outcome.key() == sample.key()) {

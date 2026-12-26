@@ -7,6 +7,7 @@
 
 static f15_card card;
 static f15_maneuver_session route;
+static f15_display monitor;
 static unsigned char blank[F15_CARD_HEIGHT * F15_CARD_STRIDE];
 
 /* Synthetic owner observations, entirely independent of the visible banner. */
@@ -14,19 +15,64 @@ static void maneuvers(f15_maneuver_direction direction, uint32_t distance_m) {
     f15_maneuver_sample f = {{91,3,200,202,1,1,F15_MANEUVER_AVAILABLE},
                              201,1,direction,distance_m};
     f15_provider_result r;
+    f15_display_status status = {{91,3,200,204,1,1,F15_MANEUVER_AVAILABLE},7,1};
+    f15_display_ticket ticket;
+    assert(f15_display_open(&monitor,199,91,3,7));
     assert(f15_maneuver_open(&route,200,91,3));
     r = f15_maneuver_push(&route,203,&f);
     assert(r.display.event == F15_READ_NONE && !r.display.bgra && r.wake_ms == 1400);
+    r = f15_display_offer(&monitor,204,&status,&route,&ticket);
+    assert(r.display.clear && !ticket.route_ms && !r.display.bgra);
     f.status.route_ms += 10;
     f.observed_ms += 10;
     f.status.priority_ms += 10;
     r = f15_maneuver_push(&route,213,&f);
     assert(r.display.event == F15_READ_BITMAP && r.display.bgra && r.display.expires_ms == 1410);
+    status.owner.route_ms = 213;
+    status.owner.priority_ms = 214;
+    r = f15_display_offer(&monitor,214,&status,&route,&ticket);
+    assert(ticket.route_ms == 210 && !r.display.bgra && r.wake_ms == 1410);
+    status.owner.route_ms = 215;
+    status.owner.priority_ms = 216;
+    r = f15_display_take(&monitor,216,&status,ticket);
+    assert(r.display.bgra && r.display.bgra != route.card.surface && r.wake_ms == 1410);
     f.status.priority = F15_MANEUVER_WARNING;
-    r = f15_maneuver_tick(&route,214,&f.status);
+    r = f15_maneuver_tick(&route,217,&f.status);
     assert(r.display.event == F15_READ_YIELD && r.display.clear && !r.display.bgra);
     r = f15_maneuver_stop(&route,F15_READ_END);
     assert(r.display.event == F15_READ_CLOSED && r.display.clear);
+    status.owner.priority = F15_MANEUVER_WARNING;
+    r = f15_display_tick(&monitor,217,&status);
+    assert(r.display.event == F15_READ_YIELD && r.display.clear && !r.wake_ms);
+    assert(f15_display_stop(&monitor,F15_READ_END).display.event == F15_READ_CLOSED);
+}
+
+static void paired_owner(void) {
+    static f15_owner owner;
+    f15_owner_ticket ticket;
+    f15_maneuver_sample f = {{101,8,110,112,1,1,F15_MANEUVER_AVAILABLE},
+                             111,1,F15_MANEUVER_UTURN_LEFT,120};
+    f15_display_status d = {{101,8,113,114,1,1,F15_MANEUVER_AVAILABLE},77,1};
+    f15_provider_result r;
+    assert(f15_owner_open(&owner,100,101,8,77));
+    r = f15_owner_push(&owner,114,&f,&d,&ticket);
+    assert(r.display.clear && !ticket.session && !r.display.bgra && r.wake_ms==1310);
+    f.status.route_ms+=10;
+    f.observed_ms+=10;
+    f.status.priority_ms+=10;
+    d.owner.route_ms+=10;
+    d.owner.priority_ms+=10;
+    r = f15_owner_push(&owner,124,&f,&d,&ticket);
+    assert(r.display.event==F15_READ_NONE && !r.display.bgra && r.wake_ms==1320);
+    assert(ticket.session==101 && ticket.generation==8 && ticket.display.destination==77);
+    d.owner.route_ms=129;
+    d.owner.priority_ms=130;
+    r = f15_owner_take(&owner,130,&d,ticket);
+    assert(r.display.bgra && r.display.event==F15_READ_BITMAP && r.display.expires_ms==1320);
+    d.owner.priority=F15_MANEUVER_WARNING;
+    r = f15_owner_tick(&owner,131,&d);
+    assert(r.display.event==F15_READ_YIELD && r.display.clear && !r.display.bgra);
+    assert(f15_owner_stop(&owner,F15_READ_END).display.event==F15_READ_CLOSED);
 }
 
 int main(void) {
@@ -43,5 +89,6 @@ int main(void) {
     maneuvers(F15_MANEUVER_RIGHT,40);
     maneuvers(F15_MANEUVER_UTURN_LEFT,120);
     maneuvers(F15_MANEUVER_UTURN_RIGHT,120);
+    paired_owner();
     return 0;
 }

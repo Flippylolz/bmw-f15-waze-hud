@@ -312,7 +312,7 @@ def run():
             members = command("ar", "-t", str(archive), capture=True).splitlines()
             require([m for m in members if not m.startswith("__.SYMDEF")] ==
                     ["f15_carplay_host.o", "f15_6wa.o", "f15_receiver_reader.o",
-                     "f15_receiver_writer.o", "f15_provider.o", "f15_card.o", "f15_banner_provider.o",
+                     "f15_receiver_writer.o", "f15_provider.o", "f15_card.o", "f15_delivery.o", "f15_banner_provider.o",
                      "f15_mac_decoder.o"], "unexpected SDK member")
             redraw = stage / "build" / "redraw"
             (redraw / "fixtures").mkdir(parents=True)

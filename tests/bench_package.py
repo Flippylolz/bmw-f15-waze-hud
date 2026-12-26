@@ -58,6 +58,8 @@ def check_script():
                            ("libf15_carplay.a", b"f15_window"),
                            ("libf15_carplay.a", missing(b"_f15_banner_provider_finish")),
                            ("libf15_carplay.a", missing(b"_f15_maneuver_tick")),
+                           ("libf15_carplay.a", missing(b"_f15_display_take")),
+                           ("libf15_carplay.a", missing(b"_f15_owner_take")),
                            ("f15-card", corrupt), ("f15-receiver", corrupt), ("f15-card", swapped),
                            ("libf15_carplay.a", b"/private/var/"), (archive.name, b"other")):
         def altered(file):

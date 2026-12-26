@@ -1,5 +1,15 @@
 # Change log
 
+## Standard Dashboard, U-turns and display handoff · 2026-12-26
+
+This is a local Mac and bench candidate. No vehicle release is included.
+
+- The [24-second demo](docs/WINDOW_REVIEW.md#replay-automatic-day-and-night) includes dark Dashboard and full-screen U-turns. Standard now checks explicit widget cards and rejects mixed layouts. All simulator sessions require a fixed unit group, including manual crops. The table after Stop groups redacted readings, delays, blanks and reminders. It stays in memory.
+- The reviewer distinguishes stream and session interruptions without retaining error text. It checks the selected window’s owner before capture. The signed synthetic companion is bound to the reviewer by its code hashes. Offline demos need macOS 14 or newer. Sharing requires 15.2 or newer.
+- Narrowed acceptance for hidden decimals and first digits. Added [recognition stress tests](docs/VERIFICATION.md#recognition-stress-tests) and a separate control where damaged miles can look like metres.
+- Added [independent owner reports and display checks](docs/WAZE_F15.md#check-a-maneuver-without-a-visible-banner). Generated ordinary and U-turn pairs cover both sides and 1–1,500 m. The paired owner retires the source and consumer together on cancellation or loss of authority. A fresh route and display check is required after queueing. The simulated consumer withdraws after 1,200 ms even if the source stalls.
+- Improved [Mac startup and rollback](docs/BENCH_INSTALL.md) with local signature checks, a lock covering preparation and supervised execution, and a way to abandon a verified staged switch. These protections apply to the Mac kit.
+
 ## Automatic appearance and Dashboard review · 2026-12-23
 
 - Added an 18-second [day and night demo](docs/WINDOW_REVIEW.md#replay-automatic-day-and-night) that runs without sharing. Standard fills in the map area automatically. The native manual area remains available.

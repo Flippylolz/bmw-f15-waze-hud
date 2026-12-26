@@ -15,7 +15,12 @@ typedef NS_ENUM(NSInteger, F15WindowEnd) {
     F15WindowRevoked,      // The window, selection or permission changed.
     F15WindowInactive,     // The stream became inactive.
     F15WindowInterrupted,  // ScreenCaptureKit reported a stream error.
-    F15WindowEffect        // An effect may alter the pixels.
+    F15WindowEffect,       // An effect may alter the pixels.
+    F15WindowUserStop,     // The system picker or sharing menu ended capture.
+    F15WindowSystemStop,   // macOS ended the stream.
+    F15WindowNoSource,     // macOS lost the selected source.
+    F15WindowConnection,   // The app or capture service link changed.
+    F15WindowDeclined      // This sharing request was declined.
 };
 
 typedef void (^F15WindowReady)(uint32_t width, uint32_t height, double scale);

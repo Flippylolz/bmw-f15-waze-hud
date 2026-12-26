@@ -287,19 +287,26 @@ NSImage *rendered(const uint8_t *bgra) {
     self.needsDisplay = YES;
 }
 
-- (void)offerStandard {
-    _standard.hidden = _manual.hidden = NO;
+- (void)offerUnits:(BOOL)standard {
+    _standard.hidden = NO;
+    _standard.title = standard ? @"Test Standard" : @"Use these units";
+    _manual.hidden = !standard;
     _example.hidden = _choose.hidden = YES;
-    [self standardArea];
+    if (standard) [self standardArea];
+    _offsets.hidden = YES;
     _units.selectedSegment = -1;
-    _standard.enabled = NO;
+    _manual.enabled = _standard.enabled = NO;
     _units.hidden = NO;
     _automatic.hidden = YES;
     _areaTitle.stringValue = @"Waze distance units";
     _cropHint.stringValue = @"Match the setting in Waze. Wrong units can make miles look like metres.";
     [self showStandard:f15standard::Display{} now:0];
-    [self message:@"Standard display found"
-           detail:@"Select the units Waze uses, then choose Test Standard for a 30-second review."];
+    if (standard)
+        [self message:@"Standard display found"
+               detail:@"Select the units Waze uses, then choose Test Standard for a 30-second review."];
+    else
+        [self message:@"Check Waze units"
+               detail:@"Select the units Waze uses. Continue only with an original 1440 × 540 image."];
 }
 
 - (void)startStandard:(BOOL)example {
@@ -454,6 +461,9 @@ NSImage *rendered(const uint8_t *bgra) {
         case F15_VISUAL_STALE:
             [self message:@"Late picture" detail:@"The picture arrived too late or out of order. The preview has cleared."];
             break;
+        case F15_VISUAL_UNIT_CONFLICT:
+            [self message:@"Check Waze units" detail:@"The label conflicts with your selection. Check the image or restart with the correct units."];
+            break;
         default: // An invalid or failed observation must always withdraw the picture.
             [self message:@"Review stopped" detail:@"The picture or clock could not be verified. Choose the window again."];
             break;
@@ -525,8 +535,9 @@ NSImage *rendered(const uint8_t *bgra) {
         1+first/limit, (trial.size+limit-1)/limit, trial.size];
     _footnote.stringValue = trial.unlisted
         ? [NSString stringWithFormat:@"%u extra frames included only in totals. Starting a new test clears the readings.", trial.unlisted]
-        : [NSString stringWithFormat:@"%@   ·   Unit conflicts %u   ·   Stream starts %u   ·   Groups split at changes and every 5 s.",
-           trial.units == Units::metric ? @"m / km" : @"ft / yd / mi", trial.conflicts, trial.restarts];
+        : [NSString stringWithFormat:@"%@   ·   Unit conflicts %u   ·   Stream starts %u   ·   Last picture %.2f s   ·   Longest gap %u ms",
+           trial.units == Units::metric ? @"m / km" : @"ft / yd / mi", trial.conflicts, trial.restarts,
+           trial.lastMs / 1000., trial.maxGap];
     for (unsigned i = 0; i < limit; ++i) {
         auto row = _rows[i];
         if (first+i >= trial.size) {
