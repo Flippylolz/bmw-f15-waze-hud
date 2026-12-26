@@ -615,13 +615,16 @@ void numeral_shapes() {
     assert(numeral_shape('4',glyph) && numeral_shape('.',glyph));
     hole(14,26);
     assert(numeral_shape('9',glyph) && !numeral_shape('0',glyph));
+    assert(numeral_shape('9',glyph,true) && !numeral_shape('6',glyph,true));
     assert(!numeral_shape('5',glyph) && numeral_shape('4',glyph));
     hole(38,50);
     assert(numeral_shape('8',glyph) && !numeral_shape('3',glyph));
     block(14,26,1);
     assert(numeral_shape('6',glyph) && !numeral_shape('0',glyph));
+    assert(numeral_shape('6',glyph,true) && !numeral_shape('9',glyph,true));
     hole(14,50);
     assert(numeral_shape('0',glyph) && !numeral_shape('8',glyph));
+    assert(!numeral_shape('6',glyph,true) && !numeral_shape('9',glyph,true));
     // Break the left stroke. A pocket connected to the outside is open.
     for(int x=1;x<10;++x) glyph[x*h+23]=0;
     assert(!numeral_shape('0',glyph) && numeral_shape('3',glyph));
@@ -637,6 +640,23 @@ void numeral_shapes() {
     auto sliver=centre;
     for(int y=47;y<55;++y) { sliver[h+y]=0; sliver[y]=1; }
     assert(numeral_shape('1',sliver) && !numeral_shape('1',sliver,true));
+
+    // A clipped four may retain a solid stem and a projecting crossbar.
+    std::vector<unsigned char> four(12*h,0);
+    for(int y=6;y<56;++y) for(int x=5;x<9;++x) four[x*h+y]=1;
+    assert(numeral_shape('1',four,true));
+    auto gap=four;
+    for(int x=0;x<12;++x) gap[x*h+36]=0;
+    assert(!numeral_shape('1',gap,true));
+    for(int y=36;y<41;++y) for(int x=9;x<12;++x) four[x*h+y]=1;
+    assert(numeral_shape('1',four) && !numeral_shape('1',four,true));
+
+    // A seven needs a flat top, unlike the rounded crown of a two.
+    std::vector<unsigned char> seven(24*h,0);
+    for(int y=8;y<51;++y) for(int x=0;x<24;++x) seven[x*h+y]=y<13 || x>=18;
+    assert(numeral_shape('7',seven,true));
+    for(int y=8;y<10;++y) for(int x=0;x<9;++x) seven[x*h+y]=0;
+    assert(numeral_shape('7',seven) && !numeral_shape('7',seven,true));
 
     // A six carries ink near its right edge through the middle.
     std::vector<unsigned char> six(24*h,0);
@@ -656,6 +676,12 @@ void numeral_shapes() {
             // The centre arm of a three ends partway across the glyph.
             for(int y=25;y<39;++y) for(int x=0;x<17;++x)
                 stroke[x*h+y]=x>=7 && y>=29 && y<=35;
+            // A three also turns inward on the right, unlike a clipped nine.
+            for(int y=8;y<56;++y) if(y<28 || y>35)
+                for(int x=21;x<24;++x) stroke[x*h+y]=1;
+            auto straight=stroke;
+            for(int y=28;y<36;++y) for(int x=21;x<24;++x) straight[x*h+y]=1;
+            assert(numeral_shape('3',straight) && !numeral_shape('3',straight,true));
             for(int edge:{4,14}) {
                 auto damaged=stroke;
                 for(int y=29;y<=35;++y) for(int x=0;x<17;++x) damaged[x*h+y]=x>=edge;

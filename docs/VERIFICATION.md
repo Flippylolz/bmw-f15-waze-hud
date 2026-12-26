@@ -195,10 +195,17 @@ Run `make -j 4 check-recognition` on macOS with the same fonts used by the local
 
 | Suite | Test result on the development Mac |
 | --- | --- |
-| [Distance and glyphs](../tests/recognition_matrix.cpp) | 25,236 generated frames, 3,993 exact, 21,243 withheld, zero wrong in the scored groups. Controls with indistinguishable labels are reported separately. |
+| [Distance and glyphs](../tests/recognition_matrix.cpp) | 25,236 generated frames, 3,981 exact, 21,255 withheld, zero wrong in the scored groups. Controls with indistinguishable labels are reported separately. |
 | [U-turns](../tests/recognition_uturn.cpp) | All 324 clean pairs matched. All 2,268 damaged pairs were withheld. |
 | [Negative controls](../tests/recognition_negatives.cpp) | 21,932 generated frames, 1,151 exact and 20,781 withheld. Includes Cyrillic units, lost decimals, erased first digits, unsupported symbols and mixed layouts. |
-| Occlusion with independently known units | 22,620 frames, 2,750 exact, 19,870 withheld, zero wrong in that sweep. |
+| Occlusion with independently known units | 22,620 frames, 2,747 exact, 19,873 withheld, zero wrong in that sweep. |
+| [Partially hidden digits](../tests/recognition_covered.cpp) | Five generated Standard Dashboard labels. Of 50 covered variants, 15 were exact and 35 were withheld. No wrong readings. Four of five clean controls and two of five faint-edge controls were exact. |
+
+Compared with the reader tested on the iPhone at `5a8d224`, the stricter Standard checks withheld 12 more correct readings in the distance suite and three in the known-unit sweep. All five wrong confirmations in the short covered-digit regression became blanks. Two correct covered readings were also lost.
+
+To stress the reader further, run `build/recognition_covered 2296133` or `build/recognition_covered 915633712 --four-corners` after building the suite. A positive 32-bit seed generates 5,400 metric labels using 12 local fonts. Each separable label gets ten partial masks. The original distribution omits the lower right and samples the lower left twice. The four-corner mode samples corners equally and allows repeated digits. Exact counts vary with rasterization. A missing font stops the run.
+
+Exact counts describe a single reading. The short regression repeats all 60 inputs with advancing timestamps and requires the first sample to wait, the second to confirm a correct reading and blanks to remain unconfirmed. Seeded runs repeat only wrong readings to check whether they could be confirmed. The program fails on any wrong reading, missing sample, empty control group or absence of either correct readings or blanks in the covered group. It saves no images. These tests are separate from live phone trials and the deterministic CI coverage gate.
 
 For a deliberate unfiltered challenge, run `build/recognition_negatives --occlusion` after building the suite. This **exits 1** because 24 damaged miles labels looked like metres. In 20 of them the remaining pixels were identical to the clean metre label. With `--occlusion --known-family`, the test supplies the correct group independently and rejects those 24 results. It never uses the displayed symbol to infer the group. Both simulator profiles require confirmation of this setting. [The window test](../tests/window_app.mm) covers exact, cropped and restarted streams. An incorrect selection, an untested font or a different layout may still produce an error. The low-level raw parser has no independent unit evidence. The Mac app calls `f15_visual_begin` before checking native samples.
 

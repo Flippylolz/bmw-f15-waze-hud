@@ -85,6 +85,12 @@ On the measured Standard Dashboard, the card can move up 75 window pixels as the
 
 If the view is moving, partially covered, cancelled or uncertain, count a displayed old instruction as stale. A complete loss of a character can create a different, perfectly legible distance. A clean-looking result or a small number of blanks does not prove that the correct maneuver was chosen. Always compare independently with Waze while parked.
 
+### Experimental checks for partially hidden distances
+
+The Standard simulator reader now checks the strokes and enclosed spaces in the distance digits. For example, a damaged slashed zero once changed **270 m** to **276 m**. The surviving loop was at the top, where a six should be open. The reader now withholds that card. These checks can discard an uncertain reading but cannot fill in a missing digit. They also withhold some genuine distances.
+
+This experiment applies to the Mac Standard profile only. The [generated checks](VERIFICATION.md#recognition-stress-tests) include both light and dark cards. The connected iPhone test below used the earlier reader. The stricter checks still need a separate live comparison before replacing it. The native 1440 × 540 profile is unchanged.
+
 ### Automatic appearance
 
 The reader checks the brightness of the map separately from the contrast of the card. A black card can sit on a light map. The sun and moon indicate **Light map** and **Dark map**. **Day / night** means there is too little evidence to label the map. No switch, location permission, time zone or phone setting change is needed. Waze documents its [automatic dark-mode options](https://support.google.com/waze/answer/13772684?hl=en).
