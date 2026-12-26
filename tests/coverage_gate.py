@@ -23,7 +23,7 @@ BINS = ("lab", "most", "profiles", "card", "fixturegen", "card_faults", "fixture
         "carplay_host", "carplay_host98", "arbiter_compat", "receiver_reader", "receiver_writer",
         "provider", "vehicle_guidance", "mac_decoder", "f15-receiver", "receiver_faults",
         "read_banner", "banner_geometry", "v6f1", "card_distance", "waze_flow", "waze_flow_faults",
-        "waze_card_faults", "f15-card", "banner_provider", "banner_owner_session", "owner_watchdog", "owner_trace",
+        "waze_card_faults", "f15-card", "banner_provider", "banner_owner_session", "owner_watchdog", "owner_trace", "owner_model",
         "visual_review", "standard", "window_sample", "window_source", "window_app", "window_fixture")
 
 

@@ -106,6 +106,8 @@ f15_provider_result f15_display_offer(f15_display *d, uint64_t now,
     d->queued_until = feed->card.deadline_ms;
     ticket->destination = d->destination;
     ticket->route_ms = d->last_offer_ms;
+    ticket->session = d->session;
+    ticket->generation = d->generation;
     return schedule(d, r);
 }
 
@@ -114,6 +116,7 @@ f15_provider_result f15_display_take(f15_display *d, uint64_t now,
     f15_provider_result r = f15_display_tick(d, now, status);
     if (f15_read_terminal(r.display.event)) return r;
     if (!d->queued_until || ticket.destination != d->destination ||
+        ticket.session != d->session || ticket.generation != d->generation ||
         ticket.route_ms != d->last_offer_ms || d->route_ms <= d->queued_at ||
         d->priority_ms != now)
         return f15_display_stop(d, F15_READ_REVOKED);
@@ -190,14 +193,15 @@ f15_provider_result f15_owner_push(f15_owner *o, uint64_t now,
     memset(ticket, 0, sizeof *ticket);
     if (!o) return withdraw(F15_READ_CLOSED);
     f15_provider_result r = f15_maneuver_push(&o->producer, now, sample);
-    f15_display_ticket pending = {0,0};
+    f15_display_ticket pending = {0,0,0,0};
     if (!f15_read_terminal(r.display.event))
         r = f15_display_offer(&o->consumer, now, status, &o->producer, &pending);
     r = paired(o, now, status, r);
     if (o->consumer.queued_until) {
-        ticket->session = o->consumer.session;
-        ticket->generation = o->consumer.generation;
-        ticket->display = pending;
+        ticket->session = pending.session;
+        ticket->generation = pending.generation;
+        ticket->display.destination = pending.destination;
+        ticket->display.route_ms = pending.route_ms;
     }
     return r;
 }
@@ -211,7 +215,7 @@ f15_provider_result f15_owner_tick(f15_owner *o, uint64_t now,
 f15_provider_result f15_owner_take(f15_owner *o, uint64_t now,
         const f15_display_status *status, f15_owner_ticket ticket) {
     if (!o) return withdraw(F15_READ_CLOSED);
-    if (ticket.session != o->consumer.session || ticket.generation != o->consumer.generation)
-        ticket.display.destination = 0;
-    return paired(o, now, status, f15_display_take(&o->consumer, now, status, ticket.display));
+    const f15_display_ticket pending = {ticket.display.destination, ticket.display.route_ms,
+                                        ticket.session, ticket.generation};
+    return paired(o, now, status, f15_display_take(&o->consumer, now, status, pending));
 }

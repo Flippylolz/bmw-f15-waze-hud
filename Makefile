@@ -147,7 +147,7 @@ $(D)/src/f15_banner_provider.o $(D)/src/f15_delivery.o $(D)/tests/banner_provide
 $(D)/tests/owner_trace.o: tests/owner_trace.c
 	@mkdir -p $(@D)
 	@$(CC) $(COMMON) -std=c99 -pedantic-errors -MMD -MP -c $< -o $@
-$(D)/banner_owner_session $(D)/owner_watchdog $(D)/owner_trace: $(D)/%: $(D)/tests/%.o $(D)/libf15_carplay.a
+$(D)/banner_owner_session $(D)/owner_watchdog $(D)/owner_trace $(D)/owner_model: $(D)/%: $(D)/tests/%.o $(D)/libf15_carplay.a
 	@$(CXX) $(COMMON) $^ -o $@
 $(D)/f15-receiver: $(D)/tools/receiver.o $(D)/libf15_carplay.a $(D)/src/f15_recovery_file.o $(BENCH_HUD)
 	@$(CXX) $(COMMON) $(BENCH_SIGN) $^ $(MAC_FRAMEWORKS) -o $@
@@ -157,13 +157,13 @@ $(D)/receiver_faults: $(D)/tests/receiver_faults.o $(D)/libf15_carplay.a $(D)/sr
 	@$(CXX) $(COMMON) $^ $(MAC_FRAMEWORKS) -o $@
 receiver: $(D)/f15-receiver
 .PHONY: check-owner-trace
-check-owner-trace: $(D)/owner_trace
+check-owner-trace: $(D)/owner_trace $(D)/owner_model
+	@LLVM_PROFILE_FILE="$(D)/profraw/owner_model-%m-%p.profraw" $(D)/owner_model
 	@python3 -I -B tests/owner_trace.py $(D) docs/OWNER_TRACE.md
-receiver-test: receiver $(D)/receiver_faults $(D)/mac_decoder $(D)/card $(D)/replay $(D)/banner_owner_session $(D)/owner_watchdog $(D)/owner_trace
+receiver-test: receiver $(D)/receiver_faults $(D)/mac_decoder $(D)/card $(D)/replay $(D)/banner_owner_session $(D)/owner_watchdog check-owner-trace
 	@python3 -I -B tests/run.py $(D) --receiver
 	@python3 -I -B tests/banner_owner_session.py $(D)
 	@python3 -I -B tests/owner_watchdog.py $(D)
-	@python3 -I -B tests/owner_trace.py $(D) docs/OWNER_TRACE.md
 
 # The Mac window is visual-only. It links no receiver, vehicle interface or
 # route owner. The kit for an authorized source contains no window capture.

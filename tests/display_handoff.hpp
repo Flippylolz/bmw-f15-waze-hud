@@ -228,6 +228,40 @@ static f15_maneuver_sample report(uint64_t at,unsigned step=1) {
             at+1,step,F15_MANEUVER_UTURN_LEFT,120};
 }
 
+static void display_restart() {
+    // Recycle destination and sample time to isolate the connection and
+    // route identities. A late completion must not consume the new slot.
+    for (unsigned change=1;change<=3;++change) {
+        queued();
+        const auto late=ticket;
+        empty(f15_display_stop(&consumer,F15_READ_EOF),F15_READ_EOF);
+        empty(f15_maneuver_stop(&producer,F15_READ_EOF),F15_READ_EOF);
+        auto s=current(base+30);
+        const auto session=s.owner.session+(change&1);
+        const auto generation=s.owner.generation+(change&2);
+        assert(f15_display_open(&consumer,base,session,generation,epoch));
+        assert(f15_maneuver_open(&producer,base,session,generation));
+        for (unsigned delta:{10u,20u}) {
+            auto f=report(base+delta);
+            auto d=current(base+delta+4);
+            f.status.session=d.owner.session=session;
+            f.status.generation=d.owner.generation=generation;
+            f.direction=F15_MANEUVER_UTURN_RIGHT;
+            auto r=f15_maneuver_push(&producer,base+delta+3,&f);
+            assert(!f15_read_terminal(r.display.event));
+            r=f15_display_offer(&consumer,base+delta+4,&d,&producer,&ticket);
+            assert(!f15_read_terminal(r.display.event) && !r.display.bgra);
+        }
+        assert(ticket.destination==late.destination && ticket.route_ms==late.route_ms);
+        assert(ticket.session==session && ticket.generation==generation);
+        s.owner.session=session;
+        s.owner.generation=generation;
+        empty(f15_display_take(&consumer,base+30,&s,late),F15_READ_REVOKED);
+        cleared();
+        empty(f15_maneuver_stop(&producer,F15_READ_REVOKED),F15_READ_REVOKED);
+    }
+}
+
 static f15_provider_result send(uint64_t at,unsigned step=1) {
     auto sample=report(at,step);
     auto status=current(at+4,step);
@@ -484,6 +518,7 @@ static void run() {
     lifetime();
     vetoes();
     malformed();
+    display_restart();
     paired_stop();
     paired_step_clocks();
     paired_lifetime();

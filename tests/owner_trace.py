@@ -137,7 +137,13 @@ def probe(run):
     t = run(denied + "30 H open -\n" + report(40) + report(50) + check(54, "UL120")
             + "60 H end -\n", 1)
     assert t["sessions"] == 2 and t["H"]["rejected"] == t["H"]["local"] == 1
-    for stop in ("warning", "bmw", "cancel", "revoke", "disconnect", "error", "end"):
+    # Even a short competing overlay ends the session. There must be a
+    # fresh visible baseline before a hidden change can qualify again.
+    t = run(h + "41 H occupied -\n42 H open -\n" + update + "70 H end -\n", 1, strict)
+    assert t["occupied"] == t["H"]["local"] == 1 and not t["hidden_changes"]
+    assert t["sessions"] == 2 and not t["warning"] and not t["bmw"]
+    run(pair + "22 H occupied -\n" + check(24, "UL120"), 2)
+    for stop in ("warning", "bmw", "occupied", "cancel", "revoke", "disconnect", "error", "end"):
         for prefix in (first, pair, live):
             t = run(prefix + f"30 H {stop} -\n31 H open -\n" + report(40) + check(44, "-")
                     + report(50) + check(54, "UL120") + "60 H end -\n")

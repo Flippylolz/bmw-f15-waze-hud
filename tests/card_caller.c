@@ -22,7 +22,7 @@ static void maneuvers(f15_maneuver_direction direction, uint32_t distance_m) {
     r = f15_maneuver_push(&route,203,&f);
     assert(r.display.event == F15_READ_NONE && !r.display.bgra && r.wake_ms == 1400);
     r = f15_display_offer(&monitor,204,&status,&route,&ticket);
-    assert(r.display.clear && !ticket.route_ms && !r.display.bgra);
+    assert(r.display.clear && !ticket.route_ms && !ticket.session && !ticket.generation && !r.display.bgra);
     f.status.route_ms += 10;
     f.observed_ms += 10;
     f.status.priority_ms += 10;
@@ -32,6 +32,7 @@ static void maneuvers(f15_maneuver_direction direction, uint32_t distance_m) {
     status.owner.priority_ms = 214;
     r = f15_display_offer(&monitor,214,&status,&route,&ticket);
     assert(ticket.route_ms == 210 && !r.display.bgra && r.wake_ms == 1410);
+    assert(ticket.session == 91 && ticket.generation == 3 && ticket.destination == 7);
     status.owner.route_ms = 215;
     status.owner.priority_ms = 216;
     r = f15_display_take(&monitor,216,&status,ticket);

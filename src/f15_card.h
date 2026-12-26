@@ -133,7 +133,8 @@ f15_provider_result f15_maneuver_stop(f15_maneuver_session *, uint32_t reason);
    One outstanding bitmap. No threads, transport, drawing or car access.
    Use one serialized owner, one clock and static or heap storage.
    Open the consumer before collecting the first source observation.
-   Retire both ends on a terminal result. Report monitor events even
+   Forward a stop to both ends immediately. A producer stop alone
+   cannot notify a separate consumer. Report monitor events even
    when no source samples arrive. Use fresh nonzero identities
    after a restart, reroute or destination change. Never copy live state. */
 typedef struct {
@@ -142,7 +143,7 @@ typedef struct {
 } f15_display_status;
 
 typedef struct {
-    uint64_t destination, route_ms;
+    uint64_t destination, route_ms, session, generation;
 } f15_display_ticket;
 
 typedef struct {
@@ -191,7 +192,7 @@ typedef struct {
 } f15_owner;
 typedef struct {
     uint64_t session, generation;
-    f15_display_ticket display;
+    struct { uint64_t destination, route_ms; } display;
 } f15_owner_ticket;
 
 int f15_owner_open(f15_owner *, uint64_t now_ms, uint64_t session,

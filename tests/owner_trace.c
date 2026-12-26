@@ -1,5 +1,5 @@
 /* Offline semantic qualification only. No capture, pixel export, files or transport.
-   MS D|F|H open|cancel|end|disconnect|revoke|warning|bmw|error -
+   MS D|F|H open|cancel|end|disconnect|revoke|warning|bmw|occupied|error -
    MS D|F|H tick|check REF STEP ROUTE
    MS D|F|H report REF STEP ROUTE SAMPLE SRC_STEP SRC_ROUTE OBSERVED PRIORITY
    REF is an independent annotation. SAMPLE is the owner's original report.
@@ -23,7 +23,7 @@ static struct { const char *name; uint32_t reason; unsigned count; } stops[] = {
     {"cancel", F15_READ_END, 0}, {"end", F15_READ_END, 0},
     {"disconnect", F15_READ_EOF, 0}, {"revoke", F15_READ_REVOKED, 0},
     {"warning", F15_READ_YIELD, 0}, {"bmw", F15_READ_FACTORY, 0},
-    {"error", F15_READ_IO_ERROR, 0}
+    {"occupied", F15_READ_YIELD, 0}, {"error", F15_READ_IO_ERROR, 0}
 };
 #define STOPS (sizeof stops / sizeof stops[0])
 

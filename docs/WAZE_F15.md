@@ -71,7 +71,7 @@ Use the [paired owner](../src/f15_delivery.c) for the Mac SDK handoff. The [inst
 
 The [process test](../tests/owner_watchdog.cpp) compares clearing at expiry with scheduling an earlier withdrawal. The 50 ms reserve in the example is an experiment on a Mac. Establish a budget for the actual display path before deployment. No timer in this library can supervise a hung application. A physical implementation needs a watchdog outside the consumer and independent proof of takeover, expiry and recovery on matching hardware.
 
-The separate `f15_display_*` and `f15_maneuver_*` operations remain available for isolated component tests. Stopping a producer alone does not notify a separate consumer. The paired API handles this lifetime in one operation. See [the C caller](../tests/card_caller.c) for a complete generated sequence and [the handoff tests](../tests/display_handoff.hpp) for interrupted transfers.
+The separate `f15_display_*` and `f15_maneuver_*` operations remain available for isolated component tests. Forward every stop or terminal result to both endpoints immediately. Stopping a producer alone leaves a separate consumer unaware of the stop. Use fresh identities on restart. A standalone ticket binds the destination, original route observation, connection and route generation. Keep it opaque and discard it after one use. The paired API handles both endpoints in one operation. See [the C caller](../tests/card_caller.c) for a complete generated sequence and [the handoff tests](../tests/display_handoff.hpp) for interrupted transfers.
 
 ## Replay two recorded samples
 
