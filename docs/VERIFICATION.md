@@ -39,7 +39,7 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | `make check-arm` | Compile the menu interface and C99 and C++98 CarPlay callers for freestanding ARMv7 EABI. Checks sizes and offsets. These are relocatable objects only. |
 | `make turn-lib` | Build the [portable turn archive](PORTABLE_TURNS.md) from C99 and C++98 sources without the vendor tree or a host generator. |
 | `make check-turn-core` | Check isolated C99 and C++98 clients and compare the [portable turn library](#compact-turn-check) against 6,000 complete reference images and the independent ownership model. |
-| `make check-background` | Exercise both [independent Waze paths](BACKGROUND.md), expiry, source changes and the dedicated instruction reader. |
+| `make check-background` | Exercise both [background paths](BACKGROUND.md), independent confirmation, expiry, source changes and 4,893 numeral erasures. |
 | `make check-pilot-process` | Interrupt a disposable [pilot host](#one-use-trial) on a Mac. SQLite is used only by the test. |
 | `make background-kit` / `make check-background-kit` | Create the portable [source ZIP](BACKGROUND_KIT.md) or test isolated rebuilds, contents and repeatability. |
 | `make check-arm-background-link` | Statically link the two background tests and both portable turn clients for ARMv7 Linux. |
@@ -75,6 +75,8 @@ The [portable turn archive](PORTABLE_TURNS.md) links the [common confirmation an
 - Only generated inputs are accepted by these tests. The standalone archive, clients and ARM binaries stay outside both Mac packages. No supported vehicle provider, QNX build, hardware timer or display transport is implied.
 
 ### One-use trial
+
+The [parked worksheet test](../tests/parked.test.cjs) checks the result for all 7,200 combinations of display and observations, including the distinction between an update behind Spotify and a change first seen on return.
 
 The [background model](../tests/background_model.c) predicts the outcomes of 12,500 generated operations on both input paths. It checks display retirement, pending ticket identity and 500 final vetoes. Alternating the order at overlapping expiry boundaries protects a newer update when the previous image must clear.
 

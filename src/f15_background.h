@@ -57,7 +57,7 @@ typedef struct {
 /* Keep the original value alongside each callback. Never recreate it
    from the latest readback. A zero revision means no eligible picture.
    The ticket is single use. Discard it on a newer push, step change,
-   expiry or stop. Taking a superseded ticket terminates the subscription.
+   its own expiry or stop. Taking a superseded ticket ends the subscription.
    A timer cannot make a picture ready. */
 typedef struct {
     uint64_t session, generation, destination, binding, revision;
