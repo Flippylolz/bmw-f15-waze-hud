@@ -2,6 +2,8 @@
 
 `libf15_turns.a` accepts explicit maneuver reports from a caller and returns a borrowed 286 × 150 BGRA surface for local tests. It can operate without a picture of the center screen. Whether Waze supplies usable reports behind another app remains unverified. This library has no phone connection, vehicle service, installer, display driver or independent timer. [Vehicle installation remains blocked](TARGET_READINESS.md).
 
+For a host receiving either explicit reports or independent instruction pictures, use the [background subscription](BACKGROUND.md#portable-subscription) and [source kit](BACKGROUND_KIT.md). The turn-only archive below remains available to hosts that do not need a picture reader.
+
 ## Build and link
 
 Run these commands from the repository root with GNU Make, a C99 compiler, a C++98 compiler and an archiver. The Makefile uses a POSIX shell and common Unix file utilities. The compilers must support the C99 fixed-width integer headers in both languages and the warning, dependency and floating-point flags in the [Makefile](../Makefile).
