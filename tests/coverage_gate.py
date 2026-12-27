@@ -25,7 +25,7 @@ BINS = ("lab", "most", "profiles", "card", "fixturegen", "card_faults", "fixture
         "read_banner", "banner_geometry", "v6f1", "card_distance", "waze_flow", "waze_flow_faults",
         "waze_card_faults", "f15-card", "banner_provider", "banner_owner_session", "owner_watchdog", "display_isolation", "owner_trace", "owner_model",
         "turn_client", "turn_client98", "turn_match", "turn_model", "turn_atlas",
-        "background", "instruction_reader",
+        "background", "instruction_reader", "background_model",
         "visual_review", "standard", "window_sample", "window_source", "window_app", "window_fixture")
 
 

@@ -205,8 +205,9 @@ check-turn-core: check-turn-clients $(D)/turn_rows.hpp $(D)/turn_match $(D)/turn
 # A separate card subscription must never become part of the window reader.
 # Link these archives in order. The turn-only build has no OCR dependency.
 BG_LIB = $(D)/libf15_background.a
-BG_CLIENTS = $(D)/background $(D)/instruction_reader
-.PHONY: background-lib check-background background-kit check-background-kit
+BG_TESTS = background instruction_reader background_model
+BG_CLIENTS = $(addprefix $(D)/,$(BG_TESTS))
+.PHONY: background-lib check-background background-kit check-background-kit check-pilot-process
 background-kit: audit
 	@python3 -I -B tools/background_kit.py
 check-background-kit:
@@ -217,14 +218,19 @@ $(BG_LIB): $(BG_OBJECTS)
 $(BG_OBJECTS): $(D)/turns/%.o: src/%.c
 	@mkdir -p $(@D)
 	@$(CC) $(TURN_COMMON) -std=c99 -pedantic-errors -MMD -MP -c $< -o $@
-$(D)/tests/background.o $(D)/tests/instruction_reader.o: $(D)/tests/%.o: tests/%.c
+$(addprefix $(D)/tests/,$(addsuffix .o,$(BG_TESTS) pilot_process)): $(D)/tests/%.o: tests/%.c
 	@mkdir -p $(@D)
 	@$(CC) $(TURN_COMMON) -std=c99 -pedantic-errors -MMD -MP -c $< -o $@
 $(BG_CLIENTS): $(D)/%: $(D)/tests/%.o $(BG_LIB) $(TURN_LIB)
 	@$(CC) $(TURN_COMMON) $(TURN_LDFLAGS) $^ -lm -o $@
 check-background: $(BG_CLIENTS)
-	@set -e; for t in background instruction_reader; do LLVM_PROFILE_FILE="$(D)/profraw/$$t-%m-%p.profraw" $(D)/$$t; done
+	@set -e; for t in $(BG_TESTS); do LLVM_PROFILE_FILE="$(D)/profraw/$$t-%m-%p.profraw" $(D)/$$t; done
 	@echo 'Checked supervised starts, independent Waze subscription, card reader, priority and withdrawal.'
+# Only the disposable host fixture links SQLite. No storage code in the kit.
+$(D)/pilot_process: $(D)/tests/pilot_process.o $(BG_LIB) $(TURN_LIB)
+	@$(CC) $(TURN_COMMON) $(TURN_LDFLAGS) $^ -lsqlite3 -lm -o $@
+check-pilot-process: $(D)/pilot_process
+	@python3 -I -B tests/pilot_process.py $<
 # A source-only qualification client. Exercise the public C interface,
 # independent monitor and display ticket, with no platform capture or I/O backend.
 $(D)/tests/owner_trace.o: tests/owner_trace.c
@@ -343,6 +349,7 @@ ci: ci-macos preview-browser
 ci-macos:
 	@$(MAKE) check-arm
 	@$(MAKE) check-arm-link
+	@$(MAKE) check-pilot-process
 	@$(MAKE) -j 4 D=build-memory SAN=1 verify receiver window-test
 	@$(MAKE) -j 4 D=build-memory SAN=1 receiver-test
 	@$(MAKE) -j 4 video bench-package window-test

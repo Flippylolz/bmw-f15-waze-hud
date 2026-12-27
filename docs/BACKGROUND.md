@@ -31,6 +31,8 @@ The separate cluster window showed no content in these checks, including during 
 
 ## Portable subscription
 
+For an initial supervised trial use the [one-use guard](PILOT.md). The host must verify the image and consume a fresh scoped approval before opening. It must still be able to withdraw the trial independently. The public low-level open call is for a trusted provider and isolated tests. It cannot police a separate launcher.
+
 Run `make check-background` for the two input paths or [build the source kit](BACKGROUND_KIT.md) to test them outside the repository. The [C99 example](../tests/background.c) models both an ordinary right turn and a new U-turn with a decreasing distance while the center screen is absent. It also supplies 62 trip-only updates with planned directions and verifies that none can draw.
 
 - Use a single authorized binding for **either** explicit reports **or** a dedicated dark view. Report the actual app, source role, dimensions, unit family, active step, route generation, session, destination and ownership at each callback. Do not reuse identities after a route or source change. Supply a separate route and priority observation even when pictures stop arriving.

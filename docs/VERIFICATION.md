@@ -40,6 +40,7 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | `make turn-lib` | Build the [portable turn archive](PORTABLE_TURNS.md) from C99 and C++98 sources without the vendor tree or a host generator. |
 | `make check-turn-core` | Check isolated C99 and C++98 clients and compare the [portable turn library](#compact-turn-check) against 6,000 complete reference images and the independent ownership model. |
 | `make check-background` | Exercise both [independent Waze paths](BACKGROUND.md), expiry, source changes and the dedicated instruction reader. |
+| `make check-pilot-process` | Interrupt a disposable [pilot host](#one-use-trial) on a Mac. SQLite is used only by the test. |
 | `make background-kit` / `make check-background-kit` | Create the portable [source ZIP](BACKGROUND_KIT.md) or test isolated rebuilds, contents and repeatability. |
 | `make check-arm-background-link` | Statically link the two background tests and both portable turn clients for ARMv7 Linux. |
 | `make check-arm-card-link` | Also link the full renderer with C99 and C++98 clients and the generated Waze flow for ARMv7 Linux. |
@@ -73,6 +74,14 @@ The [portable turn archive](PORTABLE_TURNS.md) links the [common confirmation an
 - The [C99 and C++98 clients](../tests/card_caller.c) link with the C driver. [Every direction from 1 through 1,500 metres](../tests/turn_match.cpp) must match the full reference surface byte for byte, with two distinct observations, a fresh display decision, a scheduled retirement and handback to BMW. The [independent owner model](../tests/owner_model.cpp) also runs against the archive.
 - Only generated inputs are accepted by these tests. The standalone archive, clients and ARM binaries stay outside both Mac packages. No supported vehicle provider, QNX build, hardware timer or display transport is implied.
 
+### One-use trial
+
+The [background model](../tests/background_model.c) predicts the outcomes of 12,500 generated operations on both input paths. It checks display retirement, pending ticket identity and 500 final vetoes. Alternating the order at overlapping expiry boundaries protects a newer update when the previous image must clear.
+
+Run `make check-pilot-process` on macOS with the standard SQLite headers, library and Python module. The [supervisor test](../tests/pilot_process.py) starts fresh processes against a private, disposable ledger. It kills its own [fixture](../tests/pilot_process.c) at five boundaries including before and after the database commit. It also changes the approved digest or revokes the grant while a request is in flight. All eight competing processes must pass their initial check together. Exactly one can spend the grant and open a subscription. No other process may start using the same spent grant. For an interrupted request before commit, the supervisor explicitly withdraws the unused grant.
+
+These are real local processes and synthetic approvals. The test makes no claim about survival across loss of storage power, authentication of a vehicle package, automatic startup or removal on actual hardware. The separate [pilot contract](PILOT.md) requires the deployed supervisor to handle those responsibilities.
+
 ### Late display changes
 
 Run `make build/waze_flow && build/waze_flow`. The [paired owner test](../tests/display_handoff.hpp) refreshes a turn every half second, then queues another picture while the old one is still valid. At 21 seconds on a simulated clock, the next operation is a source update, a monitor check or final presentation. Each operation must withdraw both pictures when the destination changes, becomes unknown or loses permission. A late callback with the original permission restored must fail. In three controls with unchanged ownership, the delivered pixels must match the initial nonblank turn. A new source update replaces the pending picture. Each deadline must still derive from the accepted observation, never from delivery time.
@@ -93,7 +102,7 @@ CI checks caller layout with Clang and links fifteen static test executables for
 - Three link the [card renderer](../src/f15_card.cpp) with both [SDK clients](../tests/card_caller.c) and the [generated Waze flow](../tests/waze_flow.cpp). These include the independent owner path. The renderer retains C++ exceptions so it can retire a failing reader at the C interface.
 - Two link the [portable archive](PORTABLE_TURNS.md) to C99 and C++98 clients using the C linker. Run `make check-arm-turn-link` for these two alone. The full 6,000-image comparison runs on the host.
 
-- Two exercise [background guidance](BACKGROUND.md) and its [separate instruction reader](../tests/instruction_reader.c). Both use generated observations. Test assertions stay enabled in optimized ARM builds.
+- Two exercise [background guidance](BACKGROUND.md), the supervised trial and the [separate instruction reader](../tests/instruction_reader.c). Both use generated observations. Test assertions stay enabled in optimized ARM builds.
 
 For optional execution, use a trusted local Docker engine with Buildx and working `linux/arm/v7` support. The selected `default` or `desktop-linux` context must use an existing local Unix socket. Run `make check-arm-run`. Only the fifteen programs enter the build context. The build starts from scratch and runs the tests as an unprivileged user with networking disabled. It leaves local build cache and publishes no image. A missing runtime or unsupported architecture fails the target. No change to Docker is required for the normal CI suite.
 

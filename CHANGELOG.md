@@ -2,6 +2,7 @@
 
 ## Testing a second Waze source · 2026-12-27
 
+- The [supervised trial](docs/PILOT.md) requires an external host to verify the exact package and spend one authorization before opening the subscription. The [process test](docs/VERIFICATION.md#one-use-trial) exercises interruption, revocation and competing starts. A vehicle launcher still needs separate verification.
 - The [phone comparison](docs/BACKGROUND.md) separates updates under Spotify from changes first seen on return. A visible Waze Stop now has a regression covering all 16 observed groups in both generated appearances.
 - The [background library](src/f15_background.h) accepts an authorized current maneuver or a dedicated instruction picture without using the foreground window. It clears on loss of authority and rechecks the owner after queuing. The dark instruction reader withholds ambiguous digits. Its alternate-screen input is experimental.
 - The [source kit](docs/BACKGROUND_KIT.md) packages the reader, C99 and C++98 clients and a [portable renderer](docs/PORTABLE_TURNS.md) separately from the Mac apps. Vehicle support still requires an authorized live provider, target runtime, proof of display ownership and recovery on matching hardware.
