@@ -8,6 +8,7 @@
 #undef main
 #include "window_drawing.hpp"
 #include "window_doubles.hpp"
+#include "idle_map.hpp"
 static bool simulator, badReading;
 
 @interface TestApp : NSApplication
@@ -88,7 +89,7 @@ void snapshot(NSView *view, NSString *name) {
 
 void input(uint32_t w, uint32_t h, NSInteger status, uint32_t x = 0, uint32_t y = 0,
            bool card = true, F15WindowFrame deliver = receive, uint64_t captured = now,
-           const uint8_t *drawing = nullptr, CGFloat scale = 2) {
+           const uint8_t *drawing = nullptr, CGFloat scale = 2, bool idle = false) {
     const size_t stride = w*4 + 56;
     std::vector<uint8_t> pixels(stride*h, 0x80);
     if (drawing && w == 1520) {
@@ -106,6 +107,12 @@ void input(uint32_t w, uint32_t h, NSInteger status, uint32_t x = 0, uint32_t y 
         f15card_test::Banner frame;
         for (size_t i = 0; i < 540; ++i)
             std::memcpy(&pixels[(i+y)*stride+4*x], frame.data()+i*5760, 5760);
+    }
+    if (idle) {
+        assert(w == 1520 && h == 1416);
+        idle_test::Canvas c{pixels.data(),stride,true};
+        c.house();
+        c.glass(1420,779,26);
     }
     CVPixelBufferRef pb;
     CMVideoFormatDescriptionRef desc;
@@ -151,6 +158,27 @@ void standardController(TestController *app) {
     };
     [app testStandard:nil]; // A hidden action cannot change review mode.
     [app manual:nil];
+    // Permission may be pending without a single stream callback. A
+    // late notification must not unlock an expired or replacement test.
+    const auto originalClock = now;
+    now = 0; [app choose:nil]; now = originalClock;
+    assert(!attached && [p.heading.stringValue isEqual:@"Clock unavailable"]);
+    [app choose:nil]; now += 119999; [app tick:nil];
+    assert(attached && !p.picture.image && [p.heading.stringValue isEqual:@"Choose one window"]);
+    F15WindowReady oldReady = ready;
+    ++now; [app tick:nil];
+    assert(!attached && p.results.hidden && [p.heading.stringValue isEqual:@"No window received"]);
+    [app choose:nil];
+    oldReady(1520,1416,2);
+    assert(attached && p.units.hidden && !p.counts[0].integerValue);
+    now += 120000; ready(1520,1416,2);
+    assert(!attached && [p.heading.stringValue isEqual:@"No window received"]);
+    [app choose:nil]; --now; [app tick:nil]; ++now;
+    assert(!attached && [p.heading.stringValue isEqual:@"No window received"]);
+    [app choose:nil]; now += 119999; ready(1520,1416,2);
+    ++now; [app tick:nil];
+    assert(attached && !p.units.hidden);
+    [app stop:nil];
     for (auto spec : {f15_window_spec{1521,1416,2,0,0}, {1520,1415,2,0,0}, {1520,1416,1,0,0}}) {
         [app choose:nil];ready(spec.width,spec.height,spec.scale);
         assert(!p.standard.hidden && [p.standard.title isEqual:@"Use these units"]);
@@ -431,6 +459,102 @@ void standardController(TestController *app) {
     select();
     assert(!p.units.hidden && p.units.selectedSegment==0);
     [app stop:nil];
+    // A real Stop in Waze can leave idle controls over an old card.
+    // Unlike an app switch this wipes history without stopping sharing.
+    select(); [app testStandard:nil];
+    picture.example(4000);
+    push(); push();
+    assert(p.picture.image && [p.layout.stringValue isEqual:@"Full screen"]);
+    now += 170;
+    input(1520,1416,SCFrameStatusComplete,0,0,false,receive,now,picture.v,2,true);
+    assert(attached && !p.picture.image && [p.heading.stringValue isEqual:@"Turn cleared"]);
+    assert([p.picture.accessibilityLabel isEqual:@"Blank windshield preview"]);
+    assert([p.counter.stringValue isEqual:@"0 of 2"]);
+    snapshot(p,@"IdleMap");
+    now += 1800; [app tick:nil];
+    assert(!p.picture.image && !p.counts[4].integerValue);
+    push(); assert(!p.picture.image && [p.counter.stringValue isEqual:@"1 of 2"]);
+    push(); assert(p.picture.image);
+    [app stop:nil];
+    [app readings:nil];
+    history = (F15ResultsPanel *)app.window.contentView;
+    assert([history.rows[2][2].stringValue isEqual:@"Idle layout"]);
+    assert([history.rows[2][4].stringValue isEqual:@"—"]);
+    assert([history.summary.stringValue containsString:@"3 blank"] &&
+           [history.summary.stringValue containsString:@"0 reminders"]);
+    [app back:nil];
+    // macOS can suspend the same shared window while choosing units.
+    // A resume is bounded and cannot reopen or extend a test.
+    const auto pause = [&] { input(1520,1416,SCFrameStatusSuspended); };
+    // Neither a manual crop of Standard nor another simulator size
+    // may use Standard's resume logic, even before the first picture.
+    select(); [app manual:nil];
+    assert(p.units.hidden && p.apply.enabled);
+    pause();
+    assert(!attached && !p.picture.image && [p.heading.stringValue isEqual:@"Sharing suspended"]);
+    [app choose:nil]; ready(1440,540,2);
+    assert(!p.units.hidden);
+    input(1440,540,SCFrameStatusSuspended);
+    assert(!attached && !p.picture.image && [p.heading.stringValue isEqual:@"Sharing suspended"]);
+    select(); pause();
+    assert(attached && !p.picture.image && [p.heading.stringValue isEqual:@"Updates paused"]);
+    assert(!p.manual.enabled && p.standard.enabled);
+    [app manual:nil]; assert(!p.units.hidden);
+    const auto suspendedAt = now;
+    now += 1600;
+    for (auto stamp : {suspendedAt-1, suspendedAt, now-F15_VISUAL_AGE_MS, now+1}) {
+        input(1520,1416,SCFrameStatusComplete,0,0,false,receive,stamp,picture.v);
+        assert(attached && !p.manual.enabled && [p.heading.stringValue isEqual:@"Updates paused"]);
+    }
+    push();
+    assert([p.heading.stringValue isEqual:@"Standard display found"] && p.manual.enabled);
+    assert(!p.counts[0].integerValue && p.units.selectedSegment == 0);
+    pause(); [app testStandard:nil];
+    const auto started = now;
+    push(0);
+    assert(attached && !p.picture.image && [p.heading.stringValue isEqual:@"Updates paused"]);
+    push(); assert(!p.picture.image);
+    push(); assert(p.picture.image);
+    pause(); assert(attached && !p.picture.image && [p.counter.stringValue isEqual:@"0 of 2"]);
+    input(1520,1416,SCFrameStatusStarted);
+    now += 600;
+    input(1520,1416,SCFrameStatusIdle);
+    [app tick:nil];
+    assert([p.heading.stringValue isEqual:@"Updates paused"]);
+    input(1520,1416,SCFrameStatusComplete,0,0,false,receive,now-600,picture.v);
+    assert([p.heading.stringValue isEqual:@"Updates paused"] && p.counts[0].integerValue == 2);
+    push(); assert(!p.picture.image && [p.counter.stringValue isEqual:@"1 of 2"]);
+    push(); assert(p.picture.image && p.counts[0].integerValue == 4);
+    now = started + 29800;
+    pause(); now += 200; [app tick:nil];
+    assert(!attached && [p.heading.stringValue isEqual:@"30-second check finished"]);
+    select(); pause();
+    now += 7999; pause(); assert(attached);
+    input(1520,1416,SCFrameStatusComplete,0,0,false,receive,now+1,picture.v);
+    assert(!p.manual.enabled && [p.heading.stringValue isEqual:@"Updates paused"]);
+    ++now; [app tick:nil];
+    assert(!attached && [p.heading.stringValue isEqual:@"Sharing suspended"]);
+    select(); [app testStandard:nil]; push(); push(); pause();
+    now += 7999;
+    input(1520,1416,SCFrameStatusComplete,0,0,false,receive,now-F15_VISUAL_AGE_MS,picture.v);
+    assert(attached && !p.picture.image && p.counts[0].integerValue == 3);
+    input(1520,1416,SCFrameStatusComplete,0,0,false,receive,now+1,picture.v);
+    assert(attached && p.counts[0].integerValue == 3 && [p.heading.stringValue isEqual:@"Updates paused"]);
+    ++now; [app tick:nil];
+    assert(!attached && [p.heading.stringValue isEqual:@"Sharing suspended"]);
+    select(); [app testStandard:nil]; push(); push(); pause();
+    push(8000);
+    assert(!attached && !p.picture.image && p.counts[0].integerValue == 2);
+    select(); pause();
+    ended(F15WindowUserStop);
+    assert(!attached && !p.picture.image && [p.heading.stringValue isEqual:@"Sharing stopped"]);
+    select(); pause(); --now; [app tick:nil];
+    assert(!attached && [p.heading.stringValue isEqual:@"Sharing suspended"]);
+    ++now;
+    select();
+    const auto savedClock = now;
+    now = 0; pause(); now = savedClock;
+    assert(!attached && [p.heading.stringValue isEqual:@"Sharing suspended"]);
     // The independently linked Standard implementation must reject a
     // faded symbol sliding over a previously confirmed, crisp other card.
     select();[app testStandard:nil];

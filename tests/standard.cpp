@@ -779,6 +779,98 @@ void automatic() {
               "and missing parts.");
 }
 
+// Recreate the 27 Dec change of state from the Mac review table. These
+// are synthetic readings, not captured images or a claim of OCR accuracy.
+// Only group endpoints were observed. Interpolate the samples in between.
+void stationarySwitch() {
+    auto u = full(Turn::uLeft, "120");
+    auto split = u;
+    split.card.widget = true;
+    const auto changed = full(Turn::right, "30", Turn::right);
+    const Reading hidden{}, mixed{{}, Trace::ambiguous};
+    struct Group { unsigned start, end, count; Reading input; Phase expected; };
+    const Group rows[] = {
+        {67,67,1,u,Phase::checking},
+        {234,4941,29,u,Phase::confirmed},
+        {5108,9981,30,hidden,Phase::history},
+        {10148,14835,29,hidden,Phase::history},
+        {15001,15001,1,hidden,Phase::history},
+        {15168,15168,1,u,Phase::history},
+        {15340,18858,22,u,Phase::confirmed},
+        {19025,19025,1,hidden,Phase::history},
+        {19192,19192,1,mixed,Phase::empty},
+        {19359,19359,1,split,Phase::checking},
+        {19526,19860,3,split,Phase::confirmed},
+        {20028,24882,30,split,Phase::confirmed},
+        {25050,26393,9,split,Phase::confirmed},
+        {26561,26729,2,hidden,Phase::history},
+        {26896,27064,2,hidden,Phase::history},
+        {27231,27397,2,hidden,Phase::history},
+        {27564,27564,1,changed,Phase::checking},
+        {27732,29907,14,changed,Phase::confirmed},
+    };
+    const uint64_t base = 100000;
+    session.begin(base);
+    unsigned history = 0, blank = 0;
+    for (const auto &row : rows) for (unsigned i=0; i<row.count; ++i) {
+        const auto at = base + row.start + (row.end-row.start)*i/std::max(1u,row.count-1);
+        session.push(at+2,at,row.input);
+        expect(row.expected);
+        if (row.expected == Phase::history) {
+            ++history;
+            assert(session.view.lastTurn == Turn::uLeft);
+            assert(session.view.seenAt == base + (row.start <= 15168 ? 4941 : row.start == 19025 ? 18858 : 26393));
+        } else if (row.expected == Phase::confirmed) {
+            assert(session.view.full.direction == (row.start == 27732 ? F15_VISUAL_RIGHT : F15_VISUAL_UTURN_LEFT));
+            assert(session.view.full.layout == (row.input.card.widget ? F15_VISUAL_DASHBOARD : F15_VISUAL_FULL));
+            assert(!strcmp(session.view.full.unit,"m"));
+            assert(!strcmp(session.view.full.digits,row.input.card.digits));
+            assert(session.view.then == row.input.card.then);
+        } else ++blank;
+    }
+    assert(session.checked == 179 && session.matches == 65 && session.widgets == 42);
+    assert(history == 68 && blank == 4 && !session.expired);
+    session.tick(base+30000);
+    expect(Phase::ended);
+}
+
+void idleAfterGuidance() {
+    const auto turn = full(Turn::right,"30",Turn::right);
+    const Reading path{{},Trace::rightJog};
+    Reading idle = turn; // even a legible old card must lose to idle controls
+    idle.idleLayout = true;
+    for (bool map : {false,true}) for (bool hidden : {false,true}) {
+        session.begin(10000);
+        auto first = map ? path : turn;
+        session.push(10170,10170,first);
+        session.push(10340,10340,first);
+        expect(map ? Phase::map : Phase::confirmed);
+        if (hidden) {
+            session.push(10510,10510,{});
+            expect(map ? Phase::oldMap : Phase::history);
+        }
+        session.push(10680,10680,idle);
+        expect(Phase::idleLayout);
+        assert(!session.expires && !session.turnAt && !session.mapAt && !session.view.seenAt);
+        assert(session.turn == Turn::none && session.map == Trace::absent);
+        assert(session.previous.card.turn == Turn::none && session.previous.map == Trace::absent);
+        session.push(10681,10680,turn);
+        expect(Phase::idleLayout);
+        session.tick(11900);
+        expect(Phase::idleLayout);
+        session.push(11990,11990,{});
+        expect(Phase::empty);
+        session.push(12160,12160,turn);
+        expect(Phase::checking);
+        session.push(12330,12330,turn);
+        expect(Phase::confirmed);
+        session.push(13700,12500,idle);
+        expect(Phase::late);
+        session.push(13870,13870,{});
+        expect(Phase::empty);
+    }
+}
+
 void sequence() {
     const auto turn = full(Turn::right, "30", Turn::left);
     auto simple = turn;
@@ -972,6 +1064,9 @@ int main() {
     expiryRecovery();
     demoReplay();
     appSwitch();
+    stationarySwitch();
+    idleAfterGuidance();
+    std::puts("Stationary replay passed. 179 observations, 68 reminders, 4 blanks. Idle layouts forget all cues.");
     checkDashboardCards();
     std::puts("Standard display passed. Card positions, split map, app switches, expiry and recovery.");
 }

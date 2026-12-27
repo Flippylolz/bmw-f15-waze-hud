@@ -40,7 +40,7 @@ Open **Review readings…** when it finishes. In the fixed-clock test, 95 pictur
 
 ## Test Standard with automatic day and night
 
-Apple's **Standard** and **Standard Instrument Cluster** presets can show an 800 × 480 CarPlay display on the Mac. The experimental reader supports the measured 760 × 708 point main window at 2×, or **1520 × 1416 window pixels**. Its CarPlay area is 1480 × 888 pixels beginning at (20, 124). The simulator controls must be visible. A second cluster window and the small Navigation panel have different layouts.
+Apple's **Standard**, **Standard Instrument Cluster** and **Standard Navigation** presets can show an 800 × 480 CarPlay display on the Mac. The experimental reader supports the measured 760 × 708 point main window at 2×, or **1520 × 1416 window pixels**. Its CarPlay area is 1480 × 888 pixels beginning at (20, 124). The simulator controls must be visible. A second cluster window and the small Navigation panel have different layouts.
 
 1. Connect the iPhone to your Mac and follow [Apple’s CarPlay Simulator instructions](https://developer.apple.com/documentation/carplay/testing-your-app-in-carplay-simulator). Leave appearance automatic. Use a disposable route. Select **Choose window…** and share only the main simulator window. Keep the two auxiliary windows out of the selection.
 2. Choose the units set in Waze, **m / km** or **ft / yd / mi**. No group is preselected. A cropped “mi” can look identical to “m”. Check the phone independently. The wrong choice can admit the wrong unit. Select **Test Standard**. The chosen group is fixed until Stop. A conflicting unit erases the live drawing and any reminder. The reader sets the region automatically and starts a 30-second countdown. If the choice is missing, verify the main window, simulator preset, toolbar and zoom. **Manual area…** is only for an original 1440 × 540 image.
@@ -73,9 +73,25 @@ Reminders, map outlines and checking states have no live cue. They can count as 
 | White arrow with a distance | Two advancing observations in the same layout agree on side, turn type, digits and units. The Standard reader accepts ordinary turns and explicit left or right U-turns. It checks two full-screen card positions and the regular and compact Dashboard widgets. Moving between widget positions requires a new pair. A second ordinary turn requires two matching full-screen observations. The widget never supplies a second turn. |
 | Purple path and cyan dot | Two pictures show a matching short lateral bend that continues forward near the position marker. This experimental drawing shows the shape only. The reader never turns the ETA, trip duration, path length or zoom into a maneuver distance. |
 | Amber **Last seen** or **Last map** | The picture has changed or the live match expired. A Mac-only reminder shows its age. The distance, follow-up turn and live preview buffer have cleared. Map shapes cannot renew the time on a full-screen turn. |
+| **Turn cleared** | The Standard window shows controls consistent with an idle map. The preview has dropped the previous arrow, distance, follow-up turn, map and reminders. The results table counts **Idle layout** as blank. |
 | Blank preview | No usable match, a conflict or an ended session. An explicit stop, lost stream, clock failure, window resize or session timeout removes all reminders. |
 
-A route cancellation can look identical to switching apps when only window pixels are available. An amber arrow cannot establish that Waze is still guiding. Press **Stop** when the route ends. The reviewer never sends these reminders to a vehicle.
+### Switching apps and stopping Waze
+
+When another app covers Waze, the reviewer drops the live distance. An amber reminder shows the age of an earlier observation. It never goes to a vehicle. Only two new matching observations can restore a live card.
+
+On the measured Standard display, the reviewer checks small groups of pixels for two ways that Waze can return to an idle map.
+
+- In full screen, look for the Home and Search controls together on the right. When the controller highlights one icon, its shape and surrounding ring must both match. The other icon must still be visible in its ordinary color.
+- On the split Dashboard, look for the blue Search symbol together with the lower position marker that appears when the ETA strip is gone. Search alone can appear during guidance. A destination suggestion can move the marker and delay the clear.
+
+The first fresh match clears the preview and all reminders, even if part of an old turn card is still visible. The additional pixels stay in the borrowed window buffer. Only the decision to withhold the picture leaves the check. No words or places are read by this check.
+
+These are visual clues. A similar screen can clear a valid reminder, and a different layout or a fully hidden map can conceal cancellation. If no map is visible, the Mac cannot tell whether the route ended. **Stop** in the reviewer immediately ends sharing and clears the preview. It leaves the past-readings table available. Choose **Clear** to discard that table.
+
+To check cancellation while parked, confirm a turn on the map, then use **Stop in Waze** while the reader is still running. Look for an empty preview and **Idle layout** in the readings. Switch away and return. A prior reminder must stay gone. Check an app switch without ending the route separately.
+
+For a separate metadata check, use **Standard Navigation** and the simulator's **Navigation** panel. A preset change can reconnect the phone. Resume guidance and verify the Waze card before judging the panel. See [Apple's CarPlay guide](https://developer.apple.com/download/files/CarPlay-Developer-Guide.pdf).
 
 ### Card changes and overlap
 
@@ -112,7 +128,7 @@ The [reader from PR #25](https://github.com/Flippylolz/bmw-f15-waze-hud/tree/6fe
 | Blank | 2 |
 | **Total** | **717** |
 
-During one continuous Dashboard segment the reference matched for 30 light, 77 dark and 31 light observations in sequence. A separate manual Stop cleared the preview and history. Restarting required fresh confirmation. This tested the Mac reviewer’s Stop control. Actual route cancellation and cable loss still need a live test.
+During one continuous Dashboard segment the reference matched for 30 light, 77 dark and 31 light observations in sequence. A separate manual Stop cleared the preview and history. Restarting required fresh confirmation. This tested the Mac reviewer’s Stop control. See the [later phone check](https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/docs/WAZE_SESSION.md#what-stop-clears) for Stop inside Waze. Physical cable loss still needs a live test.
 
 The 595 matches repeat one stationary instruction. The totals include screen switches and there was no independent route reference for every sample. They cannot establish an accuracy rate. Earlier diagnostics on the compact widget scored 522 of 525 observations in each of two trials. Those trials are separate from the table. Five supplied cards and one map-only example also passed replay. Those images informed the reader design.
 
@@ -120,7 +136,11 @@ The test did not establish accuracy on a moving route, a natural sunset, a new i
 
 ### If the test stops early
 
-Keep the status, elapsed time, last confirmed observation and the five counters. The reviewer distinguishes a blank display, suspended updates, a stopped or inactive stream, a changed selection, a video effect and a stream error. These events end the review even when the route continues on the phone. Start a fresh selection when the window is visible again. No screen-wide recording permission is needed for this test.
+**No window received** means the reviewer stopped waiting for macOS to finish opening a stream. The window request has a two-minute limit. This also protects against a late callback after the picker is gone. Check for **Sharing one window** and the unit choice to confirm the selection reached the reviewer. Highlighting a window alone may leave the request pending. No new picker opens automatically. The 30-second test starts separately after you confirm the area or choose **Test Standard**.
+
+For the measured Standard preset, **Updates paused** means macOS [suspended updates](https://developer.apple.com/documentation/screencapturekit/scframestatus/suspended) on the selected stream. Bring the main simulator window into view. The reviewer clears all arrows and reminders immediately and waits up to eight seconds for that same stream. A pause can happen during unit selection too. Only a fresh picture timestamped after the pause can resume the review. Repeated notices, delayed pictures and future timestamps cannot extend the wait. Two fresh, agreeing pictures are required after a pause. The 30-second test never gains extra time.
+
+A blank display, a stopped or inactive stream, a changed selection, a video effect, a stream error or a pause timeout ends the review even when the route continues on the phone. Keep the status, elapsed time, last confirmed observation and the counters. Select the window again to start a new review. No screen-wide recording permission is needed.
 
 ## Check an actual CarPlay layout
 
@@ -148,7 +168,7 @@ Keep only the Waze and iOS versions, light or dark appearance, layout, pixel dim
 
 ### When a test stops early
 
-Read the heading and, if available, **Review readings…**. [ScreenCaptureKit's stop callback](https://developer.apple.com/documentation/screencapturekit/scstreamdelegate/stream(_:didstopwitherror:)) can distinguish a user stop, a system stop, loss of a source and a connection error. Only [known error categories](https://developer.apple.com/documentation/screencapturekit/scstreamerror/code) are displayed. An unknown error stays generic. A blank or suspended [frame](https://developer.apple.com/documentation/screencapturekit/scframestatus) ends sharing. An idle one leaves the expiry timer running.
+Read the heading and, if available, **Review readings…**. [ScreenCaptureKit's stop callback](https://developer.apple.com/documentation/screencapturekit/scstreamdelegate/stream(_:didstopwitherror:)) can distinguish a user stop, a system stop, loss of a source and a connection error. Only [known error categories](https://developer.apple.com/documentation/screencapturekit/scstreamerror/code) are displayed. An unknown error stays generic. In the native 1440 × 540 profile a blank or suspended [frame](https://developer.apple.com/documentation/screencapturekit/scframestatus) ends sharing. An idle one leaves the expiry timer running.
 
 Hiding or minimizing this reviewer and macOS sleep or inactive-session notifications erase readings. A short heading identifies the event on return. No error description or window name is saved. An early stop requires a new selection. The old session cannot continue.
 

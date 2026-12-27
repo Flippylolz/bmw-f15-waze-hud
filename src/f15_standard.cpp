@@ -871,8 +871,15 @@ void Session::push(uint64_t now, uint64_t captured, const Reading &reading) {
         view.phase = Phase::late;
         return;
     }
-    withdraw();
+    // An idle map can still contain remnants of the old card during
+    // animation. Forget both the confirmation pair and all reminders.
+    if (reading.idleLayout) {
+        clear();
+        view.phase = Phase::idleLayout;
+        return;
+    }
     if (reading.map == Trace::ambiguous) return clear();
+    withdraw();
     expires = last + F15_VISUAL_AGE_MS;
     if (reading.card.turn != Turn::none)
         observeCard(reading.card);

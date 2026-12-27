@@ -1,6 +1,6 @@
 # Waze on an F15 windshield
 
-**Vehicle installation remains blocked.** The Mac libraries test the middle of a proposed connection. No supported adapter for the installed CarPlay owner, NBT Evo application package or verified windshield driver is included. This review covers public documentation and generated bench data as of 26 December 2026.
+**Vehicle installation remains blocked.** The Mac libraries test the middle of a proposed connection. No supported adapter for the installed CarPlay owner, NBT Evo application package or verified windshield driver is included. See the [27 December 2026 phone test and backup review](WAZE_SESSION.md) for what the visible card, the separate Navigation panel and the saved files established.
 
 ## Which part can work while Waze is hidden?
 

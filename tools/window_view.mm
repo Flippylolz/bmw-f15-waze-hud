@@ -346,6 +346,10 @@ NSImage *rendered(const uint8_t *bgra) {
         [self show:first];
         return;
     }
+    if (view.phase == Phase::idleLayout) {
+        [self message:@"Turn cleared" detail:@"The map looks idle. Two fresh turn cards must agree before the preview returns."];
+        return;
+    }
     if (view.phase == Phase::empty) {
         [self message:@"Waiting for Waze" detail:@"Show the turn card or the split Dashboard. Two new pictures must agree."];
         return;
@@ -629,6 +633,8 @@ NSImage *rendered(const uint8_t *bgra) {
             state = @"Late frame";
         } else if (o.phase == Phase::unitConflict) {
             state = @"Units differ";
+        } else if (o.phase == Phase::idleLayout) {
+            state = @"Idle layout";
         } else if (o.phase == Phase::map) {
             state = @"Map only";
         }

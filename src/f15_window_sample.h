@@ -12,7 +12,8 @@ extern "C" {
 enum {
     F15_WINDOW_INVALID, F15_WINDOW_FRAME, F15_WINDOW_IDLE, F15_WINDOW_WAIT,
     F15_WINDOW_LOST, F15_WINDOW_RESIZED, F15_WINDOW_CROP,
-    F15_WINDOW_BLANK, F15_WINDOW_SUSPENDED
+    F15_WINDOW_BLANK, F15_WINDOW_SUSPENDED,
+    F15_WINDOW_IDLE_LAYOUT /* Standard only. New picture, no pixels returned. */
 };
 enum {
     F15_WINDOW_WIDTH = 1440, F15_WINDOW_HEIGHT = 540,
@@ -27,7 +28,7 @@ typedef struct {
 
 typedef struct {
     uint32_t status, width, height; /* actual buffer size when available */
-    uint64_t captured_ms;          /* original window display time, FRAME only */
+    uint64_t captured_ms;          /* display time of FRAME, IDLE_LAYOUT or bounds-only CROP */
 } f15_window_result;
 
 /* Geometry only. Subtract before checking offsets so they cannot wrap. */
@@ -58,6 +59,8 @@ f15_window_result f15_window_sample(CMSampleBufferRef sample, const f15_window_s
 #include "f15_standard.hpp"
 // Same timestamp and stream checks as the native crop, for one explicit,
 // measured simulator configuration. No resampling or automatic fallback.
+// IDLE_LAYOUT can only clear a visual cue. Unlike an idle stream tick it
+// has an original display time, subject to all normal freshness checks.
 f15_window_result f15_standard_sample(CMSampleBufferRef sample,
                                      uint8_t (&pixels)[f15standard::bytes]);
 #endif

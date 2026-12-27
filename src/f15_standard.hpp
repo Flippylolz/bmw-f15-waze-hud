@@ -62,9 +62,11 @@ struct Reading {
     Card card{};
     Trace map = Trace::absent;
     Tone tone = Tone::unknown;
+    // Withdrawal only. This visual hint can never assert a route event.
+    bool idleLayout = false;
 };
 
-enum class Phase { empty, checking, confirmed, history, map, oldMap, ended, error, late, unitConflict };
+enum class Phase { empty, checking, confirmed, history, map, oldMap, ended, error, late, unitConflict, idleLayout };
 struct Display {
     Phase phase = Phase::empty;
     Turn lastTurn = Turn::none, then = Turn::none;
