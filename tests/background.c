@@ -1,7 +1,7 @@
 /* A center screen is deliberately missing from this client. Input comes
    from the independent source, even while another app is in front. */
 #undef NDEBUG
-#include "f15_background.h"
+#include "f15_pilot.h"
 #include "instruction_drawing.h"
 #include <assert.h>
 #include <string.h>
@@ -13,8 +13,136 @@ static f15_background_report report;
 static uint8_t plane[STRIDE * F15_INSTRUCTION_HEIGHT];
 static uint8_t baseline[F15_READ_BYTES], blank[F15_READ_BYTES];
 
+/* Synthetic supervisor for one isolated scenario. The pre-authorized
+   scope is independent of the caller. Only this fixture survives a
+   simulated client restart. There is no real storage or authentication. */
+enum {
+    OK, DENIED, WRITE_FAILED, LOST_ACK, NO_RECEIPT, REVOKED, WRONG_WINNER,
+    NO_CLOCK, TRIAL, SESSION, GENERATION, DESTINATION, BINDING, SOURCE, PACKAGE
+};
+typedef struct {
+    f15_pilot_request approved;
+    f15_pilot_readback saved;
+    int fault, calls;
+} supervisor;
+
+static supervisor authorize(uint32_t source) {
+    supervisor h = {0};
+    h.approved = (f15_pilot_request){9, 21, 22, 23, FEED, source, {0x35}};
+    return h;
+}
+
+static int verify_trial(void *ctx, const f15_pilot_request *q) {
+    supervisor *h = ctx;
+    assert(!session.binding && h->calls++ == 0);
+    if (h->fault == DENIED) return -1;
+    return f15_pilot_same_request(q, &h->approved);
+}
+
+static int consume_trial(void *ctx, const f15_pilot_request *q, uint64_t *receipt) {
+    supervisor *h = ctx;
+    assert(!session.binding && h->calls++ == 1 && !*receipt);
+    assert(f15_pilot_same_request(q, &h->approved));
+    if (h->fault == WRITE_FAILED || h->saved.receipt) return 0;
+    h->saved.request = *q;
+    h->saved.receipt = 73;
+    if (h->fault != NO_RECEIPT) *receipt = h->saved.receipt;
+    return h->fault == LOST_ACK ? -1 : 1;
+}
+
+static void change_scope(f15_pilot_request *q, int fault) {
+    switch (fault) {
+        case TRIAL: ++q->trial; break;
+        case SESSION: ++q->session; break;
+        case GENERATION: ++q->generation; break;
+        case DESTINATION: ++q->destination; break;
+        case BINDING: ++q->binding; break;
+        case SOURCE: q->source = F15_BG_INSTRUCTION; break;
+        case PACKAGE: ++q->package[31]; break;
+    }
+}
+
+static int confirm_trial(void *ctx, f15_pilot_readback *out) {
+    supervisor *h = ctx;
+    assert(!session.binding && h->calls++ == 2 && h->saved.receipt);
+    *out = h->saved;
+    if (h->fault != NO_CLOCK) out->now_ms = 1;
+    if (h->fault == WRONG_WINNER) ++out->receipt;
+    change_scope(&out->request, h->fault);
+    return h->fault == REVOKED ? 2 : 1;
+}
+
+static f15_pilot_host callbacks(supervisor *h) {
+    const f15_pilot_host host = {h, verify_trial, consume_trial, confirm_trial};
+    return host;
+}
+
+static void pilot(void) {
+    const f15_pilot_request request = {9, 21, 22, 23, FEED, F15_BG_MANEUVER, {0x35}};
+    supervisor h = authorize(F15_BG_MANEUVER);
+    f15_pilot_host host = callbacks(&h);
+    assert(!f15_pilot_same_request(NULL, &request));
+    assert(!f15_pilot_same_request(&request, NULL));
+    assert(!f15_pilot_open(NULL, &host, &request));
+    assert(!f15_pilot_open(&session, NULL, &request));
+    assert(!f15_pilot_open(&session, &host, NULL));
+#define INVALID(change) do { \
+    f15_pilot_request q = request; f15_pilot_host ops = host; change; \
+    assert(!f15_pilot_open(&session, &ops, &q) && !h.calls && !session.binding); \
+} while (0)
+    INVALID(ops.verify = NULL); INVALID(ops.consume = NULL); INVALID(ops.confirm = NULL);
+    INVALID(q.trial = 0); INVALID(q.session = 0); INVALID(q.generation = 0);
+    INVALID(q.destination = 0); INVALID(q.binding = 0); INVALID(q.source = F15_BG_NO_CUE);
+    INVALID(q.package[0] = 0);
+#undef INVALID
+
+    for (int fault = TRIAL; fault <= PACKAGE; ++fault) {
+        f15_pilot_request q = request;
+        change_scope(&q, fault);
+        h.calls = 0;
+        assert(!f15_pilot_open(&session, &host, &q) && h.calls == 1 && !h.saved.receipt);
+    }
+    for (int fault = DENIED; fault <= PACKAGE; ++fault) {
+        h = authorize(F15_BG_MANEUVER);
+        h.fault = fault;
+        assert(!f15_pilot_open(&session, &host, &request) && !session.binding);
+        assert(h.calls == (fault == DENIED ? 1 : fault <= NO_RECEIPT ? 2 : 3));
+        h.calls = 0;
+        h.fault = OK;
+        if (fault == DENIED || fault == WRITE_FAILED) {
+            /* The supervisor ends the live request even without a commit. */
+            assert(!h.saved.receipt);
+            h.approved.trial = 0;
+            assert(!f15_pilot_open(&session, &host, &request) && h.calls == 1);
+        } else {
+            /* Even a lost acknowledgement leaves the trial spent. */
+            assert(h.saved.receipt);
+            assert(!f15_pilot_open(&session, &host, &request) && h.calls == 2);
+        }
+    }
+    for (int stop = 0; stop < 3; ++stop) {
+        h = authorize(F15_BG_MANEUVER);
+        assert(f15_pilot_open(&session, &host, &request));
+        assert(h.calls == 3 && session.binding == FEED && session.owner.consumer.opened_ms == 1);
+        if (stop == 0) {
+            assert(f15_background_stop(&session, F15_READ_END).display.clear);
+        } else if (stop == 1) {
+            memset(&session, 0, sizeof session); /* abrupt client loss */
+        } else {
+            assert(!f15_pilot_open(&session, &host, &request) && h.calls == 3);
+        }
+        assert(!session.binding);
+        h.calls = 0;
+        assert(!f15_pilot_open(&session, &host, &request) && h.calls == 2);
+    }
+}
+
 static void open_feed(uint32_t source) {
-    assert(f15_background_open(&session, 1, 21, 22, 23, FEED, source));
+    static supervisor h;
+    h = authorize(source);
+    const f15_pilot_host host = callbacks(&h);
+    const f15_pilot_request request = {9, 21, 22, 23, FEED, source, {0x35}};
+    assert(f15_pilot_open(&session, &host, &request));
     assert(!f15_background_pending(&session).revision);
     memset(&watch, 0, sizeof watch);
     watch.binding = FEED;
@@ -342,6 +470,7 @@ static void rejection(void) {
 }
 
 int main(void) {
+    pilot();
     route(F15_BG_MANEUVER);
     route(F15_BG_INSTRUCTION);
     delayed_take(F15_BG_MANEUVER);

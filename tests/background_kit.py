@@ -28,12 +28,13 @@ def refuse(message, fn, *args):
 
 def check(stage):
     portable = TURN["SOURCES"] + TURN["HEADERS"] + (
-        "f15_background.c", "f15_background.h", "f15_instruction_reader.c", "f15_instruction_reader.h")
+        "f15_pilot.c", "f15_pilot.h", "f15_background.c", "f15_background.h",
+        "f15_instruction_reader.c", "f15_instruction_reader.h")
     files = {"src/" + name for name in portable}
     files.update({"tests/card_caller.c", "tests/background.c", "tests/instruction_reader.c",
                   "tests/instruction_drawing.h"})
     files.update(f"vendor/{component}/{name}" for component in ("f15", "ftojke") for name in ("NOTICE", "LICENSE"))
-    for path in files | {"tests/background_kit.mk", "docs/BACKGROUND_KIT.md"}:
+    for path in files | {"tests/background_kit.mk", "docs/BACKGROUND_KIT.md", "docs/PILOT.md"}:
         copy = stage / path
         copy.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / path, copy)
@@ -54,12 +55,13 @@ def check(stage):
         runpy.run_path(str(TOOL), run_name="__main__")
 
     prefix = "f15-background/"
-    names = files | {"README.md", "SOURCES.md", "SHA256SUMS", "Makefile"}
+    names = files | {"README.md", "PILOT.md", "SOURCES.md", "SHA256SUMS", "Makefile"}
     extracted = stage / "extracted"
     with ZipFile(path) as archive:
         assert archive.namelist() == [prefix + name for name in sorted(names)]
         assert all(info.external_attr >> 16 == 0o100644 for info in archive.infolist())
         assert archive.read(prefix + "Makefile") == (ROOT / "tests/background_kit.mk").read_bytes()
+        assert archive.read(prefix + "PILOT.md") == (ROOT / "docs/PILOT.md").read_bytes()
         for name in files:
             assert archive.read(prefix + name) == (ROOT / name).read_bytes()
         entries = [(item, archive.read(item)) for item in archive.infolist()]

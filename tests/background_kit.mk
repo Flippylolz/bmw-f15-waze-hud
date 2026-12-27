@@ -16,7 +16,7 @@ $(D)/%.o: src/%.c | $(D)
 $(D)/%.o: src/%.cpp | $(D)
 	$(CXX) $(COMMON) $(CPP98) -c $< -o $@
 $(TURNS): $(D)/f15_turn.o $(D)/f15_delivery.o $(D)/f15_turn_render.o
-$(BACKGROUND): $(D)/f15_background.o $(D)/f15_instruction_reader.o
+$(BACKGROUND): $(D)/f15_background.o $(D)/f15_instruction_reader.o $(D)/f15_pilot.o
 $(TURNS) $(BACKGROUND):
 	ZERO_AR_DATE=1 $(AR) rcs $@ $^
 

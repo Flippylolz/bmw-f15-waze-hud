@@ -27,9 +27,9 @@ On Linux, `sha256sum -c SHA256SUMS` works too. Two clients exercise explicit tur
 
 ## Integrate a host test
 
-Start with `tests/background.c` and `src/f15_background.h`. Link your C client with `build/libf15_background.a build/libf15_turns.a -lm` in that order. The shared type headers also declare full SDK operations that these libraries omit.
+Start with `tests/background.c`, `src/f15_pilot.h` and `src/f15_background.h`. Link your C client with `build/libf15_background.a build/libf15_turns.a -lm` in that order. The shared type headers also declare full SDK operations that these libraries omit.
 
-1. Keep one subscription at a fixed address and serialize calls on one monotonic clock. Bind fresh session, route, destination and source identities. Choose explicit whole-metre reports or the separate 1280 × 200 dark instruction view. The visual reader consumes an 8-bit luma plane. Supply metric units independently.
+1. Follow the [supervised trial contract](PILOT.md) and call `f15_pilot_open` only on a fresh manual request. The test uses an in-memory supervisor. A real host must supply authentication, durable single-use authorization and independent supervision. Keep one subscription at a fixed address and serialize calls on one monotonic clock. Bind fresh session, route, destination and source identities. Choose explicit whole-metre reports or the separate 1280 × 200 dark instruction view. The visual reader consumes an 8-bit luma plane. Supply metric units independently.
 2. Push distinct, original observations. Ordinary turns and U-turns need an explicit side and 1 to 1,500 metres. Preserve revision and timing. A timer or repeated callback cannot confirm a cue. Send `F15_BG_NO_CUE` when the route and step are known but the instruction is unavailable.
 3. Keep the pending ticket from that callback. Recheck the route and current display priority after queuing. Only `f15_background_take` returning `F15_READ_BITMAP` supplies a borrowed 286 × 150 BGRA surface. Apply any clear first. Consume the pixels before the next operation and before expiry.
 4. Tick on monitor changes and by `wake_ms`, even if the source falls silent. Stop immediately on cancellation, rerouting, loss of authority or disconnection. An independent host must enforce expiry and give BMW and warnings priority even if the caller hangs.

@@ -212,8 +212,9 @@ background-kit: audit
 check-background-kit:
 	@python3 -I -B tests/background_kit.py
 background-lib: $(BG_LIB) $(TURN_LIB)
-$(BG_LIB): $(D)/turns/f15_background.o $(D)/turns/f15_instruction_reader.o
-$(D)/turns/f15_background.o $(D)/turns/f15_instruction_reader.o: $(D)/turns/%.o: src/%.c
+BG_OBJECTS = $(addprefix $(D)/turns/,f15_background.o f15_instruction_reader.o f15_pilot.o)
+$(BG_LIB): $(BG_OBJECTS)
+$(BG_OBJECTS): $(D)/turns/%.o: src/%.c
 	@mkdir -p $(@D)
 	@$(CC) $(TURN_COMMON) -std=c99 -pedantic-errors -MMD -MP -c $< -o $@
 $(D)/tests/background.o $(D)/tests/instruction_reader.o: $(D)/tests/%.o: tests/%.c
@@ -223,7 +224,7 @@ $(BG_CLIENTS): $(D)/%: $(D)/tests/%.o $(BG_LIB) $(TURN_LIB)
 	@$(CC) $(TURN_COMMON) $(TURN_LDFLAGS) $^ -lm -o $@
 check-background: $(BG_CLIENTS)
 	@set -e; for t in background instruction_reader; do LLVM_PROFILE_FILE="$(D)/profraw/$$t-%m-%p.profraw" $(D)/$$t; done
-	@echo 'Checked the independent Waze subscription, card reader, priority and withdrawal.'
+	@echo 'Checked supervised starts, independent Waze subscription, card reader, priority and withdrawal.'
 # A source-only qualification client. Exercise the public C interface,
 # independent monitor and display ticket, with no platform capture or I/O backend.
 $(D)/tests/owner_trace.o: tests/owner_trace.c
