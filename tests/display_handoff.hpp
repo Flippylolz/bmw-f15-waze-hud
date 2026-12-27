@@ -303,6 +303,9 @@ static void late_destination_change() {
     enum Monitor { Unchanged, Replaced, Unknown, Denied };
     for (auto op:{Push,Tick,Take}) for (auto monitor:{Unchanged,Replaced,Unknown,Denied}) {
         prepare(true);
+        static uint8_t expected[F15_READ_BYTES];
+        std::memcpy(expected,pair.consumer.surface,sizeof expected);
+        assert(std::any_of(expected,expected+sizeof expected,[](uint8_t v){return v!=0;}));
         for (unsigned dt=500;dt<=20500;dt+=500) {
             const auto at=base+dt;
             auto r=send(at);
@@ -339,13 +342,15 @@ static void late_destination_change() {
             retired(f15_owner_take(&pair,now+10,&back,late),F15_READ_CLOSED);
             continue;
         }
-        // The same timing and queued ticket must succeed with a stable display.
+        // A fresh push supersedes the queued ticket. Tick and take keep it.
         if (op!=Take) {
             assert(r.display.event==F15_READ_NONE && !r.display.clear && !r.display.bgra);
             assert(r.wake_ms==base+21700);
             r=f15_owner_take(&pair,now+10,&back,offered);
         }
         assert(r.display.event==F15_READ_BITMAP && r.display.bgra && !r.display.clear);
+        assert(r.display.bgra==pair.consumer.surface);
+        assert(!std::memcmp(r.display.bgra,expected,sizeof expected));
         assert(r.display.expires_ms==(op==Push ? now-4+1200 : base+22000));
         assert(r.wake_ms==r.display.expires_ms);
         retired(f15_owner_stop(&pair,F15_READ_END),F15_READ_END);
