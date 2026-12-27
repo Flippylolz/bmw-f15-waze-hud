@@ -93,7 +93,7 @@ carplay-lib: $(D)/libf15_carplay.a
 # Apple's ar records each input mode even with ZERO_AR_DATE. Normalize
 # private staging copies only. Never change the compiler outputs or umask.
 $(D)/libf15_carplay.a: $(CP_OBJECTS)
-$(D)/libf15_carplay.a $(D)/libf15_turns.a:
+$(D)/libf15_carplay.a $(D)/libf15_turns.a $(D)/libf15_background.a:
 	@set -e; temp=$$(mktemp -d "$(@D)/cp-lib.XXXXXXXX"); \
 	  trap 'rm -f "$$temp/"*.o "$$temp/$(@F)"; rmdir "$$temp"' 0; \
 	  set --; for object in $^; do \
@@ -202,6 +202,24 @@ check-turn-core: check-turn-clients $(D)/turn_rows.hpp $(D)/turn_match $(D)/turn
 	@cmp src/f15_turn_rows.hpp $(D)/turn_rows.hpp
 	@python3 -I -B tests/turn_isolation.py
 	@set -e; for t in turn_match turn_model; do LLVM_PROFILE_FILE="$(D)/profraw/$$t-%m-%p.profraw" $(D)/$$t; done
+# A separate card subscription must never become part of the window reader.
+# Link these archives in order. The turn-only build has no OCR dependency.
+BG_LIB = $(D)/libf15_background.a
+BG_CLIENTS = $(D)/background $(D)/instruction_reader
+.PHONY: background-lib check-background
+background-lib: $(BG_LIB) $(TURN_LIB)
+$(BG_LIB): $(D)/turns/f15_background.o $(D)/turns/f15_instruction_reader.o
+$(D)/turns/f15_background.o $(D)/turns/f15_instruction_reader.o: $(D)/turns/%.o: src/%.c
+	@mkdir -p $(@D)
+	@$(CC) $(TURN_COMMON) -std=c99 -pedantic-errors -MMD -MP -c $< -o $@
+$(D)/tests/background.o $(D)/tests/instruction_reader.o: $(D)/tests/%.o: tests/%.c
+	@mkdir -p $(@D)
+	@$(CC) $(TURN_COMMON) -std=c99 -pedantic-errors -MMD -MP -c $< -o $@
+$(BG_CLIENTS): $(D)/%: $(D)/tests/%.o $(BG_LIB) $(TURN_LIB)
+	@$(CC) $(TURN_COMMON) $(TURN_LDFLAGS) $^ -lm -o $@
+check-background: $(BG_CLIENTS)
+	@set -e; for t in background instruction_reader; do LLVM_PROFILE_FILE="$(D)/profraw/$$t-%m-%p.profraw" $(D)/$$t; done
+	@echo 'Checked the independent Waze subscription, card reader, priority and withdrawal.'
 # A source-only qualification client. Exercise the public C interface,
 # independent monitor and display ticket, with no platform capture or I/O backend.
 $(D)/tests/owner_trace.o: tests/owner_trace.c
@@ -292,7 +310,7 @@ $(D)/profiles: $(patsubst %.c,$(D)/%.o,$(PROFILES)) $(D)/$(CH)/src/maneuver/mane
 	@$(CC) $(COMMON) $^ -o $@
 $(D)/most: $(OBJ) $(D)/$(CH)/tests/most/test_most.o
 	@$(CC) $(COMMON) $^ -o $@
-test check: all check-vehicle check-evidence check-turn-core
+test check: all check-vehicle check-evidence check-turn-core check-background
 	@python3 -I -B tests/run.py $(D)
 check-evidence:
 	@python3 -I -B tests/startup_model.py
@@ -341,17 +359,22 @@ ARM_LINUX_TARGET = -target arm-linux-musleabihf -mcpu=cortex_a7
 CP_LINUX_FLAGS = $(ARM_LINUX_TARGET) -Oz -g0 -Wall -Wextra -Werror -pedantic-errors $(PORTABLE_INCLUDES)
 CP_LINUX_LINK = $(ZIG) cc $(CP_LINUX_FLAGS) -std=c99 -static -Wl,--no-gc-sections,--no-undefined
 CARD_LINUX_LINK = $(ZIG) c++ $(CP_LINUX_FLAGS) -std=c++14 -static -Wl,--no-gc-sections,--no-undefined
-.PHONY: check-arm-turn-link check-arm-card-link check-arm-link check-arm-run
+.PHONY: check-arm-turn-link check-arm-background-link check-arm-card-link check-arm-link check-arm-run
+ARM_TURN_BUILD = $(MAKE) D=$(D)/arm-turns CC="$(ZIG) cc $(ARM_LINUX_TARGET)" CXX="$(ZIG) c++ $(ARM_LINUX_TARGET)" \
+    AR="$(ZIG) ar" BASE_FLAGS="-Oz -g0 -Wall -Wextra -Werror" TURN_LDFLAGS="-static -Wl,--no-gc-sections,--no-undefined"
 check-arm-turn-link:
 	@test "$$($(ZIG) version)" = "0.15.2" || { echo 'The ARM link test requires Zig 0.15.2.'; exit 1; }
-	@$(MAKE) D=$(D)/arm-turns CC="$(ZIG) cc $(ARM_LINUX_TARGET)" CXX="$(ZIG) c++ $(ARM_LINUX_TARGET)" \
-	    AR="$(ZIG) ar" BASE_FLAGS="-Oz -g0 -Wall -Wextra -Werror" TURN_LDFLAGS="-static -Wl,--no-gc-sections,--no-undefined" \
-	    $(D)/arm-turns/turn_client $(D)/arm-turns/turn_client98
+	@$(ARM_TURN_BUILD) $(D)/arm-turns/turn_client $(D)/arm-turns/turn_client98
 	@cp $(D)/arm-turns/turn_client $(D)/turn-arm-linux
 	@cp $(D)/arm-turns/turn_client98 $(D)/turn98-arm-linux
 	@echo 'Linked C99 and C++98 clients against the standalone ARMv7 Linux turn archive (no execution).'
+check-arm-background-link: check-arm-turn-link
+	@$(ARM_TURN_BUILD) $(D)/arm-turns/background $(D)/arm-turns/instruction_reader
+	@cp $(D)/arm-turns/background $(D)/background-arm-linux
+	@cp $(D)/arm-turns/instruction_reader $(D)/instruction-reader-arm-linux
+	@echo 'Linked the ARMv7 Linux background subscription and instruction-card tests (no execution).'
 # Keep the renderer's C++ exception boundary. These are Linux test programs only.
-check-arm-card-link: check-arm-turn-link
+check-arm-card-link: check-arm-background-link
 	@$(ZIG) c++ $(CP_LINUX_FLAGS) -std=c++14 -fno-rtti -ffp-contract=off -Ivendor/ftojke/src -isystem vendor/f15/src \
 	    -c src/f15_card.cpp -o $(D)/card-linux-host.o
 	@$(ZIG) cc $(CP_LINUX_FLAGS) -std=c99 -c tests/card_caller.c -o $(D)/card-linux-c.o
@@ -397,10 +420,12 @@ check-arm-run: check-arm-link
 	  trap 'for f in "$$dir"/*-arm-linux; do test ! -f "$$f" || unlink "$$f"; done; rmdir "$$dir"' EXIT; \
 	  cp $(D)/carplay-arm-linux $(D)/carplay98-arm-linux $(D)/arbiter-arm-linux "$$dir/"; \
 	  cp $(D)/card-arm-linux $(D)/card98-arm-linux $(D)/waze-flow-arm-linux $(D)/turn-arm-linux $(D)/turn98-arm-linux "$$dir/"; \
+	  cp $(D)/background-arm-linux $(D)/instruction-reader-arm-linux "$$dir/"; \
 	  cp $(D)/reader-arm-linux $(D)/writer-arm-linux $(D)/provider-arm-linux $(D)/banner-provider-arm-linux $(D)/vehicle-arm-linux "$$dir/"; \
 	  printf '%s\n' 'FROM scratch' 'COPY *-arm-linux /' 'USER 65534:65534' \
 	    'RUN ["/carplay-arm-linux"]' 'RUN ["/carplay98-arm-linux"]' 'RUN ["/arbiter-arm-linux"]' \
 	    'RUN ["/card-arm-linux"]' 'RUN ["/card98-arm-linux"]' 'RUN ["/waze-flow-arm-linux"]' 'RUN ["/turn-arm-linux"]' 'RUN ["/turn98-arm-linux"]' \
+	    'RUN ["/background-arm-linux"]' 'RUN ["/instruction-reader-arm-linux"]' \
 	    'RUN ["/reader-arm-linux"]' 'RUN ["/writer-arm-linux"]' 'RUN ["/provider-arm-linux"]' 'RUN ["/banner-provider-arm-linux"]' 'RUN ["/vehicle-arm-linux"]' | \
 	    docker --context "$$context" buildx build --builder "$$context" --no-cache --network=none \
 	      --progress=plain --platform=linux/arm/v7 --output=type=cacheonly -f - "$$dir"
