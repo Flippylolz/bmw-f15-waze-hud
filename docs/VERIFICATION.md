@@ -69,6 +69,12 @@ The [confirmation and timing code](../src/f15_turn.cpp) can process explicit own
 - The [C99 client](../tests/card_caller.c) links with the C driver. [Every direction from 1 through 1,500 metres](../tests/turn_match.cpp) must match the full reference surface byte for byte, with two distinct observations, a fresh display decision, a scheduled retirement and handback to BMW. The [independent owner model](../tests/owner_model.cpp) also runs against the reduced link.
 - Only generated inputs are accepted by these tests. The reduced client, generated rows and ARM binaries stay outside both Mac packages. No supported vehicle provider, QNX build, hardware timer or display transport is implied.
 
+### Late display changes
+
+Run `make build/waze_flow && build/waze_flow`. The [paired owner test](../tests/display_handoff.hpp) refreshes a turn every half second, then queues another picture while the old one is still valid. At 21 seconds on a simulated clock, the next operation is a source update, a monitor check or final presentation. Each operation must withdraw both pictures when the destination changes, becomes unknown or loses permission. A late callback with the original permission restored must fail. These nine withdrawals have three controls with unchanged ownership that must deliver the expected picture before expiry without extending the original deadline.
+
+The time models a [late report on an older F15](https://github.com/Metsavend/nbt-aacp/issues/2#issuecomment-8111423301). It sets no startup waiting period. The test supplies the status explicitly. [Detecting a layout change and clearing real displays](TARGET_READINESS.md#recheck-the-layout-after-startup) remain bench requirements.
+
 ### Display timing in a separate process
 
 `make receiver-test` also runs a [display worker](../tests/display_isolation.py) against a [local client](../tests/display_isolation.cpp). Sixteen generated cases use 17 client processes. They exercise stop and end of stream, partial delivery, priority before and after a handoff, old callbacks, recovery and stalls. The worker times the erasure of a local buffer even if the client hangs. A deliberate stall of the worker itself must expose a late erasure. The measured margin only applies to that run. Timing and actual disappearance on a physical display need separate tests on the matching bench.

@@ -34,6 +34,12 @@ The [local profile](../vendor/clusterhud/src/profile/bmw_f15_6wa.c) is explicitl
 
 The [lab](../tests/lab.cpp) checks generated pairs against a simulated endpoint, an independent encoder and a decoder. It scans the source artwork independently for both ordinary turns and both U-turns at each whole metre from 1 to 1,500. [Ownership tests](../tests/arbiter_compat.c) use the upstream arbitration policy with synthetic owners. An accepted call, returned dimensions, frame acknowledgment or software label alone cannot establish visible, legible output or physical priority.
 
+### Recheck the layout after startup
+
+A [2014 F15 report](https://github.com/Metsavend/nbt-aacp/issues/2#issuecomment-8111423301) describes conflicting layout decisions after startup on earlier NBT hardware. On a matching bench, confirm the destination and layout independently at startup, after wake and whenever the display renegotiates. Check both the cluster and the windshield while a turn is visible and a replacement is queued. A successful first picture is insufficient.
+
+The host must bind each destination identity to one confirmed display and layout. If that evidence changes, becomes ambiguous or disappears, revoke permission immediately. Verify that only our drawing clears, the queued update cannot reappear, and factory guidance, warnings and speed indicators remain intact. Never guess a replacement layout. Resume only after fresh confirmation with new identities and new observations. An unchanged identity and permission can hide a layout change from the [paired owner](VERIFICATION.md#late-display-changes). Without a reliable monitor and independent physical clearing, installation stays blocked.
+
 ## Target build and recovery
 
 The [iDriveDeck reference build](https://github.com/inotbarnacle/iDriveDeck/blob/ce31e123ec4a20b44a8579f2da3d5a0af8463de1/source/docs/BUILD.md#L15-L40) uses licensed QNX SDP 6.5 Linux x86 tools, ARM GCC 4.4.2 and a C++98 caller. The [reference compatibility table](https://github.com/inotbarnacle/iDriveDeck/blob/ce31e123ec4a20b44a8579f2da3d5a0af8463de1/source/docs/COMPATIBILITY.md#L1-L13) records dashboard menus for an N18032I unit. These observations cannot select a toolchain or loader for another head unit. Check SDK availability through [QNX](https://www.qnx.com/download/). The [current evaluation](https://www.qnx.com/products/evaluation/) covers SDP 8.0.
