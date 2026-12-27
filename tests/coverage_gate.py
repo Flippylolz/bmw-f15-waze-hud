@@ -263,6 +263,7 @@ def measured_preview():
     command("node", "tests/wasm.cjs")
     measure_script("cockpit", Path("docs/cockpit.html").read_text(encoding="utf-8"))
     measure_script("handover", Path("docs/handover.html").read_text(encoding="utf-8"))
+    measure_script("parked", Path("docs/parked.html").read_text(encoding="utf-8"))
 
 
 def measure_script(name, page):
