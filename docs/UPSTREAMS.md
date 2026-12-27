@@ -1,5 +1,21 @@
 # Refreshing upstream sources
 
+## F15 observations · 27 December 2026
+
+Keep the existing source pins. CarPlay Advanced RC.1 is outside our beta channel. The [6WB report on a 2017 X5](https://github.com/st1ng/nbtevo-carplay-advanced/issues/124) describes an arrow and distance on Build 153 without naming the navigation app. Our reference is Build 66 and the cluster is unconfirmed. The [F30 6WA regression](https://github.com/st1ng/nbtevo-carplay-advanced/issues/127) is another reason to identify both the equipment and the software before comparing results. The [Waze report on an F83](https://github.com/ftojke/BMW-iDrive6-CarPlay-HUD/issues/19#issuecomment-8091096333) distinguishes windshield output from cluster output.
+
+The following observations change what to check on a bench. None certifies this configuration.
+
+- **Measure progress, including the first update.** In [a 2014 F15 test](https://github.com/Metsavend/nbt-aacp/issues/2#issuecomment-8091678482), a distance bar appeared below about 320 m but stayed full. The maintainer [published a proposed fix for retest](https://github.com/Metsavend/nbt-aacp/issues/2#issuecomment-8097833407). Record whether the distance changes, the bar moves and both clear when guidance stops. The thread concerns earlier NBT hardware.
+- **Check both displays during handover.** Follow the [cluster and HUD redraw discussion](https://github.com/valinet/nbt-aacp/discussions/268). Confirm the old surface is blank and the new surface has a fresh instruction. The [2015 X5 discussion](https://github.com/Metsavend/nbt-aacp/discussions/4) is about Android Auto on original NBT. Its simulator can illustrate expected behavior without validating NBT Evo.
+- **Require exclusive ownership.** A [6WA driver reports simultaneous guidance and HUD Plus output](https://github.com/LeongKY/HUD-Plus/issues/12). Include a mode change, warning, factory guidance, cancellation and reacquisition in the same bench run. Any overlap or old turn after handover fails the test.
+- **Preserve existing indicators.** An [F15 driver with an F85 cluster](https://github.com/Metsavend/nbt-aacp/discussions/1#discussioncomment-20765892) reported a missing alert after opening the phone camera. A later [speed-limit report](https://github.com/Metsavend/nbt-aacp/discussions/1#discussioncomment-20775137) describes a sharper HUD image and a missing sign. Compare indicators before, during and after a handover on matching hardware. The [generated interruption tests](OWNER_TRACE.md#multiple-interruptions-during-one-run) check only our cue.
+- **Record which app actually worked.** The [2015 X5 compatibility report](https://github.com/valinet/nbt-aacp/discussions/364) names Apple Maps and Google Maps on USB CarPlay, earlier NBT and a 6WB cluster. It reports both cluster and windshield guidance. Waze on NBT Evo remains untested in that report.
+
+[Supra Android Auto v1.9.134](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/releases/tag/v1.9.134) discusses dropping stale map updates on F-series 6WB systems and returning to iDrive with MENU. Test a burst of old updates after factory navigation releases the display and verify that MENU still returns to the original tiles. The release covers different software and equipment.
+
+The [stationary phone check](WAZE_SESSION.md) also distinguishes a visible Waze widget from an independent background feed. No new upstream version or installer was imported.
+
 ## Compatibility review · 26 December 2026
 
 The existing local pins remain in force. The latest applicable HUD-Plus tag is 1.0.9. The [G30-specific branch](https://github.com/LeongKY/HUD-Plus/releases/tag/v1.0.7-g30.3) serves different equipment. CarPlay remains on beta.19. The [RC.1 comparison](https://github.com/st1ng/nbtevo-carplay-advanced/compare/v2.0.0-beta.19...v2.0.0-rc.1) changes the source of the video extracts. Keep this release outside the beta workflow. A local clusterhud comparison again stopped at the notice change described below.

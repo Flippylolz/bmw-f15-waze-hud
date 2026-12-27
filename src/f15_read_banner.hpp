@@ -139,11 +139,25 @@ inline bool standard_strokes(char digit,const std::vector<unsigned char>& glyph,
         }
         return 5*stems>=w && 8*(right-left)<=w;
     }
+    // A clipped eight retains its inward waist. Follow the outer edge
+    // of a six from the top left or a nine from the bottom right.
+    const int inset=(2*rows+4)/5;
+    auto outerCurve=[&]() {
+        int nearest=w;
+        for(int y=top;y<=bottom-inset;++y) {
+            int x=0;
+            if(digit=='9') x=w-rightEdge(top+bottom-y);
+            else while(x<w && !glyph[x*h+y]) ++x;
+            nearest=std::min(nearest,x);
+            if(10*(x-nearest)>w) return false;
+        }
+        return true;
+    };
+    if(digit=='6' && !outerCurve()) return false;
     // Inspect the middle fifth of the glyph. A three has a centre
     // arm and a notch between the two lobes on the right. A six or
     // nine carries a shoulder near the right or left edge.
     if(digit=='3' || digit=='6' || digit=='9') {
-        const int inset=(2*rows+4)/5;
         int reach=w,padding=0,notch=0;
         for(int y=top+inset;y<=bottom-inset;++y) {
             int x=0;
@@ -186,7 +200,7 @@ inline bool standard_strokes(char digit,const std::vector<unsigned char>& glyph,
     if(upper<3) return false;
     if(digit!='9') return lower>=3 && edge==0;
     if(3*edge>w || (5*edge>=w && depth>=4)) return false;
-    if(6*edge<w) return true;
+    if(6*edge<w) return outerCurve();
     // A diagonal nine progresses toward the left without an abrupt cut.
     // A covered lower loop can leave a notch or a flat vertical stem.
     int first=w,previous=0;
@@ -197,7 +211,7 @@ inline bool standard_strokes(char digit,const std::vector<unsigned char>& glyph,
         if(first==w) first=x;
         previous=x;
     }
-    return 6*(first-edge)>=w;
+    return 6*(first-edge)>=w && outerCurve();
 }
 
 inline bool numeral_shape(char digit,std::vector<unsigned char> glyph,bool standard=false) {
@@ -245,8 +259,9 @@ inline bool numeral_shape(char digit,std::vector<unsigned char> glyph,bool stand
         if(digit=='0' && (3*(low-top)>bottom-top || 3*(bottom-high)>bottom-top)) return false;
         // In the Standard fonts a six encloses its lower loop and a
         // nine its upper loop. A clipped slashed zero can leave a single
-        // pocket at the wrong end, even on two consecutive frames.
-        if(standard && digit=='6' && 3*(low-top)<=bottom-top) return false;
+        // pocket reaching too high, even on two consecutive frames.
+        // A six's lower pocket starts below the upper two fifths.
+        if(standard && digit=='6' && 5*(low-top)<=2*(bottom-top)) return false;
         if(standard && digit=='9' && 3*(bottom-high)<=bottom-top) return false;
         ++holes;
     }

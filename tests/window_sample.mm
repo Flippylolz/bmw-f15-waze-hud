@@ -2,6 +2,7 @@
 #include "f15_window_sample.h"
 #include "banner_fixture.hpp"
 #include "f15_visual_review.h"
+#include "idle_map.hpp"
 #include "../tools/standard_drawing.hpp"
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #include <mach/mach_time.h>
@@ -157,7 +158,8 @@ struct Frame {
                 CHECK(!std::memcmp(dst + y * row, pixels.data() + (spec.y + y) * stride + spec.x * 4, row));
             }
         } else {
-            CHECK(!result.captured_ms && !std::memcmp(dst, zero, sizeof zero));
+            CHECK(result.captured_ms == (state == F15_WINDOW_CROP ? 10500 : 0));
+            CHECK(!std::memcmp(dst, zero, sizeof zero));
         }
     }
 
@@ -254,6 +256,12 @@ void checkSamples() {
     f.spec.scale = 2;
     f.spec.x = UINT32_MAX;
     f.expect(F15_WINDOW_CROP);
+    f.changed(SCStreamFrameInfoDisplayTime, nil);
+    f.changed(SCStreamFrameInfoDisplayTime, @0);
+    f.changed(SCStreamFrameInfoDisplayTime, @1);
+    fault::mode = fault::Lock;
+    f.expect(F15_WINDOW_CROP); // only metadata required
+    fault::mode = fault::None;
     f.spec.x = 28;
     f.spec.y = UINT32_MAX;
     f.expect(F15_WINDOW_CROP);
@@ -346,6 +354,125 @@ void checkSamples() {
     fault::mode = fault::None;
     CHECK(f15_standard_sample(sim.sample, view).status == F15_WINDOW_FRAME && !fault::locks);
     CHECK(f15_standard_sample(exact.sample, view).status == F15_WINDOW_RESIZED);
+
+    // Full-screen Home + Search, or lower triangle + Dashboard Search.
+    // One control alone is insufficient. Neither retained labels nor a
+    // user-visible app name are inputs to this decision.
+    for (bool light : {false,true}) {
+        idle_test::Canvas c{sim.pixels.data(),sim.stride,light};
+        auto reset = [&]{ std::fill(sim.pixels.begin(),sim.pixels.end(),light ? 228 : 38); };
+        int fixture = 0;
+        auto check = [&](bool idle) {
+            ++fixture;
+            std::memset(view,0x55,sizeof view);
+            const auto v = f15_standard_sample(sim.sample,view);
+            if ((v.status == F15_WINDOW_IDLE_LAYOUT) != idle)
+                std::fprintf(stderr, "Idle fixture %d (light %d), status %u\n", fixture, light, v.status);
+            CHECK(v.status == (idle ? F15_WINDOW_IDLE_LAYOUT : F15_WINDOW_FRAME));
+            CHECK(v.captured_ms == 10500 && !fault::locks);
+            if (idle) CHECK(!std::memcmp(view,zero,sizeof view));
+        };
+        reset(); c.house(); check(false);
+        reset(); c.glass(1420,779,26); check(false);
+        c.house(false); check(false);
+        c.house(); check(true);
+        fault::mode = fault::Unlock;
+        auto failed = f15_standard_sample(sim.sample,view);
+        CHECK(failed.status == F15_WINDOW_INVALID && !failed.captured_ms);
+        CHECK(!fault::locks && !std::memcmp(view,zero,sizeof view));
+        fault::mode = fault::None;
+        reset(); c.house(); c.glass(1420,779,26,false,false); check(false);
+        reset(); c.house(true,false); c.glass(1420,779,26); check(true);
+        // The measured house has a second roof and a door. A solid
+        // centre, or a solid disc in place of Search, is insufficient.
+        reset(); c.house(); c.glass(1420,779,26); check(true);
+        for (int j=-5; j<=5; ++j) for (int i=-5; i<=5; ++i)
+            c.dot(1423+i,629+j);
+        check(false);
+        reset(); c.house(); c.glass(1420,779,26);
+        for (int j=-5; j<=5; ++j) for (int i=-5; i<=5; ++i)
+            c.dot(1420+i,779+j);
+        check(false);
+        // A missing eave and a high-contrast but coloured magnifier
+        // must not erase a turn, even when all other strokes match.
+        reset(); c.house(); c.glass(1420,779,26);
+        for (int j=-5; j<=5; ++j)
+            std::memset(c.data+(612+j)*c.stride+(1442-5)*4,light ? 228 : 38,11*4);
+        check(false);
+        reset(); c.house(); c.glass(1420,779,26,true); check(false);
+        const auto controls = [&]{ reset(); c.house(); c.glass(1420,779,26); };
+        for (int center : {629,782}) {
+            controls(); c.focus(center,false); check(false);
+            controls(); c.focus(center,true,true); check(false);
+            controls(); c.focus(center); check(true);
+            // A second selected control is not a valid focus state.
+            c.focus(629+782-center); check(false);
+        }
+        reset(); c.glass(1420,779,26); c.focus(782); check(false);
+        reset(); c.house(); c.focus(629); check(false);
+        auto recolor = [&](int x, int row, uint8_t b, uint8_t g, uint8_t r) {
+            auto p = c.data + row*c.stride + x*4;
+            p[0] = b; p[1] = g; p[2] = r;
+        };
+        // A rim does not make an arbitrary coloured glyph eligible.
+        const uint8_t offCyan[][3] = {{170,153,16},{198,190,25},{250,122,25},{250,190,138}};
+        for (const auto &ink : offCyan) {
+            controls(); c.focus(782);
+            for (int j=-5; j<=5; ++j) for (int i=-5; i<=5; ++i)
+                recolor(1448+i,807+j,ink[0],ink[1],ink[2]);
+            check(false);
+        }
+        for (int y : {271,346}) {
+            reset(); c.position(); check(false);
+            c.glass(974,y,30,true); check(true);
+            reset(); c.glass(974,y,30,true); c.position(724); check(false);
+            reset(); c.position(); c.glass(974,y,30,false); check(false);
+            reset(); c.position(); c.glass(974,y,30,true,false); check(false);
+            // A suggestion can shift the marker above the idle position.
+            // Don't treat Search, a broad stripe or a clipped tip as Stop.
+            reset(); c.position(790); c.glass(974,y,30,true); check(false);
+            reset(); c.position(804); c.glass(974,y,30,true); check(false);
+            // Three unrelated blue spans were enough to pass a total
+            // pixel count at each height. Neither these nor a disconnected
+            // stack of bars is an idle position marker.
+            reset(); c.glass(974,y,30,true);
+            for (int x=499; x<=507; ++x) recolor(x,827,203,172,16);
+            for (int x=525; x<=543; ++x) recolor(x,842,203,172,16);
+            for (int x=499; x<=527; ++x) recolor(x,852,203,172,16);
+            check(false);
+            reset(); c.position(); c.glass(974,y,30,true);
+            std::memset(c.data+835*c.stride+499*4,light ? 228 : 38,45*4);
+            check(false);
+            reset(); c.glass(974,y,30,true);
+            for (int j=827; j<=852; ++j)
+                for (int x=499; x<=543; ++x) recolor(x,j,203,172,16);
+            check(false); // a solid block reaches both bounds but has no tip
+            for (int row : {827,842,852}) {
+                reset(); c.position(); c.glass(974,y,30,true);
+                std::memset(c.data+row*c.stride+499*4,light ? 228 : 38,45*4);
+                recolor(521,row,203,172,16);
+                check(false);
+                // Preserve the vertical spine and many blue fragments,
+                // but break both sides of the actual horizontal run.
+                for (int x=499; x<=543; ++x)
+                    if (std::abs(x-521) > 1) recolor(x,row,203,172,16);
+                check(false);
+            }
+            // Keep the correct outlines but miss one colour condition
+            // at a time. Values below are in CoreVideo's BGR order.
+            reset(); c.position(); c.glass(974,y,30,true);
+            for (int j=-5; j<=5; ++j) for (int i=-5; i<=5; ++i)
+                recolor(1006+i,y+32+j,241,146,125);
+            check(false);
+            const uint8_t offMarker[][3] = {{203,105,16},{203,172,112},{183,172,111}};
+            for (const auto &ink : offMarker) {
+                reset(); c.position(); c.glass(974,y,30,true);
+                for (int x=505; x<=537; ++x) recolor(x,852,ink[0],ink[1],ink[2]);
+                check(false);
+            }
+        }
+    }
+    std::puts("Idle controls passed. Both polarities, controller focus, both Dashboard heights and blank output.");
 }
 }
 
