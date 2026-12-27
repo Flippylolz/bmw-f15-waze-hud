@@ -10,12 +10,13 @@ PROFILES = $(wildcard $(CH)/src/profile/*.c)
 RENDER = $(wildcard $(CH)/src/render/*.c)
 LIB = $(BACK) $(PROFILES) $(RENDER) tests/no_link.c
 OBJ = $(patsubst %.c,$(D)/%.o,$(LIB))
-COMMON = -Wall -Wextra -Werror -g -O1 -DCHS_HOST -DCHS_F15_LAB -DMOST_REAL_RENDER -I$(CH)/include -I$(CH)/src/backend -I$(CH)/src/render -I$(CH)/src/svc -I$(CH)/src/profile -Ivendor/hudplus/src -Ivendor/carplay -Isrc -Itests
+BASE_FLAGS = -Wall -Wextra -Werror -g -O1
+COMMON = $(BASE_FLAGS) -DCHS_HOST -DCHS_F15_LAB -DMOST_REAL_RENDER -I$(CH)/include -I$(CH)/src/backend -I$(CH)/src/render -I$(CH)/src/svc -I$(CH)/src/profile -Ivendor/hudplus/src -Ivendor/carplay -Isrc -Itests
 ifeq ($(COV),1)
-  COMMON += -O0 -fprofile-instr-generate -fcoverage-mapping
+  BASE_FLAGS += -O0 -fprofile-instr-generate -fcoverage-mapping
 endif
 ifeq ($(SAN),1)
-  COMMON += -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+  BASE_FLAGS += -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 endif
 ifeq ($(RELEASE),1)
   COMMON += -O2 -g0 -mmacosx-version-min=14.0 "-ffile-prefix-map=$(CURDIR)=."
@@ -92,14 +93,15 @@ carplay-lib: $(D)/libf15_carplay.a
 # Apple's ar records each input mode even with ZERO_AR_DATE. Normalize
 # private staging copies only. Never change the compiler outputs or umask.
 $(D)/libf15_carplay.a: $(CP_OBJECTS)
+$(D)/libf15_carplay.a $(D)/libf15_turns.a:
 	@set -e; temp=$$(mktemp -d "$(@D)/cp-lib.XXXXXXXX"); \
-	  trap 'rm -f "$$temp/"*.o "$$temp/libf15_carplay.a"; rmdir "$$temp"' 0; \
+	  trap 'rm -f "$$temp/"*.o "$$temp/$(@F)"; rmdir "$$temp"' 0; \
 	  set --; for object in $^; do \
 	    copy="$$temp/$${object##*/}"; test ! -e "$$copy"; \
 	    install -m 600 "$$object" "$$copy"; set -- "$$@" "$$copy"; \
 	  done; \
-	  ZERO_AR_DATE=1 $(AR) rcs "$$temp/libf15_carplay.a" "$$@"; \
-	  mv "$$temp/libf15_carplay.a" "$@"
+	  ZERO_AR_DATE=1 $(AR) rcs "$$temp/$(@F)" "$$@"; \
+	  mv "$$temp/$(@F)" "$@"
 $(D)/tests/carplay_host.o: tests/carplay_host.c
 	@mkdir -p $(@D)
 	@$(CC) $(COMMON) -std=c99 -pedantic-errors -MMD -MP -c $< -o $@
@@ -155,32 +157,51 @@ $(D)/receiver_reader $(D)/receiver_writer $(D)/provider $(D)/banner_provider: $(
 $(D)/src/f15_banner_provider.o $(D)/src/f15_delivery.o $(D)/tests/banner_provider.o: $(D)/%.o: %.c
 	@mkdir -p $(@D)
 	@$(CXX) $(COMMON) -x c++ -std=c++98 -fno-rtti -fno-exceptions -pedantic-errors -MMD -MP -c $< -o $@
-# Build a second test with only paired semantic reports and the exact
-# four turn silhouettes. The host generates row runs, the C++98 reader
-# does not link the generator, OCR, decoder, or any transport.
-TURN_FLAGS = -std=c++98 -fno-exceptions -fno-rtti -pedantic-errors -ffp-contract=off -isystem vendor/ftojke/src
-$(D)/src/f15_turn.o $(D)/tests/turn_render98.o: $(D)/%.o: %.cpp vendor/ftojke/src/kombi_defs.hpp
+# The standalone archive and both clients need only src/, a C99 and C++98
+# compiler and the archiver. Keep host includes and definitions off this path.
+TURN_FLAGS = -std=c++98 -fno-exceptions -fno-rtti -pedantic-errors -ffp-contract=off
+TURN_COMMON = $(BASE_FLAGS) -Isrc
+TURN_OBJECTS = $(addprefix $(D)/turns/,f15_turn.o f15_delivery.o f15_turn_render.o)
+TURN_LIB = $(D)/libf15_turns.a
+.PHONY: turn-lib check-turn-clients check-turn-core
+turn-lib: $(TURN_LIB)
+$(TURN_LIB): $(TURN_OBJECTS)
+$(D)/src/f15_turn.o: src/f15_turn.cpp
 	@mkdir -p $(@D)
-	@$(CXX) $(COMMON) $(TURN_FLAGS) -I$(D) -MMD -MP -c $< -o $@
+	@$(CXX) $(COMMON) $(TURN_FLAGS) -MMD -MP -c $< -o $@
+$(D)/turns/f15_turn.o $(D)/turns/f15_turn_render.o: $(D)/turns/%.o: src/%.cpp
+	@mkdir -p $(@D)
+	@$(CXX) $(TURN_COMMON) $(TURN_FLAGS) -MMD -MP -c $< -o $@
+$(D)/turns/f15_delivery.o: src/f15_delivery.c
+	@mkdir -p $(@D)
+	@$(CC) $(TURN_COMMON) -std=c99 -pedantic-errors -MMD -MP -c $< -o $@
+$(D)/tests/turn_caller.o: tests/card_caller.c
+	@mkdir -p $(@D)
+	@$(CC) $(TURN_COMMON) -std=c99 -pedantic-errors -DF15_EXPLICIT_ONLY -MMD -MP -c $< -o $@
+$(D)/tests/turn_caller98.o: tests/card_caller.c
+	@mkdir -p $(@D)
+	@$(CXX) $(TURN_COMMON) $(TURN_FLAGS) -x c++ -DF15_EXPLICIT_ONLY -MMD -MP -c $< -o $@
+$(D)/turn_client: $(D)/tests/turn_caller.o $(TURN_LIB)
+$(D)/turn_client98: $(D)/tests/turn_caller98.o $(TURN_LIB)
+$(D)/turn_client $(D)/turn_client98:
+	@$(CC) $(TURN_COMMON) $(TURN_LDFLAGS) $^ -lm -o $@
+check-turn-clients: $(D)/turn_client $(D)/turn_client98
+	@set -e; for t in turn_client turn_client98; do LLVM_PROFILE_FILE="$(D)/profraw/$$t-%m-%p.profraw" $(D)/$$t; done
+	@echo 'Linked and ran C99 and C++98 explicit-turn clients using the C linker.'
+# Regenerate only for verification. A cross build never runs the generator.
 $(D)/turn_atlas: $(D)/tests/turn_atlas.o
 	@$(CXX) $(COMMON) $^ -o $@
 $(D)/turn_rows.hpp: $(D)/turn_atlas
 	@LLVM_PROFILE_FILE="$(D)/profraw/turn_atlas-%m-%p.profraw" $< > $@.tmp
 	@mv $@.tmp $@
-$(D)/tests/turn_render98.o: $(D)/turn_rows.hpp
-$(D)/tests/turn_caller.o: tests/card_caller.c
-	@mkdir -p $(@D)
-	@$(CC) $(COMMON) -std=c99 -pedantic-errors -DF15_EXPLICIT_ONLY -MMD -MP -c $< -o $@
-TURN_TEST = $(D)/src/f15_turn.o $(D)/src/f15_delivery.o $(D)/tests/turn_render98.o
-$(D)/turn_client: $(D)/tests/turn_caller.o $(TURN_TEST)
-	@$(CC) $(COMMON) $^ -lm -o $@
-$(D)/turn_match: $(D)/tests/turn_match.o $(TURN_TEST)
+$(D)/turn_match: $(D)/tests/turn_match.o $(TURN_LIB)
 	@$(CXX) $(COMMON) $^ -o $@
-$(D)/turn_model: $(D)/tests/owner_model.o $(TURN_TEST)
+$(D)/turn_model: $(D)/tests/owner_model.o $(TURN_LIB)
 	@$(CXX) $(COMMON) $^ -o $@
-.PHONY: check-turn-core
-check-turn-core: $(D)/turn_client $(D)/turn_match $(D)/turn_model
-	@set -e; for t in turn_client turn_match turn_model; do LLVM_PROFILE_FILE="$(D)/profraw/$$t-%m-%p.profraw" $(D)/$$t; done
+check-turn-core: check-turn-clients $(D)/turn_rows.hpp $(D)/turn_match $(D)/turn_model
+	@cmp src/f15_turn_rows.hpp $(D)/turn_rows.hpp
+	@python3 -I -B tests/turn_isolation.py
+	@set -e; for t in turn_match turn_model; do LLVM_PROFILE_FILE="$(D)/profraw/$$t-%m-%p.profraw" $(D)/$$t; done
 # A source-only qualification client. Exercise the public C interface,
 # independent monitor and display ticket, with no platform capture or I/O backend.
 $(D)/tests/owner_trace.o: tests/owner_trace.c
@@ -316,14 +337,21 @@ PORTABLE_INCLUDES = -DCHS_HOST -DCHS_F15_LAB -I$(CH)/include -I$(CH)/src/backend
 WASM_INCLUDES = $(PORTABLE_INCLUDES)
 WASM_FLAGS = -target wasm32-wasi -Oz -g0 -mbulk-memory
 # Static Linux tests for 32-bit calling conventions. Never packaged.
-CP_LINUX_FLAGS = -target arm-linux-musleabihf -mcpu=cortex_a7 -Oz -g0 -Wall -Wextra -Werror -pedantic-errors $(PORTABLE_INCLUDES)
+ARM_LINUX_TARGET = -target arm-linux-musleabihf -mcpu=cortex_a7
+CP_LINUX_FLAGS = $(ARM_LINUX_TARGET) -Oz -g0 -Wall -Wextra -Werror -pedantic-errors $(PORTABLE_INCLUDES)
 CP_LINUX_LINK = $(ZIG) cc $(CP_LINUX_FLAGS) -std=c99 -static -Wl,--no-gc-sections,--no-undefined
 CARD_LINUX_LINK = $(ZIG) c++ $(CP_LINUX_FLAGS) -std=c++14 -static -Wl,--no-gc-sections,--no-undefined
-.PHONY: check-arm-card-link check-arm-link check-arm-run
-# Keep the renderer's C++ exception boundary. These are Linux test programs only.
-check-arm-card-link: $(D)/turn_rows.hpp
-	@mkdir -p $(D)
+.PHONY: check-arm-turn-link check-arm-card-link check-arm-link check-arm-run
+check-arm-turn-link:
 	@test "$$($(ZIG) version)" = "0.15.2" || { echo 'The ARM link test requires Zig 0.15.2.'; exit 1; }
+	@$(MAKE) D=$(D)/arm-turns CC="$(ZIG) cc $(ARM_LINUX_TARGET)" CXX="$(ZIG) c++ $(ARM_LINUX_TARGET)" \
+	    AR="$(ZIG) ar" BASE_FLAGS="-Oz -g0 -Wall -Wextra -Werror" TURN_LDFLAGS="-static -Wl,--no-gc-sections,--no-undefined" \
+	    $(D)/arm-turns/turn_client $(D)/arm-turns/turn_client98
+	@cp $(D)/arm-turns/turn_client $(D)/turn-arm-linux
+	@cp $(D)/arm-turns/turn_client98 $(D)/turn98-arm-linux
+	@echo 'Linked C99 and C++98 clients against the standalone ARMv7 Linux turn archive (no execution).'
+# Keep the renderer's C++ exception boundary. These are Linux test programs only.
+check-arm-card-link: check-arm-turn-link
 	@$(ZIG) c++ $(CP_LINUX_FLAGS) -std=c++14 -fno-rtti -ffp-contract=off -Ivendor/ftojke/src -isystem vendor/f15/src \
 	    -c src/f15_card.cpp -o $(D)/card-linux-host.o
 	@$(ZIG) cc $(CP_LINUX_FLAGS) -std=c99 -c tests/card_caller.c -o $(D)/card-linux-c.o
@@ -331,12 +359,10 @@ check-arm-card-link: $(D)/turn_rows.hpp
 	@$(ZIG) c++ $(CP_LINUX_FLAGS) -std=c++98 -fno-rtti -fno-exceptions -x c++ \
 	    -c tests/card_caller.c -o $(D)/card-linux-cpp98.o
 	@$(ZIG) c++ $(CP_LINUX_FLAGS) $(TURN_FLAGS) -c src/f15_turn.cpp -o $(D)/turn-linux.o
-	@$(ZIG) c++ $(CP_LINUX_FLAGS) $(TURN_FLAGS) -I$(D) -c tests/turn_render98.cpp -o $(D)/turn-render98-linux.o
-	@$(CP_LINUX_LINK) -DF15_EXPLICIT_ONLY tests/card_caller.c $(D)/turn-linux.o $(D)/delivery-linux.o $(D)/turn-render98-linux.o -lm -o $(D)/turn-arm-linux
 	@$(CARD_LINUX_LINK) $(D)/card-linux-c.o $(D)/card-linux-host.o $(D)/turn-linux.o $(D)/delivery-linux.o -o $(D)/card-arm-linux
 	@$(CARD_LINUX_LINK) $(D)/card-linux-cpp98.o $(D)/card-linux-host.o $(D)/turn-linux.o $(D)/delivery-linux.o -o $(D)/card98-arm-linux
 	@$(CARD_LINUX_LINK) tests/waze_flow.cpp $(D)/card-linux-host.o $(D)/turn-linux.o $(D)/delivery-linux.o -o $(D)/waze-flow-arm-linux
-	@echo 'Linked C99 and C++98 card clients, a compact turn owner and generated Waze cases for ARMv7 Linux with musl (no execution).'
+	@echo 'Linked C99 and C++98 card clients, and generated Waze cases for ARMv7 Linux with musl (no execution).'
 check-arm-link: check-arm-card-link
 	@$(ZIG) c++ $(CP_LINUX_FLAGS) -std=c++14 -fno-rtti -fno-exceptions \
 	    -c src/f15_carplay_host.cpp -o $(D)/carplay-linux-host.o
@@ -370,11 +396,11 @@ check-arm-run: check-arm-link
 	  dir=$$(mktemp -d "$(D)/arm-tests.XXXXXXXX"); \
 	  trap 'for f in "$$dir"/*-arm-linux; do test ! -f "$$f" || unlink "$$f"; done; rmdir "$$dir"' EXIT; \
 	  cp $(D)/carplay-arm-linux $(D)/carplay98-arm-linux $(D)/arbiter-arm-linux "$$dir/"; \
-	  cp $(D)/card-arm-linux $(D)/card98-arm-linux $(D)/waze-flow-arm-linux $(D)/turn-arm-linux "$$dir/"; \
+	  cp $(D)/card-arm-linux $(D)/card98-arm-linux $(D)/waze-flow-arm-linux $(D)/turn-arm-linux $(D)/turn98-arm-linux "$$dir/"; \
 	  cp $(D)/reader-arm-linux $(D)/writer-arm-linux $(D)/provider-arm-linux $(D)/banner-provider-arm-linux $(D)/vehicle-arm-linux "$$dir/"; \
 	  printf '%s\n' 'FROM scratch' 'COPY *-arm-linux /' 'USER 65534:65534' \
 	    'RUN ["/carplay-arm-linux"]' 'RUN ["/carplay98-arm-linux"]' 'RUN ["/arbiter-arm-linux"]' \
-	    'RUN ["/card-arm-linux"]' 'RUN ["/card98-arm-linux"]' 'RUN ["/waze-flow-arm-linux"]' 'RUN ["/turn-arm-linux"]' \
+	    'RUN ["/card-arm-linux"]' 'RUN ["/card98-arm-linux"]' 'RUN ["/waze-flow-arm-linux"]' 'RUN ["/turn-arm-linux"]' 'RUN ["/turn98-arm-linux"]' \
 	    'RUN ["/reader-arm-linux"]' 'RUN ["/writer-arm-linux"]' 'RUN ["/provider-arm-linux"]' 'RUN ["/banner-provider-arm-linux"]' 'RUN ["/vehicle-arm-linux"]' | \
 	    docker --context "$$context" buildx build --builder "$$context" --no-cache --network=none \
 	      --progress=plain --platform=linux/arm/v7 --output=type=cacheonly -f - "$$dir"

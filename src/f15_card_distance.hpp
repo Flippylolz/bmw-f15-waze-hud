@@ -5,15 +5,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <kombi_defs.hpp>
+#include "f15_turn.hpp"
 
 namespace f15card {
 // A damaged mile label may be indistinguishable from metres. The expected
 // unit family must come from outside the card being checked.
 inline bool matches_unit(int unit, bool metric) {
-    using namespace cp::kombi;
-    if (metric) return unit == U_M || unit == U_KM;
-    return unit == U_MI || unit == U_FT || unit == U_YD;
+    if (metric) return unit == artwork::Metres || unit == artwork::Kilometres;
+    return unit == artwork::Miles || unit == artwork::Feet || unit == artwork::Yards;
 }
 
 namespace distance_detail {
@@ -148,15 +147,14 @@ inline void row(unsigned char *image,const char *label,int light,float y,float s
 // Accept only one to four ASCII digits, optionally with one final decimal
 // place. Validate the entire label before touching any part of the card.
 inline bool paint_distance(const char *digits,int unit,unsigned char *bgra) {
-  using namespace cp::kombi;
   if (!digits || !bgra) return false;
   const char *suffix;
   switch (unit) {
-    case U_M: suffix="m"; break;
-    case U_KM: suffix="km"; break;
-    case U_YD: suffix="yd"; break;
-    case U_MI: suffix="mi"; break;
-    case U_FT: suffix="ft"; break;
+    case artwork::Metres: suffix="m"; break;
+    case artwork::Kilometres: suffix="km"; break;
+    case artwork::Yards: suffix="yd"; break;
+    case artwork::Miles: suffix="mi"; break;
+    case artwork::Feet: suffix="ft"; break;
     default: return false;
   }
 

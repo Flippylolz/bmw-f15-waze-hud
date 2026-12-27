@@ -7,6 +7,17 @@
 
 using f15card::event;
 
+// Keep the standalone C++98 renderer independent of the vendor formatting
+// helpers. A change to the original vocabulary must fail this host build.
+namespace f15card {
+static_assert(artwork::Left == cp::kombi::DIR_LEFT && artwork::Right == cp::kombi::DIR_RIGHT &&
+              artwork::ReturnLeft == cp::kombi::DIR_UTURN_LEFT &&
+              artwork::ReturnRight == cp::kombi::DIR_UTURN_RIGHT, "Check turn artwork indices");
+static_assert(artwork::Metres == cp::kombi::U_M && artwork::Kilometres == cp::kombi::U_KM &&
+              artwork::Miles == cp::kombi::U_MI && artwork::Yards == cp::kombi::U_YD &&
+              artwork::Feet == cp::kombi::U_FT, "Check distance artwork indices");
+}
+
 bool f15card::draw_turn(const Reading &next, uint8_t *surface) {
     return render_v6f1(next.direction, next.exit_number, surface) &&
            paint_distance(next.digits, next.unit, surface);

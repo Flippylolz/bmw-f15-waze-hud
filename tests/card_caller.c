@@ -50,6 +50,7 @@ static void maneuvers(f15_maneuver_direction direction, uint32_t distance_m) {
    the same clock, including when linked without a video provider. */
 static void clock_checks(void) {
     static f15_provider inactive;
+    const uint64_t latest = (uint64_t)-1 - F15_RX_MAX_AGE_MS;
     const f15_card_frame next = {91,400,401,1,1,1,1440,540,5760};
     assert(!f15_provider_deadline(&inactive));
     assert(!f15_card_deadline(&route.card));
@@ -58,6 +59,9 @@ static void clock_checks(void) {
     assert(!f15_rx_fresh(1601,next.captured_ms));
     assert(f15_read_terminal(F15_READ_YIELD));
     assert(!f15_read_terminal(F15_READ_CLEAR));
+    assert(f15_maneuver_open(&route,latest,91,3));
+    assert(f15_maneuver_stop(&route,F15_READ_END).display.clear);
+    assert(!f15_maneuver_open(&route,latest+1,91,3));
 }
 
 static void paired_owner(void) {
@@ -88,6 +92,46 @@ static void paired_owner(void) {
     assert(f15_owner_stop(&owner,F15_READ_END).display.event==F15_READ_CLOSED);
 }
 
+/* Cross the 32-bit boundary on both the identity and the clock. A callback
+   from the wrong display can share every low word with a valid one. */
+enum loss { wrong_destination, no_permission, bmw_guidance, expired };
+static void stale_handoff(enum loss loss) {
+    static f15_owner owner;
+    const uint64_t high = (uint64_t)1 << 35;
+    f15_owner_ticket ticket;
+    f15_maneuver_sample f = {{91,3,high+1,high+3,1,1,F15_MANEUVER_AVAILABLE},
+                             high+2,1,F15_MANEUVER_RIGHT,1500};
+    f15_display_status d = {{91,3,high+4,high+5,1,1,F15_MANEUVER_AVAILABLE},high+7,1};
+    f15_provider_result r;
+    assert(f15_owner_open(&owner,high,91,3,high+7));
+    r = f15_owner_push(&owner,high+5,&f,&d,&ticket);
+    assert(r.display.clear && !ticket.session && r.wake_ms==high+1201);
+    f.status.route_ms+=10;
+    f.observed_ms+=10;
+    f.status.priority_ms+=10;
+    d.owner.route_ms+=10;
+    d.owner.priority_ms+=10;
+    r = f15_owner_push(&owner,high+15,&f,&d,&ticket);
+    assert(!r.display.bgra && ticket.session && r.wake_ms==high+1211);
+    d.owner.route_ms=high+16;
+    d.owner.priority_ms=high+17;
+    if (loss==wrong_destination) d.destination=7;
+    if (loss==no_permission) d.owner.permitted=0;
+    if (loss==bmw_guidance) d.owner.priority=F15_MANEUVER_BMW;
+    if (loss==expired) {
+        d.owner.route_ms=high+1210;
+        d.owner.priority_ms=high+1211; /* exact source deadline */
+    }
+    r = f15_owner_take(&owner,d.owner.priority_ms,&d,ticket);
+    assert(r.display.event==(loss==bmw_guidance ? F15_READ_FACTORY : F15_READ_REVOKED));
+    assert(r.display.clear && !r.display.bgra && !r.wake_ms && !r.display.expires_ms);
+    d.destination=high+7;
+    d.owner.permitted=1;
+    d.owner.priority=F15_MANEUVER_AVAILABLE;
+    r = f15_owner_take(&owner,d.owner.priority_ms,&d,ticket);
+    assert(r.display.event==F15_READ_CLOSED && r.display.clear && !r.display.bgra);
+}
+
 int main(void) {
 #ifndef F15_EXPLICIT_ONLY
     static f15_card card;
@@ -109,5 +153,9 @@ int main(void) {
     maneuvers(F15_MANEUVER_UTURN_RIGHT,120);
     clock_checks();
     paired_owner();
+    stale_handoff(wrong_destination);
+    stale_handoff(no_permission);
+    stale_handoff(bmw_guidance);
+    stale_handoff(expired);
     return 0;
 }
