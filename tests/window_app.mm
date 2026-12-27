@@ -87,9 +87,11 @@ void snapshot(NSView *view, NSString *name) {
     }
 }
 
+enum class IdleControls { none, full, homeFocus, searchFocus, dashboard, compact };
+
 void input(uint32_t w, uint32_t h, NSInteger status, uint32_t x = 0, uint32_t y = 0,
            bool card = true, F15WindowFrame deliver = receive, uint64_t captured = now,
-           const uint8_t *drawing = nullptr, CGFloat scale = 2, bool idle = false) {
+           const uint8_t *drawing = nullptr, CGFloat scale = 2, IdleControls idle = IdleControls::none) {
     const size_t stride = w*4 + 56;
     std::vector<uint8_t> pixels(stride*h, 0x80);
     if (drawing && w == 1520) {
@@ -108,11 +110,20 @@ void input(uint32_t w, uint32_t h, NSInteger status, uint32_t x = 0, uint32_t y 
         for (size_t i = 0; i < 540; ++i)
             std::memcpy(&pixels[(i+y)*stride+4*x], frame.data()+i*5760, 5760);
     }
-    if (idle) {
+    if (idle != IdleControls::none) {
         assert(w == 1520 && h == 1416);
         idle_test::Canvas c{pixels.data(),stride,true};
-        c.house();
-        c.glass(1420,779,26);
+        if (idle == IdleControls::dashboard || idle == IdleControls::compact) {
+            c.glass(974,idle == IdleControls::compact ? 271 : 346,30,true);
+            c.position();
+        } else {
+            for (int j=540; j<860; ++j)
+                std::memset(c.data+j*c.stride+1340*4,228,160*4);
+            c.house();
+            c.glass(1420,779,26);
+            if (idle == IdleControls::homeFocus) c.focus(629);
+            if (idle == IdleControls::searchFocus) c.focus(782);
+        }
     }
     CVPixelBufferRef pb;
     CMVideoFormatDescriptionRef desc;
@@ -461,21 +472,24 @@ void standardController(TestController *app) {
     [app stop:nil];
     // A real Stop in Waze can leave idle controls over an old card.
     // Unlike an app switch this wipes history without stopping sharing.
-    select(); [app testStandard:nil];
-    picture.example(4000);
-    push(); push();
-    assert(p.picture.image && [p.layout.stringValue isEqual:@"Full screen"]);
-    now += 170;
-    input(1520,1416,SCFrameStatusComplete,0,0,false,receive,now,picture.v,2,true);
-    assert(attached && !p.picture.image && [p.heading.stringValue isEqual:@"Turn cleared"]);
-    assert([p.picture.accessibilityLabel isEqual:@"Blank windshield preview"]);
-    assert([p.counter.stringValue isEqual:@"0 of 2"]);
-    snapshot(p,@"IdleMap");
-    now += 1800; [app tick:nil];
-    assert(!p.picture.image && !p.counts[4].integerValue);
-    push(); assert(!p.picture.image && [p.counter.stringValue isEqual:@"1 of 2"]);
-    push(); assert(p.picture.image);
-    [app stop:nil];
+    for (auto idle : {IdleControls::full, IdleControls::homeFocus, IdleControls::searchFocus,
+                      IdleControls::dashboard, IdleControls::compact}) {
+        select(); [app testStandard:nil];
+        picture.example(4000);
+        push(); push();
+        assert(p.picture.image && [p.layout.stringValue isEqual:@"Full screen"]);
+        now += 170;
+        input(1520,1416,SCFrameStatusComplete,0,0,false,receive,now,picture.v,2,idle);
+        assert(attached && !p.picture.image && [p.heading.stringValue isEqual:@"Turn cleared"]);
+        assert([p.picture.accessibilityLabel isEqual:@"Blank windshield preview"]);
+        assert([p.counter.stringValue isEqual:@"0 of 2"]);
+        if (idle == IdleControls::full) snapshot(p,@"IdleMap");
+        now += 1800; [app tick:nil];
+        assert(!p.picture.image && !p.counts[4].integerValue);
+        push(); assert(!p.picture.image && [p.counter.stringValue isEqual:@"1 of 2"]);
+        push(); assert(p.picture.image);
+        [app stop:nil];
+    }
     [app readings:nil];
     history = (F15ResultsPanel *)app.window.contentView;
     assert([history.rows[2][2].stringValue isEqual:@"Idle layout"]);
