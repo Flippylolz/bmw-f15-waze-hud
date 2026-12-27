@@ -25,6 +25,8 @@ The component licenses and notices are retained in their respective directories.
 
 The [three automatic refresh channels](docs/UPSTREAMS.md) cover clusterhud, HUD Plus and CarPlay Advanced. They update this table and the inventory together. The drawing, recognition and Inter imports below require manual review. The inventory uses local paths as keys. Its `sources` entries identify upstream paths or repositories that differ from the parent entry.
 
+The [clusterhud 0.5.21 review](docs/UPSTREAMS.md#display-service-review) found conflicts with the F15 host patch. That release and its [new contributor notice](https://github.com/st1ng/clusterhud-service/blob/a6d981583e57cee558a0fb5e39ec9899650bedac/NOTICE) were reviewed separately. The source and Mac kit still use the 0.5.17 files and their original MIT license.
+
 ### Drawing and recognition sources
 
 The only local edit to the reader converts the row number to `size_t` before multiplying by the row width. The audit reverses the [one-line patch](patches/ftojke-rc7-row-offset.patch) in a temporary directory, verifies the original Git blob and reapplies the patch. The recognition rules and notice files are unchanged.

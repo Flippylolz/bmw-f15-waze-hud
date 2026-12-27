@@ -1,6 +1,7 @@
 """Dry-run trusted refresh code against synthetic releases, never against a network."""
 import base64
 from contextlib import redirect_stdout
+from functools import partial
 import io
 import json
 from pathlib import Path
@@ -123,6 +124,47 @@ def test_manual_pins(vendor):
     A["check"](vendor)
 
 
+def test_clusterhud_review(upstream, root, reject):
+    """A reviewed notice can remain unchanged. It never authorizes a patch conflict."""
+    records, entries, put = demo(upstream, "clusterhud")
+    tree = next(v["tree"] for k, v in records.items() if k.startswith("git/trees/"))
+    name = "NOTICE" if "NOTICE" not in entries else "NOTICE.extra"
+    text = b"Synthetic display contributor credits.\n"
+    notice = put(name, text)
+    tree.append(notice)
+    with responder("clusterhud", records):
+        before = A["inventory"](root)
+        reject("license or notice changed", R["refresh"], "clusterhud", True, root)
+        assert A["inventory"](root) == before
+
+        # Model the next check after a separate review pins these exact bytes.
+        manifest = root / "vendor" / "origins.json"
+        pins = json.loads(manifest.read_text())
+        pins["clusterhud"]["blobs"][name] = notice["sha"]
+        manifest.write_text(json.dumps(pins, sort_keys=True, indent=2) + "\n")
+        (root / "vendor" / "clusterhud" / name).write_bytes(text)
+        before = A["inventory"](root)
+        changes = R["proposal"]("clusterhud", root)
+        assert set(changes) == {"vendor/origins.json", "SOURCES.md", "vendor/clusterhud/" + MODIFY["clusterhud"]}
+        assert json.loads(changes["vendor/origins.json"])["clusterhud"]["blobs"][name] == notice["sha"]
+
+        tree[-1] = put(name, text + b"New attribution.\n")
+        reject("license or notice changed", R["refresh"], "clusterhud", True, root)
+        tree.pop()
+        reject("license or notice changed", R["refresh"], "clusterhud", True, root)
+        tree.append(notice)
+
+        # An edit inside the renderer hunk must fail even with matching credits.
+        path = "src/render/render.h"
+        original = (upstream / "clusterhud" / path).read_bytes()
+        changed = original.replace(b"int chs_c05_rle32x(", b"int synthetic_replacement(")
+        assert changed != original
+        entries[path].update(put(path, changed))
+        with patch.object(subprocess, "run", partial(subprocess.run, stderr=subprocess.PIPE)):
+            reject(path, R["refresh"], "clusterhud", True, root)
+        assert A["inventory"](root) == before
+
+
 def test_refresh():
     count = 0
 
@@ -130,13 +172,19 @@ def test_refresh():
         nonlocal count
         try:
             fn(*args)
-        except (ValueError, KeyError, subprocess.CalledProcessError) as err:
+        except subprocess.CalledProcessError as err:
+            assert err.cmd[:3] == ["git", "apply", "--check"] and expected.encode() in err.stderr, err
+            count += 1
+        except (ValueError, KeyError) as err:
             assert expected in str(err), err
             count += 1
         else:
             raise AssertionError("Expected refusal: " + expected)
 
     choose = R["select"]
+    assert choose("carplay", "v2.0.0-beta.19", [
+        release("v2.0.0-rc.1", pre=True), release("v2.0.0-rc.99", pre=True)
+    ]) == "v2.0.0-beta.19"
     assert choose("carplay", "v2.0.0-beta.16", [
         release("v1.5.7"), release("v2.0.0"), release("v2.1.0-beta.1"),
         release("v2.0.0-beta.99", draft=True), release("v2.0.0-beta.20", pre=True),
@@ -160,6 +208,7 @@ def test_refresh():
             return root
 
         test_manual_pins(checkout("manual") / "vendor")
+        test_clusterhud_review(upstream, checkout("notice"), reject)
         for name in NEXT:
             root = checkout(name)
             old = A["inventory"](root)
