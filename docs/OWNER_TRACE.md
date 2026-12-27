@@ -6,6 +6,20 @@ The C99 example replays a redacted event sequence through the public `f15_owner_
 
 In the Mac source checkout, run `make check-owner-trace` to build the client and exercise generated cases. The same target builds a [separate C++ model](../tests/owner_model.cpp) that predicts queue, display and expiry outcomes from the public contract and compares them with the library. It permutes event order, advances each clock separately and inserts priority loss during queued or visible work. No comparison depends on internal owner storage or a specific pixel. These test programs and inputs are excluded from the Mac app and bench kit. There is no network, capture or vehicle component.
 
+### Multiple interruptions during one run
+
+The [trace suite](../tests/owner_trace.py) also tracks six interruptions in one process. It covers another display owner, BMW navigation, a warning, cancellation, disconnect and loss of permission. Each interruption is tested while a cue is visible, a new one is queued or a replacement has only one sample. The next session must stay blank until two fresh reports agree. Keeping the same label while hidden cannot count as a changed turn.
+
+Required CI runs six rotations so every interruption occurs in each position. To check every order locally after `make check-owner-trace`, run the following command.
+
+```sh
+python3 -I -B tests/owner_trace.py build docs/OWNER_TRACE.md --all-handovers
+```
+
+The full run covers 720 orders, 5,040 generated sessions and 4,320 hidden changes. It also checks that a sequence without label changes, one with an incorrect reference and one missing a new session are rejected. The test supplies both the route and the permission events. It cannot establish that the car supplies these signals or preserves its own warnings.
+
+### Extracted SDK
+
 To check against the separately extracted SDK, copy `tests/owner_trace.c` and `tests/owner_trace.py` from the same source revision to a private working directory and run the next block there. Set `BENCH` to the verified matching Mac directory containing `libf15_carplay.a`, `f15_card.h`, `f15_provider.h` and the receiver reader and writer headers. A kit without `f15_owner_*` cannot run this check. Compile as C99 and link with the C++ driver.
 
 ```sh

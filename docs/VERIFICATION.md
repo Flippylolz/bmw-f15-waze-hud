@@ -218,6 +218,16 @@ Across the twelve seeds, the stricter reader returned 3,440 fewer exact readings
 
 **New regression cases.** Twelve more seeds exposed five wrong confirmations in 613,740 covered labels. The reader displayed 26, 39, 60, 260 and 476 metres instead of 28, 38, 80, 280 and 470. Repeating the same damaged picture was enough to confirm the error. The Standard reader now checks the outer curve of a six or nine for the inward bend of an eight. A six must also have its enclosed space low enough to rule out the observed slashed zero. These checks only reject readings. They never substitute another digit.
 
+The [32-seed comparison](standard-occlusion.csv) records the first stricter reader in the `before` columns and the new curve checks in the `after` columns. The eight check seeds have no baseline. An empty field means no measurement.
+
+| Covered labels | Cases | Exact before | Wrong before | Exact now | Blank now | Wrong now |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Earlier twelve seeds | 613,010 | 81,073 | 0 | 79,729 | 533,281 | 0 |
+| Additional twelve seeds | 613,740 | 79,340 | 5 | 77,934 | 535,806 | 0 |
+| Eight check seeds | 408,690 | — | — | 51,601 | 357,089 | 0 |
+
+Across the 24 comparable seeds, the reader returned 2,750 fewer correct answers on covered labels and eliminated the five observed wrong confirmations. Clean and faint-edge totals were unchanged for these seeds. Across all 32 seeds, 92,068 of 172,800 clean labels and 27,757 of 76,941 faint-edge controls were exact. The rest were blank. All three groups use the same generator and local fonts. These are synthetic stress tests and include genuine missed readings.
+
 To stress the reader further, run `build/recognition_covered 2296133` or `build/recognition_covered 915633712 --four-corners` after building the suite. A positive 32-bit seed generates 5,400 metric labels using 12 local fonts. Each separable label gets ten partial masks. The original distribution omits the lower right and samples the lower left twice. The four-corner mode samples corners equally and allows repeated digits. Exact counts vary with rasterization. A missing font stops the run.
 
 Exact counts describe a single reading. The short regression repeats all 117 inputs with advancing timestamps and requires the first sample to wait, the second to confirm a correct reading and blanks to remain unconfirmed. At least one mask must change pixels on each card. Every readable clean control must also have a masked variant that the reader withholds. Seeded runs repeat only wrong readings to check whether they could be confirmed. The program fails on any wrong reading, missing sample, empty control group or absence of either correct readings or blanks in the covered group. It saves no images. Only the short regression runs in required CI. The latest digit checks still need an independent phone comparison.

@@ -1,8 +1,9 @@
 """Black-box synthetic evidence and strict parsing checks. Run with a build directory."""
+import argparse
+from itertools import permutations
 import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 
 
@@ -176,7 +177,68 @@ def probe(run):
     run(valid, 2, strict, strict)
 
 
-def main(build, work, guide):
+def handover_trace(order, unchanged=False):
+    """Keep the same client alive across six handbacks and one last reacquisition."""
+    starts = ("UL120", "R40", "L320", "UR120", "R30", "L1500", "R320")
+    changes = ("UL90", "L30", "L310", "UR90", "R20", "UL140")
+    rows = []
+    for i, stop in enumerate((*order, "end")):
+        base, phase, initial = i * 1000, "DF"[i % 2], starts[i]
+        rows.extend((f"{base+1} {phase} open -\n",
+                     report(base+20, phase, ref=initial), check(base+30, "-", phase=phase),
+                     report(base+80, phase, ref=initial), check(base+90, initial, phase=phase)))
+        if stop == "end":
+            rows.append(f"{base+150} {phase} end -\n")
+            break
+        # Alternate a new distance on the same step with a new maneuver.
+        step = 1 + i % 2
+        changed = initial if unchanged else changes[i]
+        rows.extend((check(base+150, initial, op="tick"),
+                     report(base+240, step=step, ref=changed), check(base+270, "-", step),
+                     report(base+350, step=step, ref=changed), check(base+390, changed, step)))
+        # Retire a displayed turn, an unconsumed ticket, or one observation
+        # of a replacement. None may survive the next open.
+        if i % 3 == 1:
+            rows.append(report(base+410, step=step, ref=changed))
+        if i % 3 == 2:
+            rows.append(report(base+410, step=step+1, ref="L99"))
+        rows.append(f"{base+440} H {stop} -\n")
+    return "".join(rows)
+
+
+def handovers(run, exhaustive):
+    stops = ("occupied", "bmw", "warning", "cancel", "disconnect", "revoke")
+    # Six rotations exercise each stop in each position in normal CI.
+    rotations = (stops[i:] + stops[:i] for i in range(len(stops)))
+    orders = permutations(stops) if exhaustive else rotations
+    strict = "--require-hidden-change"
+    seen = set()
+    for order in orders:
+        seen.add(order)
+        t = run(handover_trace(order), 0, strict)
+        assert t["sessions"] == 7 and t["hidden_changes"] == 6, order
+        assert all(t[k] == 1 for k in (*stops, "end")) and t["error"] == 0, order
+        for phase, deliveries in zip("DFH", (4, 3, 6)):
+            p = t[phase]
+            assert p["delivered"] == p["local"] == p["blank"] == deliveries, (order, phase)
+            assert p["exact"] == (12 if phase == "H" else deliveries), (order, phase)
+            assert not any(p[k] for k in ("source_missing", "source_wrong", "source_stale",
+                                          "missed", "wrong", "unexpected", "late_wake", "stale",
+                                          "overdue_ms", "late_take", "rejected")), (order, phase)
+    assert len(seen) == (720 if exhaustive else 6)
+    assert all(set(column) == set(stops) for column in zip(*seen))
+    # Reject a replay with no visible change, one wrong independent
+    # reference among otherwise successful switches, and a missing open.
+    assert not run(handover_trace(stops, unchanged=True), 1, strict)["hidden_changes"]
+    seq = handover_trace(stops)
+    wrong = seq.replace("390 H check UL90 ", "390 H check UR90 ", 1)
+    assert run(wrong, 1, strict)["H"]["wrong"] == 1
+    run(seq.replace("1001 F open -\n", "", 1), 2, strict)
+    print(f"Handovers passed. {len(seen)} orders, {7*len(seen)} sessions, "
+          f"{6*len(seen)} changed hidden turns.")
+
+
+def main(build, work, guide, exhaustive):
     env = {k: os.environ[k] for k in ("PATH", "LC_ALL", "LANG", "TMPDIR") if k in os.environ}
     if os.environ.get("F15_PROFILE") == "1":
         (build / "profraw").mkdir(exist_ok=True)
@@ -210,6 +272,7 @@ def main(build, work, guide):
                                   stdin=subprocess.DEVNULL, capture_output=True, cwd=work, timeout=10)
     assert probe_clocks.returncode == 0 and not probe_clocks.stdout and not probe_clocks.stderr
     probe(run)
+    handovers(run, exhaustive)
     if guide:
         # Keep the published foreground → hidden example executable. A
         # carried intermediate phase cannot establish a fresh baseline.
@@ -223,8 +286,13 @@ def main(build, work, guide):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (2, 3) or not __debug__:
-        raise SystemExit("Expected a build directory and enabled assertions.")
-    directory = Path(sys.argv[1]).resolve()
+    if not __debug__:
+        raise SystemExit("Run with assertions enabled.")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("build", type=Path)
+    parser.add_argument("guide", type=Path, nargs="?")
+    parser.add_argument("--all-handovers", action="store_true", help="test all 720 interruption orders")
+    arguments = parser.parse_args()
+    directory = arguments.build.resolve()
     with tempfile.TemporaryDirectory(dir=directory, prefix="trace-") as tmp:
-        main(directory, tmp, Path(sys.argv[2]) if len(sys.argv) == 3 else None)
+        main(directory, tmp, arguments.guide, arguments.all_handovers)
