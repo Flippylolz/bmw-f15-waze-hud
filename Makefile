@@ -206,7 +206,11 @@ check-turn-core: check-turn-clients $(D)/turn_rows.hpp $(D)/turn_match $(D)/turn
 # Link these archives in order. The turn-only build has no OCR dependency.
 BG_LIB = $(D)/libf15_background.a
 BG_CLIENTS = $(D)/background $(D)/instruction_reader
-.PHONY: background-lib check-background
+.PHONY: background-lib check-background background-kit check-background-kit
+background-kit: audit
+	@python3 -I -B tools/background_kit.py
+check-background-kit:
+	@python3 -I -B tests/background_kit.py
 background-lib: $(BG_LIB) $(TURN_LIB)
 $(BG_LIB): $(D)/turns/f15_background.o $(D)/turns/f15_instruction_reader.o
 $(D)/turns/f15_background.o $(D)/turns/f15_instruction_reader.o: $(D)/turns/%.o: src/%.c
