@@ -34,7 +34,7 @@ static int read_approval(f15_pilot_readback *r) {
         sqlite3_step(st) == SQLITE_ROW && sqlite3_column_type(st, 0) == SQLITE_BLOB &&
         sqlite3_column_bytes(st, 0) == 32 && sqlite3_column_blob(st, 0) &&
         sqlite3_column_type(st, 1) == SQLITE_INTEGER) {
-        const f15_pilot_request scope = {1, 2, 3, 4, 5, F15_BG_MANEUVER, {0}};
+        const f15_pilot_request scope = {1, 2, 3, 4, 5, 6, F15_BG_MANEUVER, {0}};
         r->request = scope;
         memcpy(r->request.package, sqlite3_column_blob(st, 0), 32);
         r->receipt = (uint64_t)sqlite3_column_int64(st, 1);
@@ -82,7 +82,7 @@ static int confirm(void *context, f15_pilot_readback *saved) {
 }
 
 int main(int argc, char **argv) {
-    f15_pilot_request q = {1, 2, 3, 4, 5, F15_BG_MANEUVER, {0}};
+    f15_pilot_request q = {1, 2, 3, 4, 5, 6, F15_BG_MANEUVER, {0}};
     if (argc != 2 || fread(q.package, 1, sizeof q.package, stdin) != sizeof q.package)
         return 2;
     const f15_pilot_host h = {argv[1], verify, consume, confirm};

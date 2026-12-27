@@ -9,7 +9,7 @@ extern "C" {
 /* Public identities only. The host independently authenticates the
    package, its SHA-256 digest and the live request to run this trial. */
 typedef struct {
-    uint64_t trial, session, generation, destination, binding;
+    uint64_t trial, session, generation, destination, binding, layout;
     uint32_t source;
     uint8_t package[32];
 } f15_pilot_request;
@@ -20,7 +20,7 @@ static inline int f15_pilot_same_request(const f15_pilot_request *a,
                                          const f15_pilot_request *b) {
     if (!a || !b || a->trial != b->trial || a->session != b->session ||
         a->generation != b->generation || a->destination != b->destination ||
-        a->binding != b->binding || a->source != b->source) return 0;
+        a->binding != b->binding || a->layout != b->layout || a->source != b->source) return 0;
     for (size_t i = 0; i < sizeof a->package; ++i)
         if (a->package[i] != b->package[i]) return 0;
     return 1;

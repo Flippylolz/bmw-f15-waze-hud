@@ -6,7 +6,7 @@
 #include <assert.h>
 #include <string.h>
 
-enum { STRIDE = 1296, FEED = 71 };
+enum { STRIDE = 1296, FEED = 71, LAYOUT = 81 };
 static f15_background session;
 static f15_background_watch watch;
 static f15_background_report report;
@@ -18,7 +18,7 @@ static uint8_t baseline[F15_READ_BYTES], blank[F15_READ_BYTES];
    simulated client restart. There is no real storage or authentication. */
 enum {
     OK, DENIED, WRITE_FAILED, LOST_ACK, NO_RECEIPT, REVOKED, WRONG_WINNER,
-    NO_CLOCK, TRIAL, SESSION, GENERATION, DESTINATION, BINDING, SOURCE, PACKAGE
+    NO_CLOCK, TRIAL, SESSION, GENERATION, DESTINATION, BINDING, TARGET, SOURCE, PACKAGE
 };
 typedef struct {
     f15_pilot_request approved;
@@ -28,7 +28,7 @@ typedef struct {
 
 static supervisor authorize(uint32_t source) {
     supervisor h = {0};
-    h.approved = (f15_pilot_request){9, 21, 22, 23, FEED, source, {0x35}};
+    h.approved = (f15_pilot_request){9, 21, 22, 23, FEED, LAYOUT, source, {0x35}};
     return h;
 }
 
@@ -57,6 +57,7 @@ static void change_scope(f15_pilot_request *q, int fault) {
         case GENERATION: ++q->generation; break;
         case DESTINATION: ++q->destination; break;
         case BINDING: ++q->binding; break;
+        case TARGET: ++q->layout; break;
         case SOURCE: q->source = F15_BG_INSTRUCTION; break;
         case PACKAGE: ++q->package[31]; break;
     }
@@ -78,7 +79,7 @@ static f15_pilot_host callbacks(supervisor *h) {
 }
 
 static void pilot(void) {
-    const f15_pilot_request request = {9, 21, 22, 23, FEED, F15_BG_MANEUVER, {0x35}};
+    const f15_pilot_request request = {9, 21, 22, 23, FEED, LAYOUT, F15_BG_MANEUVER, {0x35}};
     supervisor h = authorize(F15_BG_MANEUVER);
     f15_pilot_host host = callbacks(&h);
     assert(!f15_pilot_same_request(NULL, &request));
@@ -93,7 +94,7 @@ static void pilot(void) {
     INVALID(ops.verify = NULL); INVALID(ops.consume = NULL); INVALID(ops.confirm = NULL);
     INVALID(q.trial = 0); INVALID(q.session = 0); INVALID(q.generation = 0);
     INVALID(q.destination = 0); INVALID(q.binding = 0); INVALID(q.source = F15_BG_NO_CUE);
-    INVALID(q.package[0] = 0);
+    INVALID(q.layout = 0); INVALID(q.package[0] = 0);
 #undef INVALID
 
     for (int fault = TRIAL; fault <= PACKAGE; ++fault) {
@@ -141,11 +142,12 @@ static void open_feed(uint32_t source) {
     static supervisor h;
     h = authorize(source);
     const f15_pilot_host host = callbacks(&h);
-    const f15_pilot_request request = {9, 21, 22, 23, FEED, source, {0x35}};
+    const f15_pilot_request request = {9, 21, 22, 23, FEED, LAYOUT, source, {0x35}};
     assert(f15_pilot_open(&session, &host, &request));
     assert(!f15_background_pending(&session).revision);
     memset(&watch, 0, sizeof watch);
     watch.binding = FEED;
+    watch.target = (f15_background_target){LAYOUT, F15_BG_6WA_HUD, 286, 150, 0, 0};
     watch.app = F15_RX_WAZE;
     watch.units = F15_CARD_METRIC;
     watch.source = source;
@@ -351,6 +353,43 @@ static void changing_distance(uint32_t source) {
     terminated(f15_background_stop(&session, F15_READ_END), F15_READ_END);
 }
 
+static void layout_changes(uint32_t source) {
+    /* A real display monitor can report a cold-start or wake layout
+       change without changing the route, priority or destination. */
+    for (unsigned point = 0; point < 3; ++point) {
+        for (unsigned fault = 0; fault < 7; ++fault) {
+            open_feed(source);
+            pair(10, F15_MANEUVER_RIGHT, 40);
+            take(315);
+            observe(350, F15_MANEUVER_RIGHT, 40);
+            assert(!push(350).display.clear);
+            const f15_background_ticket t = f15_background_pending(&session);
+            assert(t.layout == LAYOUT && t.revision);
+            observe(390, F15_MANEUVER_RIGHT, 40);
+            switch (fault) {
+                case 0: watch.target.epoch = 0; break;
+                case 1: watch.target.epoch++; break;
+                case 2: watch.target.profile++; break;
+                case 3: watch.target.width = 288; break;
+                case 4: watch.target.height = 148; break;
+                case 5: watch.target.x = -1; break;
+                case 6: watch.target.y = 1; break;
+            }
+            if (point == 0) terminated(push(390), F15_READ_REVOKED);
+            if (point == 1) terminated(f15_background_tick(&session, 390, &watch), F15_READ_REVOKED);
+            if (point == 2) terminated(f15_background_take(&session, 390, &watch, t), F15_READ_REVOKED);
+            assert(!session.layout);
+            terminated(f15_background_take(&session, 390, &watch, t), F15_READ_CLOSED);
+        }
+    }
+    open_feed(source);
+    pair(10, F15_MANEUVER_RIGHT, 40);
+    f15_background_ticket stale = f15_background_pending(&session);
+    ++stale.layout;
+    monitor(315);
+    terminated(f15_background_take(&session, 315, &watch, stale), F15_READ_REVOKED);
+}
+
 static void delayed_take(uint32_t source) {
     open_feed(source);
     pair(10, F15_MANEUVER_RIGHT, 40);
@@ -410,10 +449,11 @@ static void stale_input(void) {
 
 static void rejection(void) {
     assert(!f15_background_pending(NULL).revision);
-    assert(!f15_background_open(NULL, 1, 1, 1, 1, 1, F15_BG_MANEUVER));
-    assert(!f15_background_open(&session, 1, 1, 1, 1, 0, F15_BG_MANEUVER));
-    assert(!f15_background_open(&session, 1, 1, 1, 1, 1, F15_BG_NO_CUE));
-    assert(!f15_background_open(&session, 0, 1, 1, 1, 1, F15_BG_MANEUVER));
+    assert(!f15_background_open(NULL, 1, 1, 1, 1, 1, LAYOUT, F15_BG_MANEUVER));
+    assert(!f15_background_open(&session, 1, 1, 1, 1, 0, LAYOUT, F15_BG_MANEUVER));
+    assert(!f15_background_open(&session, 1, 1, 1, 1, 1, 0, F15_BG_MANEUVER));
+    assert(!f15_background_open(&session, 1, 1, 1, 1, 1, LAYOUT, F15_BG_NO_CUE));
+    assert(!f15_background_open(&session, 0, 1, 1, 1, 1, LAYOUT, F15_BG_MANEUVER));
     terminated(f15_background_tick(NULL, 10, NULL), F15_READ_CLOSED);
     open_feed(F15_BG_INSTRUCTION);
     terminated(f15_background_tick(&session, 10, NULL), F15_READ_REVOKED);
@@ -509,6 +549,8 @@ int main(void) {
     pilot();
     route(F15_BG_MANEUVER);
     route(F15_BG_INSTRUCTION);
+    layout_changes(F15_BG_MANEUVER);
+    layout_changes(F15_BG_INSTRUCTION);
     delayed_take(F15_BG_MANEUVER);
     delayed_take(F15_BG_INSTRUCTION);
     stale_input();

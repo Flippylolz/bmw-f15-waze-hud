@@ -5,12 +5,14 @@
 #include <string.h>
 
 int f15_background_open(f15_background *s, uint64_t now, uint64_t session,
-        uint64_t generation, uint64_t destination, uint64_t binding, uint32_t source) {
+        uint64_t generation, uint64_t destination, uint64_t binding, uint64_t layout,
+        uint32_t source) {
     if (!s) return 0;
     memset(s, 0, sizeof *s);
-    if (!binding || (source != F15_BG_MANEUVER && source != F15_BG_INSTRUCTION) ||
+    if (!binding || !layout || (source != F15_BG_MANEUVER && source != F15_BG_INSTRUCTION) ||
         !f15_owner_open(&s->owner, now, session, generation, destination)) return 0;
     s->binding = binding;
+    s->layout = layout;
     s->source = source;
     return 1;
 }
@@ -49,11 +51,17 @@ static uint32_t check(const f15_background *s, uint64_t now, const f15_backgroun
         w->display.step < s->owner.consumer.step || w->display.owner.priority_ms != now ||
         w->display.owner.route_ms < s->owner.consumer.route_ms || now < s->owner.consumer.clock_ms)
         return F15_READ_REVOKED;
+    const uint32_t reason = authority(s, now, &w->display.owner);
+    if (reason) return reason;
+    const f15_background_target *t = &w->target;
+    if (t->epoch != s->layout || t->profile != F15_BG_6WA_HUD ||
+        t->width != F15_READ_WIDTH || t->height != F15_READ_HEIGHT || t->x || t->y)
+        return F15_READ_REVOKED;
     if (s->source == F15_BG_INSTRUCTION) {
         if (w->width != F15_INSTRUCTION_WIDTH || w->height != F15_INSTRUCTION_HEIGHT ||
             w->dark != 1) return F15_READ_REVOKED;
     } else if (w->width || w->height || w->dark) return F15_READ_REVOKED;
-    return authority(s, now, &w->display.owner);
+    return F15_READ_NONE;
 }
 
 f15_provider_result f15_background_push(f15_background *s, uint64_t now,
@@ -130,7 +138,7 @@ f15_provider_result f15_background_take(f15_background *s, uint64_t now,
     if (reason) return f15_background_stop(s, reason);
     if (t.binding != s->binding || !t.revision || s->ready != t.revision ||
         t.session != s->ticket.session || t.generation != s->ticket.generation ||
-        t.destination != s->ticket.display.destination)
+        t.destination != s->ticket.display.destination || t.layout != s->layout)
         return f15_background_stop(s, F15_READ_REVOKED);
     s->ready = 0;
     return finish(s, f15_owner_take(&s->owner, now, &w->display, s->ticket));

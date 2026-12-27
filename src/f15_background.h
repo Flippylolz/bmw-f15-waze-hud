@@ -15,15 +15,28 @@ enum {
     F15_BG_SETTLE_MS = 300
 };
 
+/* Normalized readback from the independent display monitor, never
+   inferred from the source card. The epoch names a particular confirmed
+   layout within a destination. Rotate on wake, restart or renegotiation
+   even when the new nominal box happens to be the same size. */
+enum { F15_BG_6WA_HUD = 1 };
+typedef struct {
+    uint64_t epoch;
+    uint32_t profile, width, height;
+    int32_t x, y;
+} f15_background_target;
+
 /* Report the ACTUAL binding on every callback. The display owner is a
    separate observer. Its route timestamp covers this whole readback.
-   For an explicit maneuver, width, height and dark must all be zero.
+   The top-level width, height and dark refer to the input, and must
+   all be zero for an explicit maneuver. Refresh target even on ticks.
    A different source, role or unit family needs a fresh subscription. */
 typedef struct {
     f15_display_status display;
     uint64_t binding;
     uint32_t source, app, units;
     uint32_t width, height, dark;
+    f15_background_target target;
 } f15_background_watch;
 
 /* One original event at observed_ms. Preserve its strictly increasing
@@ -50,7 +63,7 @@ typedef struct {
 typedef struct {
     f15_owner owner;
     f15_owner_ticket ticket;
-    uint64_t binding, revision, candidate_ms, ready;
+    uint64_t binding, revision, candidate_ms, ready, layout;
     uint32_t source;
 } f15_background;
 
@@ -60,17 +73,18 @@ typedef struct {
    its own expiry or stop. Taking a superseded ticket ends the subscription.
    A timer cannot make a picture ready. */
 typedef struct {
-    uint64_t session, generation, destination, binding, revision;
+    uint64_t session, generation, destination, binding, revision, layout;
 } f15_background_ticket;
 
 static inline f15_background_ticket f15_background_pending(const f15_background *s) {
-    f15_background_ticket t = {0, 0, 0, 0, 0};
+    f15_background_ticket t = {0, 0, 0, 0, 0, 0};
     if (s && s->ready) {
         t.session = s->ticket.session;
         t.generation = s->ticket.generation;
         t.destination = s->ticket.display.destination;
         t.binding = s->binding;
         t.revision = s->ready;
+        t.layout = s->layout;
     }
     return t;
 }
@@ -78,7 +92,8 @@ static inline f15_background_ticket f15_background_pending(const f15_background 
 /* Require fresh nonzero identities for a new connection, route,
    destination or subscription, including reconnects and reroutes. */
 int f15_background_open(f15_background *, uint64_t now_ms, uint64_t session,
-        uint64_t generation, uint64_t destination, uint64_t binding, uint32_t source);
+        uint64_t generation, uint64_t destination, uint64_t binding, uint64_t layout,
+        uint32_t source);
 f15_provider_result f15_background_push(f15_background *, uint64_t now_ms,
         const f15_background_watch *, const f15_background_report *);
 /* Check the same binding and current display owner AFTER queueing.

@@ -6,7 +6,7 @@ The safe default is factory control. A supported host can use `f15_pilot_open` i
 
 Keep the optional component out of factory startup. The independent supervisor must already be running, able to cancel the trial and able to restore factory control if the client hangs. If those guarantees are unavailable, leave the feature off. Never load untrusted code to ask it to verify itself.
 
-Pass zeroed, fixed-address `f15_background` storage, the trusted host callbacks and a request. Supply a fresh nonzero trial, session, generation, destination and binding, the authorized source kind and the 32 SHA-256 bytes of the approved package. The identities and digest are public values. The host must authenticate them independently. A source ZIP checksum alone cannot identify the running code.
+Pass zeroed, fixed-address `f15_background` storage, the trusted host callbacks and a request. Supply a fresh nonzero trial, session, generation, destination, binding and verified display layout identity, the authorized source kind and the 32 SHA-256 bytes of the approved package. The identities and digest are public values. The host must authenticate them independently. A source ZIP checksum alone cannot identify the running code.
 
 The guard snapshots the request and calls these operations in order. Only a return value of exactly 1 succeeds.
 

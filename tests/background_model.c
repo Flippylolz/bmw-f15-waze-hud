@@ -35,11 +35,13 @@ static unsigned sample(void) {
 
 static void start(model *m, unsigned source) {
     *m = (model){.now = ((uint64_t)1 << 34) + script * 1000, .step = 1};
-    assert(f15_background_open(&session, m->now, script, script+10, script+20, script+30, source));
+    assert(f15_background_open(&session, m->now, script, script+10, script+20, script+30,
+                               script+40, source));
     watch = (f15_background_watch){
         .display = {.owner = {script, script+10, 0, 0, 1, 1, F15_MANEUVER_AVAILABLE},
                     .destination = script+20, .step = 1},
-        .binding = script+30, .source = source, .app = F15_RX_WAZE, .units = F15_CARD_METRIC
+        .binding = script+30, .source = source, .app = F15_RX_WAZE, .units = F15_CARD_METRIC,
+        .target = {script+40, F15_BG_6WA_HUD, 286, 150, 0, 0}
     };
     if (source == F15_BG_INSTRUCTION) {
         watch.width = 1280;

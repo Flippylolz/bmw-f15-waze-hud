@@ -1,6 +1,8 @@
 // Standalone host exerciser. Never links a vehicle interface.
 #include "bench.h"
 #include "f15_adapter.hpp"
+#include "f15_background_hud.hpp"
+#include "instruction_drawing.h"
 #include "f15_private_file.h"
 #include "banner_fixture.hpp"
 #include "f15_card.h"
@@ -377,6 +379,29 @@ static void adapter_tests(const struct chs_caps& caps,const struct chs_bitmap_in
   REQUIRE(good.state==State::Ready && full.state==State::Ready);
   REQUIRE(good.plan.phone_w==288 && full.plan.phone_w==288 && full.plan.phone_h==150);
   REQUIRE(full.plan.output_w==286 && full.plan.output_h==150 && !full.plan.x && !full.plan.y);
+  // The host binds a single verified layout through normal day/night
+  // refreshes, but must reject a bitmap answer from a previous generation.
+  auto current=caps;
+  current.generation=4;
+  const uint64_t identity=(uint64_t(1)<<34)+7;
+  auto target=background_target(current,bi,4,identity,Request::WazeNormal);
+  REQUIRE(target.epoch==identity && target.profile==F15_BG_6WA_HUD);
+  REQUIRE(target.width==286 && target.height==150 && !target.x && !target.y);
+  current.generation=5;
+  current.night=1;
+  REQUIRE(!background_target(current,bi,4,identity,Request::WazeFull).epoch);
+  REQUIRE(background_target(current,bi,5,identity,Request::WazeFull).epoch==identity);
+  REQUIRE(!background_target(current,bi,5,0,Request::WazeFull).epoch);
+  REQUIRE(!background_target(current,bi,0,identity,Request::WazeFull).epoch);
+  REQUIRE(!background_target(current,bi,5,identity,Request::Disabled).epoch);
+  auto covered=bi;
+  covered.nominal_covers|=1u<<CHS_AREA_SIDE;
+  REQUIRE(!background_target(current,covered,5,identity,Request::WazeFull).epoch);
+  current.display[CHS_DISPLAY_HUD].area[CHS_AREA_MAP].shares|=1u<<CHS_AREA_SIDE;
+  REQUIRE(!background_target(current,bi,5,identity,Request::WazeFull).epoch);
+  current.display[CHS_DISPLAY_HUD].area[CHS_AREA_MAP].shares=1u<<CHS_AREA_GUIDANCE;
+  current.display[CHS_DISPLAY_HUD].area[CHS_AREA_GUIDANCE].shares=0;
+  REQUIRE(!background_target(current,bi,5,identity,Request::WazeFull).epoch);
   REQUIRE(negotiate(caps,bi,Request::WazeNormal,false).state==State::Incompatible);
   REQUIRE(negotiate(caps,bi,Request::Other,true).state==State::Incompatible);
   auto off=negotiate(caps,bi,Request::Disabled,true);
@@ -420,6 +445,8 @@ static void adapter_tests(const struct chs_caps& caps,const struct chs_bitmap_in
       case 30: hud.area[CHS_AREA_GUIDANCE].owner_level=0;break;
     }
     auto denied=negotiate(cap,bmp,Request::WazeNormal,true);
+    cap.generation=8;
+    REQUIRE(!background_target(cap,bmp,8,identity,Request::WazeNormal).epoch);
     REQUIRE(denied.state==(i<28? State::Incompatible:State::Occupied));
     REQUIRE(!denied.plan.phone_w);
     static Adapter s;
@@ -527,12 +554,65 @@ static void visible_turns() {
               largest,unsigned(MaxPacket));
 }
 
+// Independent simulated subscriptions share an expected picture, never a
+// ticket. Recheck the selected profile before every push and final take.
+static f15_provider_result subscribe_turn(f15_background& feed, uint32_t source,
+        const struct chs_caps& caps, const struct chs_bitmap_info& bi, unsigned step,
+        unsigned direction, unsigned metres, uint64_t start) {
+  static uint8_t card[F15_INSTRUCTION_HEIGHT*F15_INSTRUCTION_WIDTH];
+  const uint64_t binding=27+source, layout=91;
+  f15_background_watch w{};
+  w.display.destination=7;
+  w.display.step=step;
+  w.binding=binding;
+  w.source=source;
+  w.app=F15_RX_WAZE;
+  w.units=F15_CARD_METRIC;
+  f15_background_report sample{};
+  sample.kind=source;
+  sample.binding=binding;
+  sample.step=step;
+  sample.direction=direction;
+  sample.distance_m=metres;
+  if (source==F15_BG_INSTRUCTION) {
+    w.width=F15_INSTRUCTION_WIDTH;
+    w.height=F15_INSTRUCTION_HEIGHT;
+    w.dark=1;
+    sample.luma=card;
+    sample.stride=w.width;
+    sample.size=sizeof card;
+  }
+  if (step==1) REQUIRE(f15_background_open(&feed,start,1,1,7,binding,layout,source));
+  for (unsigned i=0;i<2;++i) {
+    const uint64_t time=start+i*300;
+    sample.owner={1,1,time,time+2,1,1,F15_MANEUVER_AVAILABLE};
+    sample.observed_ms=time+1;
+    sample.revision=step*2+i;
+    if (sample.luma) instruction_draw(card,w.width,direction,metres);
+    w.display.owner={1,1,time+3,time+4,1,1,F15_MANEUVER_AVAILABLE};
+    w.target=background_target(caps,bi,4,layout,Request::WazeNormal);
+    const auto pushed=f15_background_push(&feed,time+4,&w,&sample);
+    REQUIRE(!pushed.display.bgra && pushed.display.clear==1-i);
+    REQUIRE(bool(f15_background_pending(&feed).revision)==bool(i));
+  }
+  const auto pending=f15_background_pending(&feed);
+  w.display.owner.route_ms=start+320;
+  w.display.owner.priority_ms=start+321;
+  w.target=background_target(caps,bi,4,layout,Request::WazeNormal);
+  const auto taken=f15_background_take(&feed,start+321,&w,pending);
+  REQUIRE(taken.display.event==F15_READ_BITMAP && taken.display.bgra && taken.wake_ms==start+1500);
+  REQUIRE(!f15_background_pending(&feed).revision);
+  return taken;
+}
+
 // Exercise every admitted direction and whole-metre label through the same
 // fake display. No foreground window, real route or physical connection.
-static void independent_turns() {
+static void independent_turns(struct chs_caps caps,const struct chs_bitmap_info& bi) {
   // Keep the low-level producer as a byte oracle for the paired path.
   static f15_maneuver_session route;
   static f15_owner monitor;
+  static f15_background explicit_feed, checked_card;
+  caps.generation=4;
   f15_owner_ticket ticket{};
   uint64_t now=6000;
   REQUIRE(f15_owner_open(&monitor,now,1,1,7));
@@ -554,32 +634,55 @@ static void independent_turns() {
       REQUIRE(initial.display.clear && !initial.display.bgra && !ticket.display.route_ms);
       REQUIRE(initial.wake_ms==now+1200 && !ticket.session && !ticket.generation);
       if (count) REQUIRE(lab_withdraw());
-      report.status.route_ms+=100;
-      report.observed_ms+=100;
-      report.status.priority_ms+=100;
-      const auto second=f15_maneuver_push(&route,now+103,&report);
-      REQUIRE(second.display.expires_ms==now+1300);
+      report.status.route_ms+=300;
+      report.observed_ms+=300;
+      report.status.priority_ms+=300;
+      const auto second=f15_maneuver_push(&route,now+303,&report);
+      REQUIRE(second.display.expires_ms==now+1500);
       REQUIRE(std::to_string(m)==route.card.digits);
-      status.owner.route_ms=now+103;
-      status.owner.priority_ms=now+104;
-      const auto queued=f15_owner_push(&monitor,now+104,&report,&status,&ticket);
-      REQUIRE(queued.wake_ms==now+1300 && !queued.display.bgra && ticket.display.route_ms==now+100);
+      status.owner.route_ms=now+303;
+      status.owner.priority_ms=now+304;
+      const auto queued=f15_owner_push(&monitor,now+304,&report,&status,&ticket);
+      REQUIRE(queued.wake_ms==now+1500 && !queued.display.bgra && ticket.display.route_ms==now+300);
       REQUIRE(ticket.session==1 && ticket.generation==1 && ticket.display.destination==7);
       // Separate final ownership observation after the simulated queue.
-      status.owner.route_ms=now+120;
-      status.owner.priority_ms=now+121;
-      const auto view=f15_owner_take(&monitor,now+121,&status,ticket);
+      status.owner.route_ms=now+320;
+      status.owner.priority_ms=now+321;
+      const auto view=f15_owner_take(&monitor,now+321,&status,ticket);
       REQUIRE(view.display.bgra && view.display.bgra!=second.display.bgra);
       REQUIRE(!std::memcmp(view.display.bgra,second.display.bgra,F15_READ_BYTES));
-      largest=std::max(largest,present_turn(view,now+121,reference));
+      const auto live=subscribe_turn(explicit_feed,F15_BG_MANEUVER,caps,bi,count+1,direction,m,now);
+      const auto checked=subscribe_turn(checked_card,F15_BG_INSTRUCTION,caps,bi,count+1,direction,m,now);
+      REQUIRE(!std::memcmp(view.display.bgra,live.display.bgra,F15_READ_BYTES));
+      REQUIRE(!std::memcmp(view.display.bgra,checked.display.bgra,F15_READ_BYTES));
+      largest=std::max(largest,present_turn(checked,now+321,reference));
       ++count;
-      now+=250;
+      now+=500;
     }
   }
-  const uint64_t due=now-250+1300;
+  const uint64_t due=now-500+1500;
   f15_maneuver_status status={1,1,due,due,1,1,F15_MANEUVER_AVAILABLE};
   // The consumer clears even when no further source callback is made.
   f15_display_status owner={status,7,count};
+  for (auto feed:{&explicit_feed,&checked_card}) {
+    f15_background_watch w{};
+    w.display=owner;
+    w.source=feed==&explicit_feed ? F15_BG_MANEUVER : F15_BG_INSTRUCTION;
+    w.binding=27+w.source;
+    w.app=F15_RX_WAZE;
+    w.units=F15_CARD_METRIC;
+    if (w.source==F15_BG_INSTRUCTION) {
+      w.width=F15_INSTRUCTION_WIDTH;
+      w.height=F15_INSTRUCTION_HEIGHT;
+      w.dark=1;
+    }
+    w.target=background_target(caps,bi,4,91,Request::WazeNormal);
+    const auto retired=f15_background_tick(feed,due,&w);
+    REQUIRE(retired.display.event==F15_READ_EXPIRED && retired.display.clear);
+    w.display.owner.priority_ms=due+1;
+    w.display.owner.priority=F15_MANEUVER_WARNING;
+    REQUIRE(f15_background_tick(feed,due+1,&w).display.event==F15_READ_YIELD);
+  }
   const auto expired=f15_owner_tick(&monitor,due,&owner);
   REQUIRE(expired.display.event==F15_READ_EXPIRED && expired.display.clear && lab_withdraw());
   REQUIRE(f15_maneuver_tick(&route,due,&status).display.event==F15_READ_EXPIRED);
@@ -590,7 +693,7 @@ static void independent_turns() {
   const auto handback=f15_maneuver_tick(&route,due+1,&status);
   REQUIRE(handback.display.event==F15_READ_YIELD && handback.display.clear && !handback.display.bgra);
   REQUIRE(count==6000);
-  std::printf("%u generated ordinary turns and U-turns matched source artwork and the simulated display, up to %u of %u bytes.\n",
+  std::printf("%u generated ordinary turns and U-turns matched both subscriptions, source artwork and the simulated display, up to %u of %u bytes.\n",
               count,largest,unsigned(MaxPacket));
 }
 
@@ -642,7 +745,7 @@ int main(int argc,char** argv){
     now+=450;
   }
   visible_turns();
-  independent_turns();
+  independent_turns(caps,bi);
   stream_tests(config,first,read_frame(input+"/near.bgra"),read_frame(input+"/empty.bgra"));
   REQUIRE(lab_negative_cases()==0);
   for(unsigned scenario=0;scenario<25;scenario++) {

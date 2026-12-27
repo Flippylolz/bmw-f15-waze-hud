@@ -11,7 +11,7 @@ int f15_pilot_open(f15_background *s, const f15_pilot_host *host,
     /* Keep a single scope and host across the callbacks. */
     const f15_pilot_host h = *host;
     const f15_pilot_request q = *proposal;
-    if (!q.trial || !q.session || !q.generation || !q.destination || !q.binding ||
+    if (!q.trial || !q.session || !q.generation || !q.destination || !q.binding || !q.layout ||
         (q.source != F15_BG_MANEUVER && q.source != F15_BG_INSTRUCTION)) return 0;
     uint8_t present = 0;
     for (size_t i = 0; i < sizeof q.package; ++i) present |= q.package[i];
@@ -25,5 +25,5 @@ int f15_pilot_open(f15_background *s, const f15_pilot_host *host,
         h.confirm(h.context, &saved) != 1 || saved.receipt != receipt ||
         !saved.now_ms || !f15_pilot_same_request(&q, &saved.request)) return 0;
     return f15_background_open(s, saved.now_ms, q.session, q.generation,
-                               q.destination, q.binding, q.source);
+                               q.destination, q.binding, q.layout, q.source);
 }

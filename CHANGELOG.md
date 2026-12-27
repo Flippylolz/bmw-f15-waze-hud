@@ -2,6 +2,7 @@
 
 ## Testing a second Waze source · 2026-12-27
 
+- The [windshield monitor](docs/TARGET_READINESS.md#recheck-the-layout-after-startup) checks the selected display on every input, timer and handoff. A changed layout withdraws a visible cue and any queued replacement. The simulated F15 compares both subscriptions over 6,000 turns.
 - The [supervised trial](docs/PILOT.md) requires an external host to verify the exact package and spend one authorization before opening the subscription. The [process test](docs/VERIFICATION.md#one-use-trial) exercises interruption, revocation and competing starts. A vehicle launcher still needs separate verification.
 - The [parked worksheet](docs/parked.html) keeps windshield, instrument cluster and simulator observations separate. It runs locally and stores no route data.
 - The [phone comparison](docs/BACKGROUND.md) separates updates under Spotify from changes first seen on return. A visible Waze Stop now has a regression covering all 16 observed groups in both generated appearances.

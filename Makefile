@@ -310,7 +310,7 @@ $(D)/%.o: %.c
 $(D)/%.o: %.cpp
 	@mkdir -p $(@D)
 	@$(CXX) $(COMMON) -std=c++14 -MMD -MP -c $< -o $@
-$(D)/lab: $(OBJ) $(D)/vendor/hudplus/src/reference.o $(D)/tests/bench.o $(D)/tests/lab.o $(D)/tests/stream.o $(D)/src/f15_card.o $(D)/src/f15_turn.o $(D)/src/f15_delivery.o
+$(D)/lab: $(OBJ) $(D)/vendor/hudplus/src/reference.o $(D)/tests/bench.o $(D)/tests/lab.o $(D)/tests/stream.o $(D)/src/f15_card.o $(D)/src/f15_turn.o $(D)/src/f15_delivery.o $(BG_LIB)
 	@$(CXX) $(COMMON) $^ -o $@
 .PHONY: video
 $(D)/video-mac: $(OBJ) $(D)/vendor/hudplus/src/reference.o $(D)/tests/bench.o $(D)/tests/video_mac.o
