@@ -1,0 +1,257 @@
+/* Exercise only the public C API and original synthetic drawings. */
+#undef NDEBUG
+#include "instruction_drawing.h"
+#include <assert.h>
+#include <stdio.h>
+
+enum {
+    width = F15_INSTRUCTION_WIDTH, height = F15_INSTRUCTION_HEIGHT,
+    bytes = width * height
+};
+static uint8_t view[F15_INSTRUCTION_MAX_STRIDE * height], prior[bytes];
+
+static void expect(uint32_t stride, uint32_t turn, uint32_t distance) {
+    uint32_t d = 99, m = 9999;
+    int ok = f15_instruction_read(view, (size_t)stride*height, stride, &d, &m);
+    assert(ok == (int)(turn != 0));
+    assert(d == turn && m == distance);
+}
+
+static void reject(void) {
+    expect(width, 0, 0);
+}
+
+static void draw(uint32_t distance) {
+    instruction_draw(view, width, F15_MANEUVER_LEFT, distance);
+}
+
+static void patch(int x, int y, int w, int h, int color) {
+    int row;
+    for (row = y; row < y+h; ++row) memset(view + width*row+x, color, w);
+}
+
+static void arguments(void) {
+    uint32_t d = 99, m = 9999;
+    const uint32_t strides[] = {width+17, F15_INSTRUCTION_MAX_STRIDE};
+    unsigned i;
+    assert(f15_instruction_size(width-1) == 0);
+    assert(f15_instruction_size(width) == bytes);
+    assert(f15_instruction_size(F15_INSTRUCTION_MAX_STRIDE+1) == 0);
+    draw(430);
+    assert(!f15_instruction_read(view, bytes, width, NULL, &m) && m == 0);
+    assert(!f15_instruction_read(view, bytes, width, &d, NULL) && d == 0);
+    d = 99;
+    assert(!f15_instruction_read(view, bytes, width, &d, &d) && d == 0);
+    assert(!f15_instruction_read(NULL, bytes, width, &d, &m));
+    assert(!f15_instruction_read(view, bytes-1, width, &d, &m));
+    assert(!f15_instruction_read(view, bytes+1, width, &d, &m));
+    assert(!f15_instruction_read(view, bytes-height, width-1, &d, &m));
+    assert(!f15_instruction_read(view, 0, 0, &d, &m));
+    assert(!f15_instruction_read(view, bytes, UINT32_MAX, &d, &m));
+    for (i = 0; i < sizeof strides / sizeof strides[0]; ++i) {
+        uint32_t stride = strides[i], row;
+        assert(f15_instruction_size(stride) == (size_t)stride*height);
+        instruction_draw(view, stride, F15_MANEUVER_UTURN_RIGHT, 1500);
+        for (row = 0; row < height; ++row)
+            memset(view + row*stride+width, 255, stride-width);
+        expect(stride, F15_MANEUVER_UTURN_RIGHT, 1500);
+    }
+}
+
+static void positive(void) {
+    const uint32_t turns[] = {F15_MANEUVER_LEFT, F15_MANEUVER_RIGHT,
+                             F15_MANEUVER_UTURN_LEFT, F15_MANEUVER_UTURN_RIGHT};
+    unsigned n, m, i;
+    for (n = 0; n < sizeof turns / sizeof turns[0]; ++n) {
+        for (m = 1; m <= 1500; ++m) {
+            instruction_draw(view, width, turns[n], m);
+            expect(width, turns[n], m);
+        }
+        /* Compact placement, video range, street and later row. */
+        memmove(view, view+32*width, bytes-32*width);
+        for (i = 0; i < bytes; ++i) view[i] = view[i] == 37 ? 48 : 235;
+        patch(105, 70, 260, 21, 195);
+        patch(0, 134, width, 15, 235);
+        memcpy(prior, view, bytes);
+        expect(width, turns[n], 1500);
+        assert(!memcmp(prior, view, bytes));
+    }
+}
+
+static void short_head(void) {
+    static const signed char arm[] = {12,9, 27,9, 34,12, 37,19, 37,45, -1};
+    instruction_pen p = {view, width, 36, 54, 1};
+    int x, y;
+    draw(307);
+    patch(36, 54, 42, 50, 37);
+    instruction_path(p, 4, arm);
+    for (x = 0; x <= 15; ++x)
+        for (y = 9 - 9*x/15; y <= 9 + 9*x/15; ++y)
+            instruction_point(p, x, y);
+    expect(width, F15_MANEUVER_LEFT, 307);
+    patch(36, 68, 20, 6, 37);
+    reject();
+}
+
+static void invalid_view(void) {
+    int i;
+    memset(view, 37, bytes);
+    reject();
+    memset(view, 255, bytes);
+    reject();
+    instruction_draw(view, width, 0, 360);
+    reject();
+    draw(1);
+    for (i = 0; i < bytes; ++i) if (view[i] == 37) view[i] = 0;
+    reject();
+    draw(1);
+    patch(109, 72, 5, 6, 143); /* midtones in a transition */
+    reject();
+    draw(99);
+    patch(0, 0, 90, 130, 37); /* only the distance */
+    reject();
+    draw(99);
+    patch(100, 0, 200, 130, 37); /* only the turn */
+    reject();
+    draw(99);
+    patch(35, 54, 45, 50, 247); /* solid block */
+    reject();
+    draw(99);
+    patch(25, 68, 15, 4, 247); /* unrecognized location */
+    reject();
+    draw(99);
+    patch(36, 46, 42, 12, 247); /* wrong top */
+    reject();
+    draw(99);
+    patch(36, 72, 21, 36, 37); /* missing wing */
+    reject();
+    draw(99);
+    patch(36, 85, 42, 22, 37); /* cropped stem */
+    reject();
+    draw(99);
+    patch(36, 54, 42, 50, 37);
+    patch(36, 54, 31, 50, 247); /* narrow mark */
+    reject();
+    draw(99);
+    patch(73, 82, 2, 2, 37); /* damaged stem */
+    reject();
+}
+
+static void invalid_label(void) {
+    instruction_pen p = {view, width, 104, 66, 1};
+    draw(0);
+    reject();
+    draw(1501);
+    reject();
+    draw(10000);
+    reject();
+    draw(UINT32_MAX);
+    reject();
+    draw(10);
+    patch(104, 66, 24, 27, 37);
+    instruction_digit(p, 0); /* leading zero */
+    reject();
+    draw(111);
+    patch(124, 89, 3, 4, 247); /* decimal separator */
+    reject();
+    draw(111);
+    patch(100, 66, 24, 27, 37); /* erased first digit */
+    reject();
+    draw(111);
+    patch(128, 66, 24, 27, 37); /* erased middle digit */
+    reject();
+    draw(111);
+    patch(152, 66, 24, 27, 37); /* erased final digit */
+    reject();
+    draw(12);
+    patch(104, 85, 24, 8, 37); /* wrong first baseline */
+    reject();
+    draw(12);
+    patch(128, 85, 24, 8, 37); /* baseline mismatch */
+    reject();
+    draw(11);
+    patch(128, 66, 24, 3, 37); /* height mismatch */
+    reject();
+    draw(55);
+    patch(104, 66, 21, 27, 247); /* unrecognizable first digit */
+    reject();
+    draw(55);
+    patch(104, 66, 21, 6, 37); /* missing top */
+    reject();
+    draw(55);
+    patch(104, 66, 21, 27, 37);
+    patch(109, 66, 5, 27, 247); /* plain bar */
+    reject();
+}
+
+static void invalid_unit(void) {
+    static const signed char k[] = {2,2, 2,24, 2,17, 13,9, 4,16, 14,24, -1};
+    instruction_pen p = {view, width, 136, 66, 1};
+    draw(1);
+    patch(136, 73, 29, 20, 37); /* no unit */
+    reject();
+    draw(1);
+    patch(169, 73, 4, 4, 247);
+    patch(169, 81, 4, 12, 247); /* mi */
+    reject();
+    draw(1);
+    patch(136, 73, 29, 20, 37);
+    instruction_path(p, 2, k);
+    p.x = 156;
+    p.y = 73;
+    instruction_metres(p); /* km */
+    reject();
+    draw(1);
+    patch(136, 73, 29, 5, 37); /* cropped shoulders */
+    reject();
+    draw(1);
+    patch(150, 73, 15, 20, 37); /* n */
+    reject();
+    draw(1);
+    patch(137, 82, 1, 1, 37); /* hole in a leg */
+    reject();
+    draw(1);
+    patch(140, 84, 6, 7, 247); /* thickened leg */
+    reject();
+    draw(1);
+    patch(144, 75, 1, 9, 247); /* extra leg */
+    reject();
+}
+
+static void transitions(void) {
+    /* Regression masks across the middle of an 8 and the sides of
+       curved digits. Allow a correct read or a blank, never a substitution. */
+    const int masks[][5] = {
+        {8,4,3,7,13}, {8,0,9,5,11}, {8,0,6,7,13}, {8,0,7,7,15},
+        {8,0,10,12,12}, {9,0,6,9,11}, {6,0,10,7,9}, {3,0,0,1,22},
+        {3,1,5,1,1}, {8,0,8,7,10}, {8,0,12,19,6}, {8,0,9,8,8},
+        {8,0,8,8,8}, {8,4,7,3,15}, {8,8,10,4,4}
+    };
+    unsigned i;
+    for (i = 0; i < sizeof masks / sizeof masks[0]; ++i) {
+        const int *test = masks[i];
+        uint32_t d, m, expected = 10 + test[0];
+        draw(expected);
+        patch(128+test[1], 66+test[2], test[3], test[4], 37);
+        if (f15_instruction_read(view, bytes, width, &d, &m))
+            assert(d == F15_MANEUVER_LEFT && m == expected);
+        else assert(!d && !m);
+    }
+    draw(110);
+    memcpy(prior, view, bytes);
+    draw(100);
+    for (i = 0; i < bytes; ++i) view[i] = (uint8_t)((view[i]+prior[i])/2);
+    reject();
+}
+
+int main(void) {
+    arguments();
+    positive();
+    short_head();
+    invalid_view();
+    invalid_label();
+    invalid_unit();
+    transitions();
+    puts("Instruction reader passed all 6,000 turns and distances, compact layout and negative controls.");
+    return 0;
+}
