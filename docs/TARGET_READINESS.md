@@ -35,6 +35,8 @@ The [local profile](../vendor/clusterhud/src/profile/bmw_f15_6wa.c) is explicitl
 
 The [lab](../tests/lab.cpp) checks generated pairs against a simulated endpoint, an independent encoder and a decoder. It scans the source artwork independently for both ordinary turns and both U-turns at each whole metre from 1 to 1,500. [Ownership tests](../tests/arbiter_compat.c) use the upstream arbitration policy with synthetic owners. An accepted call, returned dimensions, frame acknowledgment or software label alone cannot establish visible, legible output or physical priority.
 
+A [6WA owner with a retrofitted F30](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/issues/538#issuecomment-8112284383) reported that all 23 calls received replies yet the added directions appeared on neither display. [A comparison with another F30](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/issues/538#issuecomment-8117778758) found different reported picture sizes. This was Android Auto on a different car. Record delivery, visible output and timely withdrawal independently on the matching F15 bench. Keep factory priority enabled throughout.
+
 ### Recheck the layout after startup
 
 A [2014 F15 report](https://github.com/Metsavend/nbt-aacp/issues/2#issuecomment-8111423301) describes conflicting layout decisions after startup on earlier NBT hardware. On a matching bench, confirm the destination and layout independently at startup, after wake and whenever the display renegotiates. Check both the cluster and the windshield while a turn is visible and a replacement is queued. A successful first picture is insufficient.

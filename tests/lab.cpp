@@ -619,7 +619,8 @@ static f15_provider_result subscribe_turn(f15_background& feed, uint32_t source,
     w.dark=1;
     sample.luma=card;
     sample.stride=w.width;
-    sample.size=sizeof card;
+    sample.size=f15_instruction_size(sample.stride);
+    REQUIRE(sample.size==sizeof card);
   }
   if (step==1) REQUIRE(f15_background_open(&feed,start,1,1,7,binding,layout,source));
   for (unsigned i=0;i<2;++i) {
@@ -647,6 +648,12 @@ static f15_provider_result subscribe_turn(f15_background& feed, uint32_t source,
 // Exercise every admitted direction and whole-metre label through the same
 // fake display. No foreground window, real route or physical connection.
 static void independent_turns(struct chs_caps caps,const struct chs_bitmap_info& bi) {
+  // Verify the stride contract from the C++ display client too. A decoder
+  // may include row padding, but an invalid size cannot describe a plane.
+  REQUIRE(!f15_instruction_size(F15_INSTRUCTION_WIDTH-1));
+  REQUIRE(!f15_instruction_size(F15_INSTRUCTION_MAX_STRIDE+1));
+  REQUIRE(f15_instruction_size(F15_INSTRUCTION_MAX_STRIDE)==
+          size_t(F15_INSTRUCTION_MAX_STRIDE)*F15_INSTRUCTION_HEIGHT);
   // Keep the low-level producer as a byte oracle for the paired path.
   static f15_maneuver_session route;
   static f15_owner monitor;
