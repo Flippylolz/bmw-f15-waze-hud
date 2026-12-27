@@ -237,6 +237,17 @@ static void transitions(void) {
             assert(d == F15_MANEUVER_LEFT && m == expected);
         else assert(!d && !m);
     }
+    /* A damaged 870 must never turn into 370. An inset upper arm
+       relative to the lower arm is also ambiguous. */
+    draw(870);
+    patch(104, 74, 9, 9, 37);
+    reject();
+    draw(870);
+    patch(105, 75, 8, 10, 37);
+    reject();
+    draw(370);
+    patch(104, 66, 1, 13, 37);
+    reject();
     draw(110);
     memcpy(prior, view, bytes);
     draw(100);

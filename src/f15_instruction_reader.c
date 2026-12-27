@@ -193,8 +193,11 @@ static int digit(plane p, box b) {
     static const probe two[] = {
         {78,100,61,75,0,18}, {0,100,92,100,70,100}, {0,0,0,0,0,0}
     };
+    /* An 8 with its left side partly covered can look like a 3.
+       Require the upper arm to reach the left edge, with a clear
+       opening down to the lower arm. Abstain on inset alternatives. */
     static const probe three[] = {
-        {0,14,10,37,8,100}, {0,12,66,81,8,100}, {90,100,41,53,0,23},
+        {0,8,10,37,8,100}, {0,12,66,81,8,100}, {90,100,41,53,0,23},
         {25,44,39,58,8,100}, {42,67,44,55,65,100},
         {0,39,34,68,0,0},
         {0,0,0,0,0,0}
