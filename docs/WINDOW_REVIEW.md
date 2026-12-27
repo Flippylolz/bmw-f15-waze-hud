@@ -105,7 +105,9 @@ If the view is moving, partially covered, cancelled or uncertain, count a displa
 
 The Standard simulator reader now checks the strokes and enclosed spaces in the distance digits. For example, a damaged slashed zero once changed **270 m** to **276 m**. The surviving loop was at the top, where a six should be open. The reader now withholds that card. These checks can discard an uncertain reading but cannot fill in a missing digit. They also withhold some genuine distances.
 
-This experiment applies to the Mac Standard profile only. The [generated checks](VERIFICATION.md#partially-covered-distances) include both light and dark cards. The current source includes the stricter checks. Keep the phone-tested package separate until the new reader has its own live comparison. The native 1440 × 540 profile is unchanged.
+Further tests found that a partly erased eight can look like a six or nine in two consecutive pictures. The reader now examines both the outer curve and the position of the surviving loop. When comparing with Waze, record a blank separately from a wrong number, even if the arrow is right.
+
+This experiment applies to the Mac Standard profile only. The [generated checks](VERIFICATION.md#partially-covered-distances) include both light and dark cards. Keep the phone-tested package separate until the new reader has its own live comparison. The native 1440 × 540 profile is unchanged.
 
 ### Automatic appearance
 

@@ -112,6 +112,9 @@ bool fragmentMatches(const uint64_t (&observed)[rows], unsigned mass) {
                     matched += __builtin_popcountll(row & core);
                     found += __builtin_popcountll(row & p.outer[y]);
                     if (y < 13 || y >= 24) missingEnds += __builtin_popcountll(core & ~row);
+                    // This count can only increase. A rejected registration
+                    // cannot become valid by inspecting the remaining rows.
+                    if (missingEnds > 6) break;
                     if (y >= 27) tail += __builtin_popcountll(row & core);
                 }
                 // Require a substantial entry leg. A reply icon or a
@@ -469,7 +472,20 @@ Turn agreeIcon(Turn shape, bool valid, int dir, bool arrival, int exit) {
     return Turn::none;
 }
 
+// All Standard masks are fixed rectangles inside private BGRX buffers.
+// A flat mask has no ink relative to its own background. Prove that
+// every pixel matches before skipping either the reader or the veto.
+bool uniformIcon(const FrameView &f, Box box) {
+    const auto *first = f.data + box.y * f.stride + 4 * box.x;
+    const size_t span = 4 * box.w;
+    if (std::memcmp(first, first + 4, span - 4)) return false;
+    for (int j = 1; j < box.h; ++j)
+        if (std::memcmp(first, first + j * f.stride, span)) return false;
+    return true;
+}
+
 Turn arrow(const FrameView &f, Box b) {
+    if (uniformIcon(f, b)) return Turn::none;
     // The smaller, antialiased follow-up icon has thinner edges.
     const int bg = background(f, b);
     if (bg > 92 && bg < 164) return Turn::none;
@@ -703,6 +719,7 @@ Reading read(const uint8_t (&pixels)[bytes]) {
         // A partial U-turn may appear before the marker arrives. This
         // extra check can only withdraw the competing full-screen card.
         const auto competing = [](const FrameView &f, Box icon) {
+            if (uniformIcon(f, icon)) return false;
             const int bg = background(f, icon);
             for (auto mode : {Placement::sliding, Placement::obscured})
                 if (returnShape(f, icon, bg, false, mode) || returnShape(f, icon, bg, true, mode))

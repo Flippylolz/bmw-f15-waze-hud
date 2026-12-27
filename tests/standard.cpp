@@ -26,6 +26,28 @@ static void label(const std::string &text, int level = 0) {
             image.set(369 + i, 75 + j + level, bitmap[j * width + i]);
 }
 
+void flatMasks() {
+    using namespace f15standard;
+    const cp::waze::FrameView frame(image.v, f15standard::width, f15standard::height,
+                                    f15standard::width * 4, cp::waze::FMT_BGRX);
+    for (Box b : {primary, lower(primary), secondary, lower(secondary), compactIcon}) {
+        reset();
+        for (int y = 0; y < b.h; ++y)
+            for (int x = 0; x < b.w; ++x)
+                image.set(b.x + x, b.y + y, 235);
+        assert(uniformIcon(frame, b) && arrow(frame, b) == Turn::none);
+        // The entire first row must be constant. Every subsequent row
+        // must agree, including the last pixel before the stride padding.
+        for (int y : {0, 1, b.h - 1}) for (int x : {0, b.w / 2, b.w - 1}) {
+            auto &byte = image.v[4 * ((b.y + y) * f15standard::width + b.x + x) + 2];
+            byte ^= 1;
+            assert(!uniformIcon(frame, b));
+            byte ^= 1;
+        }
+    }
+    reset();
+}
+
 void turns() {
     const cp::waze::FrameView frame(image.v, 832, 656, 832 * 4, cp::waze::FMT_BGRX);
     for (bool right : {false, true})
@@ -1051,6 +1073,7 @@ int main() {
                                                   unit==cp::kombi::U_FT));
         assert(!accepts(static_cast<Units>(2), unit));
     }
+    flatMasks();
     turns();
     outlines();
     shapes();

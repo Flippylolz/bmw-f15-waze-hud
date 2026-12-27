@@ -129,11 +129,16 @@ $(D)/waze_flow_faults: $(D)/src/f15_turn.o
 .PHONY: check-banner-positions
 check-banner-positions: $(D)/banner_positions
 	@$(D)/banner_positions
-.PHONY: check-recognition
+.PHONY: check-recognition check-covered
 # Keep the extended local font and raster stress tests separate from the
 # deterministic coverage job. Each executable also emits aggregate CSV.
 $(addprefix $(D)/,$(RECOGNITION_CASES)): $(D)/%: $(D)/tests/%.o $(D)/src/f15_standard.o
 	@$(CXX) $(COMMON) $^ -framework CoreText -framework CoreGraphics -framework CoreFoundation -o $@
+# The fixed partial masks run in required CI. Randomized sweeps remain
+# separate. A single wrong reading fails even if the second frame is blank.
+check-covered: $(D)/recognition_covered
+	@$(D)/recognition_covered
+	@echo "Covered-distance regression passed."
 check-recognition: $(addprefix $(D)/,$(RECOGNITION_CASES))
 	@set -e; for suite in $^; do "$$suite"; done
 	@$(D)/recognition_negatives --occlusion --known-family
@@ -297,6 +302,7 @@ ci-macos:
 	@$(MAKE) -j 4 D=build-memory SAN=1 verify receiver window-test
 	@$(MAKE) -j 4 D=build-memory SAN=1 receiver-test
 	@$(MAKE) -j 4 video bench-package window-test
+	@$(MAKE) check-covered
 	@$(MAKE) -j 4 window-review
 	@$(MAKE) -j 4 receiver-test
 	@python3 -I -B tests/bench_package.py --stream

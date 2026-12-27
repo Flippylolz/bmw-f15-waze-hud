@@ -42,6 +42,11 @@ struct Strip {
     void restore() const {
         for (int y = 0; y < height; ++y) std::memcpy(pixel(0, y), rows[y], sizeof rows[y]);
     }
+    bool changed() const {
+        for (int y = 0; y < height; ++y)
+            if (std::memcmp(pixel(0, y), rows[y], sizeof rows[y])) return true;
+        return false;
+    }
 };
 
 struct Card {
@@ -252,10 +257,16 @@ void trial(int index) {
         fringe.score(c);
         original.restore();
     }
+    bool changed = false;
     for (int i = 0; i < masksPerCard; ++i) {
         obscure(c, runs[pick(int(c.digits.size()))]);
+        if (checkPairs && !changed) changed = original.changed();
         covered.score(c);
         original.restore();
+    }
+    if (checkPairs && !changed) {
+        std::fprintf(stderr, "Generated card %d: masks left the entire label unchanged\n", index);
+        std::exit(1);
     }
 }
 } // namespace
@@ -263,21 +274,40 @@ void trial(int index) {
 int main(int argc, char **argv) {
     uint32_t seed = 0;
     int cards = 5400;
-    // Revisit generated cards whose clipped 2, 9, 4 and slashed 0 once
-    // looked like a 7, 3, 1 or 6. Start at the PRNG state before each
+    // Revisit generated cards whose clipped 2, 9, 4, 8 or slashed 0 once
+    // looked like a 7, 3, 1, 6 or 9. Start at the PRNG state before each
     // label. This regenerates all ten masks, including each failure, without
     // relying on exact font segmentation in thousands of earlier cards.
     if (argc == 1) {
-        struct Regression { uint32_t before; int index; };
+        struct Regression { uint32_t before; int index; bool corners; bool slashed = false; };
         const Regression examples[] = {
-            {2617403528u, 4699}, {1079622556u, 2368},
-            {1255175867u, 2737}, {3390902305u, 3423}, {673616133u, 5098}
+            {2617403528u, 4699, true}, {1079622556u, 2368, true},
+            {1255175867u, 2737, true}, {3390902305u, 3423, true},
+            {673616133u, 5098, true, true}, {1899995891u, 5268, true},
+            {721217866u, 2314, true, true}, {3457472429u, 1741, true},
+            {2988294101u, 1488, false}, {2742011998u, 3984, false}
         };
         cards = int(sizeof examples / sizeof *examples);
-        fourCorners = checkPairs = true;
+        checkPairs = true;
         for (const auto &example : examples) {
+            fourCorners = example.corners;
             state = example.before;
+            const int prior = clean.exact, priorSegments = separable, priorBlanks = covered.blank;
             trial(example.index);
+            // A clean slashed zero itself can be withheld.
+            if ((!example.slashed && clean.exact == prior) || priorSegments == separable) {
+                std::fprintf(stderr, "Generated card %d (font index %d, state %u): %s\n",
+                             example.index, example.index % 12, example.before,
+                             priorSegments == separable ? "glyphs did not separate" :
+                                                          "required clean label not recognized");
+                return 1;
+            }
+            // Naturally unreadable controls cannot supply the evidence
+            // that obscuring a previously readable number suppresses it.
+            if (clean.exact > prior && covered.blank == priorBlanks) {
+                std::fprintf(stderr, "Generated card %d: no damaged variant was withheld\n", example.index);
+                return 1;
+            }
         }
     } else {
         fourCorners = argc == 3 && !std::strcmp(argv[2], "--four-corners");
@@ -292,10 +322,10 @@ int main(int argc, char **argv) {
     clean.print(seed, "clean");
     fringe.print(seed, "fringe");
     covered.print(seed, "covered");
-    // The undamaged slashed zero itself can be withheld. Require positive
-    // and negative controls so an empty reader cannot pass this check.
+    // The three night cases have no light fringe. Require all separable
+    // labels and every daylight fringe in the short regression.
     if (!clean.passed(cards) || !fringe.passed(lightFringes) ||
         !covered.passed(separable * masksPerCard) || !covered.blank) return 1;
-    if (!seed && (clean.exact < cards - 1 || separable != cards || lightFringes != cards)) return 1;
+    if (!seed && (separable != cards || lightFringes != cards - 3)) return 1;
     return 0;
 }

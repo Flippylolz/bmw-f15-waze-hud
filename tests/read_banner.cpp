@@ -616,12 +616,21 @@ void numeral_shapes() {
     hole(14,26);
     assert(numeral_shape('9',glyph) && !numeral_shape('0',glyph));
     assert(numeral_shape('9',glyph,true) && !numeral_shape('6',glyph,true));
+    // A blank middle row disconnects the stroke below the upper loop.
+    auto splitNine=glyph;
+    for(int x=0;x<24;++x) splitNine[x*h+32]=0;
+    assert(numeral_shape('9',splitNine) && !numeral_shape('9',splitNine,true));
     assert(!numeral_shape('5',glyph) && numeral_shape('4',glyph));
     hole(38,50);
     assert(numeral_shape('8',glyph) && !numeral_shape('3',glyph));
     block(14,26,1);
     assert(numeral_shape('6',glyph) && !numeral_shape('0',glyph));
     assert(numeral_shape('6',glyph,true) && !numeral_shape('9',glyph,true));
+    // A clipped slashed zero can leave a single pocket rising too high.
+    hole(28,50);
+    assert(numeral_shape('6',glyph,true));
+    hole(26,50);
+    assert(numeral_shape('6',glyph) && !numeral_shape('6',glyph,true));
     hole(14,50);
     assert(numeral_shape('0',glyph) && !numeral_shape('8',glyph));
     assert(!numeral_shape('6',glyph,true) && !numeral_shape('9',glyph,true));
@@ -663,6 +672,17 @@ void numeral_shapes() {
     for(int x=3;x<21;++x) for(int y=8;y<56;++y)
         six[x*h+y]=x<7 || x>=17 || y<38 || y>50;
     assert(numeral_shape('6',six,true));
+    // Allow a slight edge shift but reject the waist of a clipped eight.
+    auto waist=six;
+    for(int y=27;y<33;++y) for(int x=3;x<5;++x) waist[x*h+y]=0;
+    assert(numeral_shape('6',waist,true));
+    // Rotate the mask half a turn to exercise the right edge of a nine.
+    std::vector<unsigned char> nine(waist.rbegin(),waist.rend());
+    assert(numeral_shape('9',nine,true));
+    for(int y=28;y<32;++y) for(int x=5;x<7;++x) waist[x*h+y]=0;
+    assert(numeral_shape('6',waist) && !numeral_shape('6',waist,true));
+    nine.assign(waist.rbegin(),waist.rend());
+    assert(numeral_shape('9',nine) && !numeral_shape('9',nine,true));
     for(int x=17;x<21;++x) for(int y=28;y<36;++y) six[x*h+y]=0;
     assert(numeral_shape('6',six) && !numeral_shape('6',six,true));
     for(int x=0;x<24;++x) six[x*h+32]=0;
@@ -722,6 +742,10 @@ void numeral_shapes() {
         for(int x=0;x<21;++x) glyph[x*h+y]=x>=edge;
     }
     assert(numeral_shape('9',glyph,true));  // diagonal tail
+    // A diagonal tail can coexist with the inward waist of an eight.
+    auto indented=glyph;
+    for(int y=30;y<34;++y) for(int x=17;x<21;++x) indented[x*h+y]=0;
+    assert(numeral_shape('9',indented) && !numeral_shape('9',indented,true));
     auto pinched=glyph;
     for(int x=3;x<8;++x) for(int y=28;y<36;++y) pinched[x*h+y]=0;
     assert(numeral_shape('9',pinched) && !numeral_shape('9',pinched,true));

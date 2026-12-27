@@ -22,6 +22,7 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | `make host-lib` | Build the [ID6 host library](NATIVE_HOST.md) at `build/libf15_host.a`. |
 | `make window-review` | Build the universal [F15 Window Review and Synthetic Window](WINDOW_REVIEW.md) ZIP. Check both architectures and local signatures again after extraction. No capture starts at build time or on launch. |
 | `make check-recognition` | Run the [extended recognition stress tests](#recognition-stress-tests) with local macOS fonts, including clipping and independently specified units. |
+| `make check-covered` | Repeat ten [generated Dashboard cards](#partially-covered-distances) with previously misread digits. The required Mac CI job runs this short test. |
 | `make window-test` | Check the single-window picker with substitutes, generated Apple samples, cropping, duplicate times, expiry, user cancellation and an offscreen AppKit window. Check the app for unexpected vehicle and network dependencies. |
 | `make check-vehicle` | Compare the six pairs of [entry descriptors](MY_VEHICLE.md) and generated route table, validate targets and button permissions, and exercise the [offline reference comparison](MENU_PROFILE.md). |
 | `make carplay-lib` | Build [the CarPlay host library](CARPLAY_HOST.md). On a Mac the archive also contains the [decoder factory](MAC_DECODER.md). |
@@ -193,19 +194,19 @@ The lab uses st1ng’s fake MOST link. The simulated backends accept only `state
 
 ## Recognition stress tests
 
-Run `make -j 4 check-recognition` on macOS with the same fonts used by the local holdout tests. It prints aggregate CSV. The extended sweeps are separate from the required coverage run. The ordinary and U-turn regressions in `make window-test` still run in CI.
+Run `make -j 4 check-recognition` on macOS with the same fonts used by the local holdout tests. It prints aggregate CSV. The extended sweeps are separate from the required coverage run. The ordinary and U-turn regressions in `make window-test` and the fixed distance cases in `make check-covered` run in CI.
 
 | Suite | Test result on the development Mac |
 | --- | --- |
 | [Distance and glyphs](../tests/recognition_matrix.cpp) | 25,236 generated frames, 3,981 exact, 21,255 withheld, zero wrong in the scored groups. Controls with indistinguishable labels are reported separately. |
 | [U-turns](../tests/recognition_uturn.cpp) | All 324 clean pairs matched. All 2,268 damaged pairs were withheld. |
 | [Negative controls](../tests/recognition_negatives.cpp) | 21,932 generated frames, 1,151 exact and 20,781 withheld. Includes Cyrillic units, lost decimals, erased first digits, unsupported symbols and mixed layouts. |
-| Occlusion with independently known units | 22,620 frames, 2,747 exact, 19,873 withheld, zero wrong in that sweep. |
-| [Partially hidden digits](../tests/recognition_covered.cpp) | Five generated Standard Dashboard labels. Of 50 covered variants, 15 were exact and 35 were withheld. No wrong readings. Four of five clean controls and two of five faint-edge controls were exact. |
+| Occlusion with independently known units | 22,620 frames, 2,746 exact, 19,874 withheld, zero wrong in that sweep. |
+| [Partially hidden digits](../tests/recognition_covered.cpp) | Ten generated Standard Dashboard labels. Of 100 covered variants, 22 were exact and 78 were withheld. No wrong readings. Eight of ten clean controls and three of seven faint-edge controls were exact. |
 
 ### Partially covered distances
 
-The [phone-tested reader](WINDOW_REVIEW.md#stationary-iphone-check) and the [stricter Standard reader](https://github.com/Flippylolz/bmw-f15-waze-hud/tree/034860b64e76e3576b981cc9b974bccc7d62da75) saw the same synthetic labels. In the short regression, the new reader withheld all five wrong confirmations and two correct covered readings. It also withheld 12 more correct readings in the distance suite and three more in the known-unit sweep.
+The [earlier phone-tested reader](WINDOW_REVIEW.md#stationary-iphone-check) and the [first stricter Standard reader](https://github.com/Flippylolz/bmw-f15-waze-hud/tree/034860b64e76e3576b981cc9b974bccc7d62da75) saw the same synthetic labels. In the original five-card regression, the stricter reader withheld all five wrong confirmations and two correct covered readings. It also withheld 12 more correct readings in the distance suite and three more in the known-unit sweep.
 
 | Generated covered labels | Cases | Wrong confirmations, earlier → stricter | Exact readings, earlier → stricter |
 | --- | ---: | ---: | ---: |
@@ -213,11 +214,13 @@ The [phone-tested reader](WINDOW_REVIEW.md#stationary-iphone-check) and the [str
 | Four additional seeds | 204,230 | 36 → 0 | 29,035 → 27,909 |
 | All twelve seeds | 613,010 | 139 → 0 | 84,513 → 81,073 |
 
-Across the twelve seeds, the stricter reader returned 3,440 fewer exact readings. On 93,700 clean or faint-edge controls, both readers gave 44,702 exact readings, 48,998 blanks and no wrong readings. The additional seeds use the same fonts and damage model. The [per-seed CSV](standard-distance-results.csv) labels the earlier reader `phone_build` and the stricter one `lab`. All rows are generated. No connected iPhone run used the stricter reader.
+Across the twelve seeds, the stricter reader returned 3,440 fewer exact readings. On 93,700 clean or faint-edge controls, both readers gave 44,702 exact readings, 48,998 blanks and no wrong readings. The additional seeds use the same fonts and damage model. The [original per-seed CSV](standard-distance-results.csv) labels the earlier reader `phone_build` and the stricter one `lab`. All rows are generated.
+
+**New regression cases.** Twelve more seeds exposed five wrong confirmations in 613,740 covered labels. The reader displayed 26, 39, 60, 260 and 476 metres instead of 28, 38, 80, 280 and 470. Repeating the same damaged picture was enough to confirm the error. The Standard reader now checks the outer curve of a six or nine for the inward bend of an eight. A six must also have its enclosed space low enough to rule out the observed slashed zero. These checks only reject readings. They never substitute another digit.
 
 To stress the reader further, run `build/recognition_covered 2296133` or `build/recognition_covered 915633712 --four-corners` after building the suite. A positive 32-bit seed generates 5,400 metric labels using 12 local fonts. Each separable label gets ten partial masks. The original distribution omits the lower right and samples the lower left twice. The four-corner mode samples corners equally and allows repeated digits. Exact counts vary with rasterization. A missing font stops the run.
 
-Exact counts describe a single reading. The short regression repeats all 60 inputs with advancing timestamps and requires the first sample to wait, the second to confirm a correct reading and blanks to remain unconfirmed. Seeded runs repeat only wrong readings to check whether they could be confirmed. The program fails on any wrong reading, missing sample, empty control group or absence of either correct readings or blanks in the covered group. It saves no images. These tests are separate from live phone trials and the deterministic CI coverage gate.
+Exact counts describe a single reading. The short regression repeats all 117 inputs with advancing timestamps and requires the first sample to wait, the second to confirm a correct reading and blanks to remain unconfirmed. At least one mask must change pixels on each card. Every readable clean control must also have a masked variant that the reader withholds. Seeded runs repeat only wrong readings to check whether they could be confirmed. The program fails on any wrong reading, missing sample, empty control group or absence of either correct readings or blanks in the covered group. It saves no images. Only the short regression runs in required CI. The latest digit checks still need an independent phone comparison.
 
 For a deliberate unfiltered challenge, run `build/recognition_negatives --occlusion` after building the suite. This **exits 1** because 24 damaged miles labels looked like metres. In 20 of them the remaining pixels were identical to the clean metre label. With `--occlusion --known-family`, the test supplies the correct group independently and rejects those 24 results. It never uses the displayed symbol to infer the group. Both simulator profiles require confirmation of this setting. [The window test](../tests/window_app.mm) covers exact, cropped and restarted streams. An incorrect selection, an untested font or a different layout may still produce an error. The low-level raw parser has no independent unit evidence. The Mac app calls `f15_visual_begin` before checking native samples.
 
