@@ -230,7 +230,7 @@ static int digit(plane p, box b) {
     };
     int shape, i, j, matches = 0, candidate = -1;
     uint8_t cells[35];
-    if (!within(b.w, 8, 24) || !within(b.h, 23, 31)) return -1;
+    if (!within(b.w, 11, 24) || !within(b.h, 23, 31)) return -1;
     shape = topology(p, b);
     for (j = 0; j < 35; ++j) {
         int x, y, l = j%5*b.w/5, r = (j%5+1)*b.w/5;
@@ -269,7 +269,12 @@ int f15_instruction_read(const uint8_t *luma, size_t size, uint32_t stride,
     n = split(p, items, &base);
     if (n < 3) return 0;
     turn = symbol(p, items[0], base);
-    if (!turn || !within(items[1].x, 94, 113)) return 0;
+    /* A full numeral must not fit in the slack of any accepted row.
+       An 11 px numeral and a separating column move the first glyph
+       at least 12 px. A missing middle one leaves >=13 px between
+       digits. A missing last one leaves >=18 px before the unit.
+       This only covers erasure from a supported, fixed layout. */
+    if (!turn || !within(items[1].x, 100, items[1].w <= 13 ? 111 : 109)) return 0;
     end = items[1].y + items[1].h;
     if (!within(end - base, -4, 5)) return 0;
     for (i = 1; i < n; ++i) {
@@ -277,7 +282,7 @@ int f15_instruction_read(const uint8_t *luma, size_t size, uint32_t stride,
         int gap = b.x - items[i-1].x - items[i-1].w;
         if (!within(b.y+b.h-end, -2, 2)) return 0;
         if (i == n-1) {
-            if (!within(gap, 4, 21) || !metres(p, b)) return 0;
+            if (!within(gap, 6, 17) || !metres(p, b)) return 0;
         } else {
             int d = digit(p, b);
             if (d < 0 || (i == 1 && d == 0)) return 0;

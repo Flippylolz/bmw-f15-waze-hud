@@ -77,12 +77,17 @@ f15_provider_result f15_background_push(f15_background *s, uint64_t now,
         if (p->owner.route_ms <= feed->card.route_ms || p->observed_ms <= feed->card.captured_ms ||
             p->owner.priority_ms <= feed->used_priority_ms)
             return f15_background_stop(s, F15_READ_INVALID);
-        if (p->direction || p->distance_m || !p->luma ||
-            !p->size || p->size != f15_instruction_size(p->stride))
+        if (!p->luma || !p->size || p->size != f15_instruction_size(p->stride))
             return f15_background_stop(s, F15_READ_INVALID);
-        /* Blank and uncertain cards clear both previous and queued work.
-           Never fall back to a turn from the preceding frame. */
+        /* Erasing the k in some "1 km" labels can leave exactly the
+           pixels of "1 m". Even repeated reads cannot disambiguate.
+           Require current independent facts for this same step. A
+           mismatch is a blank, withdrawing visible and queued work. */
         f15_instruction_read(p->luma, p->size, p->stride, &sample.direction, &sample.distance_m);
+        if (sample.direction != p->direction || sample.distance_m != p->distance_m) {
+            sample.direction = 0;
+            sample.distance_m = 0;
+        }
     } else {
         if (p->luma || p->size || p->stride) return f15_background_stop(s, F15_READ_INVALID);
         if (p->kind == F15_BG_MANEUVER && s->source == F15_BG_MANEUVER) {

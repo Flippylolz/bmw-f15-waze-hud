@@ -179,10 +179,9 @@ static void observe(uint64_t ms, uint32_t direction, uint32_t metres) {
     report.binding = FEED;
     report.revision = ms + 100;
     report.kind = watch.source;
-    if (watch.source == F15_BG_MANEUVER) {
-        report.direction = direction;
-        report.distance_m = metres;
-    } else {
+    report.direction = direction;
+    report.distance_m = metres;
+    if (watch.source == F15_BG_INSTRUCTION) {
         instruction_draw(plane, STRIDE, direction, metres);
         report.luma = plane;
         report.stride = STRIDE;
@@ -314,6 +313,44 @@ static void transition(void) {
     terminated(f15_background_take(&session, 2800, &watch, f15_background_pending(&session)), F15_READ_REVOKED);
 }
 
+static void independent_card(void) {
+    open_feed(F15_BG_INSTRUCTION);
+    pair(10, F15_MANEUVER_LEFT, 140);
+    take(315);
+    /* A fresh sequence of identical bad labels still cannot authorize
+       the wrong number. First mismatch withdraws the visible turn. */
+    for (unsigned i = 0; i < 10; ++i) {
+        const uint64_t ms = 400 + i * 320;
+        observe(ms, F15_MANEUVER_LEFT, i < 2 ? 140 : 1000);
+        if (i < 4) {
+            /* A missing leading 1 or a missing k on a kilometre label. */
+            instruction_draw(plane, STRIDE, F15_MANEUVER_LEFT, i < 2 ? 40 : 1);
+        } else if (i < 6) report.direction = F15_MANEUVER_RIGHT;
+        else if (i < 8) report.distance_m = 0;
+        else report.direction = 0;
+        assert(push(ms).display.clear && !f15_background_pending(&session).revision);
+    }
+    pair(3900, F15_MANEUVER_LEFT, 80);
+    observe(4300, F15_MANEUVER_LEFT, 80);
+    report.direction = report.distance_m = 0;
+    assert(push(4300).display.clear && !f15_background_pending(&session).revision);
+    pair(4400, F15_MANEUVER_LEFT, 80);
+    take(4705);
+    terminated(f15_background_stop(&session, F15_READ_END), F15_READ_END);
+}
+
+static void changing_distance(uint32_t source) {
+    open_feed(source);
+    /* Incoming values can be fresh, correct and still change too fast
+       for two equal samples. Do not invent a countdown between them. */
+    for (uint32_t i = 0; i < 20; ++i)
+        first(50 + i * 500, F15_MANEUVER_LEFT, 300 - i * 10);
+    observe(10050, F15_MANEUVER_LEFT, 110);
+    assert(!push(10050).display.clear);
+    take(10055);
+    terminated(f15_background_stop(&session, F15_READ_END), F15_READ_END);
+}
+
 static void delayed_take(uint32_t source) {
     open_feed(source);
     pair(10, F15_MANEUVER_RIGHT, 40);
@@ -410,7 +447,6 @@ static void rejection(void) {
     BAD(report.binding++); BAD(report.revision = 0); BAD(report.step++);
     BAD(report.owner.route_ms = 10); BAD(report.owner.route_ms = 9);
     BAD(report.observed_ms = 10);
-    BAD(report.direction++); BAD(report.distance_m++);
     BAD(report.luma = NULL); BAD(report.size = 0); BAD(report.stride--);
     BAD(report.kind = F15_BG_MANEUVER);
     BAD(report.kind = F15_BG_MANEUVER; report.luma = NULL; report.size = report.stride = 0);
@@ -478,6 +514,9 @@ int main(void) {
     stale_input();
     no_turn();
     transition();
+    independent_card();
+    changing_distance(F15_BG_INSTRUCTION);
+    changing_distance(F15_BG_MANEUVER);
     rejection();
     return 0;
 }

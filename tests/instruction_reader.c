@@ -184,6 +184,49 @@ static void invalid_label(void) {
     reject();
 }
 
+static void erased_numerals(void) {
+    uint32_t cases = 0;
+    for (uint32_t m = 1; m <= 1500; ++m) {
+        int x = 104;
+        draw(m);
+        for (uint32_t part = m; part; part /= 10, x += 24) {
+            uint8_t saved[27][24];
+            for (int y = 0; y < 27; ++y)
+                memcpy(saved[y], view + width*(66+y)+x, 24);
+            patch(x, 66, 24, 27, 37);
+            reject();
+            for (int y = 0; y < 27; ++y)
+                memcpy(view + width*(66+y)+x, saved[y], 24);
+            ++cases;
+        }
+    }
+    assert(cases == 4893);
+
+    /* Two reduced independent failures. A 140 m row starting too
+       far left and its truncated version must both stay blank. */
+    instruction_pen p = {view, width, 36, 54, 1};
+    memset(view, 37, bytes);
+    instruction_symbol(p, F15_MANEUVER_LEFT);
+    p.y = 66;
+    p.x = 91; instruction_digit(p, 1);
+    p.x = 110; instruction_digit(p, 4);
+    p.x = 135; instruction_digit(p, 0);
+    p.x = 165; p.y = 73; instruction_metres(p);
+    reject();
+    patch(95, 66, 12, 27, 37);
+    reject();
+
+    /* A tightly set 41 m must never become 4 m. */
+    patch(90, 66, 110, 30, 37);
+    p.y = 66;
+    p.x = 103; instruction_digit(p, 4);
+    p.x = 122; instruction_digit(p, 1);
+    p.x = 144; p.y = 73; instruction_metres(p);
+    expect(width, F15_MANEUVER_LEFT, 41);
+    patch(126, 66, 12, 27, 37);
+    reject();
+}
+
 static void invalid_unit(void) {
     static const signed char k[] = {2,2, 2,24, 2,17, 13,9, 4,16, 14,24, -1};
     instruction_pen p = {view, width, 136, 66, 1};
@@ -261,8 +304,9 @@ int main(void) {
     short_head();
     invalid_view();
     invalid_label();
+    erased_numerals();
     invalid_unit();
     transitions();
-    puts("Instruction reader passed all 6,000 turns and distances, compact layout and negative controls.");
+    puts("Instruction reader passed 6,000 turns and distances, 4,893 numeral erasures, compact layout and negative controls.");
     return 0;
 }

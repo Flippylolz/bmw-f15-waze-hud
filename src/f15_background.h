@@ -30,8 +30,12 @@ typedef struct {
    revision even if a cached event gets delivered in a new callback.
    Only use NO_CUE when active guidance and the step are still known.
    When guidance ends or becomes uncertain, call stop immediately.
-   Clear unused fields. Never reuse pixels, an ETA or a planned turn as
-   a new observation. Borrowed luma is read synchronously only. */
+   For INSTRUCTION, direction and distance_m must independently identify
+   the current maneuver at observed_ms for this same step in whole metres.
+   Never populate them from the image, prior report, ETA or planned list.
+   Missing or disagreeing facts withdraw the cue. A host with pixels
+   alone can use f15_instruction_read for offline measurements only.
+   Clear unused fields. Borrowed luma is read synchronously only. */
 typedef struct {
     f15_maneuver_status owner;
     uint64_t binding, revision, step, observed_ms;
@@ -52,7 +56,9 @@ typedef struct {
 
 /* Keep the original value alongside each callback. Never recreate it
    from the latest readback. A zero revision means no eligible picture.
-   The ticket is single use. A timer cannot make a picture ready. */
+   The ticket is single use. Discard it on a newer push, step change,
+   expiry or stop. Taking a superseded ticket terminates the subscription.
+   A timer cannot make a picture ready. */
 typedef struct {
     uint64_t session, generation, destination, binding, revision;
 } f15_background_ticket;

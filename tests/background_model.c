@@ -130,11 +130,10 @@ static void run(model *m) {
         };
         f.owner.route_ms = m->now - 4;
         f.owner.priority_ms = m->now - 1;
+        f.direction = direction[label];
+        f.distance_m = distance[label];
         if (!label && sample()%2 == 0) f.kind = F15_BG_NO_CUE;
-        else if (watch.source == F15_BG_MANEUVER) {
-            f.direction = direction[label];
-            f.distance_m = distance[label];
-        } else {
+        else if (watch.source == F15_BG_INSTRUCTION) {
             f.luma = frames[label];
             f.stride = stride;
             f.size = sizeof frames[0];
