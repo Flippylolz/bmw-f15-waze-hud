@@ -2,7 +2,7 @@
 
 **Stationary iPhone test · 27 December 2026**
 
-Full-screen Waze and a split Dashboard widget both showed a readable turn. While Spotify covered them, the Mac showed an aging reminder with no distance. A driver would need a separate source of current turns to keep the windshield updated. The Mac app has no vehicle output.
+Full-screen Waze and a split Dashboard widget both showed a readable turn. While Spotify covered them, the Mac showed an aging reminder with no distance. In a separate daylight test, **Stop in Waze** cleared the reminder on the first recognized idle map. It stayed gone through the next app switches. The Mac app has no vehicle output.
 
 ## Which API does what?
 
@@ -21,7 +21,11 @@ The browser cockpit uses examples. The Apple Standard reviewer runs on a Mac. Ne
 - An app can separately [send structured maneuvers](https://developer.apple.com/videos/play/wwdc2025/216/?time=988). A compatible vehicle can draw an arrow on the windshield while another app occupies the center display. A cluster map alone does not demonstrate this path.
 - [Route sharing](https://developer.apple.com/videos/play/wwdc2026/212/?time=822) lets a participating app share its own route with a supported car on iOS 26.4 or later with driver approval. These APIs do not document access from one app to another app’s Waze session. [Google Navigation Connect](https://developers.google.com/maps/documentation/navigation/connect/overview) explicitly excludes CarPlay.
 
-Treat Apple Maps, Google Maps and Waze as separate tests. A successful Apple Maps test would help check the receiver. It would leave the Waze question open.
+## What changed behind Spotify
+
+We checked the simulator’s **Navigation** panel separately on Standard Instrument Cluster and Standard Navigation. Each app had its own stationary route. With Spotify in front, Apple Maps supplied a changing next-distance field on both presets. Google Maps updated trip estimates but left the next distance empty. Waze supplied no usable independent turn on either preset. On one switch Waze showed a right in 40 m before Spotify and a left U-turn in 120 m on return. The samples cannot tell us when it changed.
+
+The Mac reader saw only the selected simulator window. It had no access to the panel data. See the [background guidance comparison](BACKGROUND.md) for what an independent source would need to supply.
 
 ## Measured phone session
 
@@ -56,11 +60,26 @@ The full-screen detector was sampling a second roof line inside Home and missing
 
 **Follow-up on the connected phone.** The next request did not deliver a stream to the reviewer, which showed zero pictures. We checked the corrected rule separately in memory on the main simulator window. It matched three repeated views of the idle full map and four of the settled idle Dashboard. On the Dashboard, three observations with a suggested destination showed Search but the marker was higher. The rule withheld the idle decision in all three. These are control checks on static views. They do not measure detection accuracy, time to clear or a complete Stop sequence.
 
-Moving controller focus to Home or Search changed that icon to cyan. We measured the separate pale ring around it. The revised check requires the selected shape, its ring and the other ordinary icon. Generated tests cover focus, missing or tinted rings and two selected icons. After the static checks we also tightened the Dashboard rule to require a connected blue position marker. Scattered blue pixels had passed the earlier count. Both changes still need a live Stop test.
+Moving controller focus to Home or Search changed that icon to cyan. We measured the separate pale ring around it. The revised check requires the selected shape, its ring and the other ordinary icon. Generated tests cover focus, missing or tinted rings and two selected icons. After the static checks we also tightened the Dashboard rule to require a connected blue position marker. Scattered blue pixels had passed the earlier count.
 
 A request that never delivers a window now times out after two minutes. A brief stream suspension clears the preview immediately and gives the same Standard window at most eight seconds to resume. Tests cover a pause during unit selection, late and future pictures, repeated notices and the original 30-second limit.
 
-**Still open.** Repeat Stop on both layouts through the packaged reviewer, including controller focus. A suggested destination or another layout can delay a clear. Do not treat any idle screen as an authoritative route-end event.
+**Daylight Stop retest on the connected phone.** The packaged reviewer ran for 30 seconds with Standard Navigation and metric units. Waze showed a light map with appearance set to automatic. The first idle match cleared the preview while Waze was still full screen. All **139 samples from that match onward** stayed free of arrows, distances and reminders through Spotify, the return to Waze, the app grid and the idle Dashboard.
+
+| Seconds from review start | Result | Samples |
+| --- | --- | ---: |
+| 0.103 | Checking the first card | 1 |
+| 0.271–5.298 | Full screen, left U-turn in 120 m | 31 |
+| 5.464–5.632 | Reminders without distance during the toolbar change | 2 |
+| 5.798–6.467 | Same full-screen turn | 5 |
+| 6.634 | Last reminder without distance | 1 |
+| 6.801–29.936 | 67 idle matches and 72 other blanks | 139 |
+
+The reviewer grouped 179 samples into 16 rows. There were 36 matches of the same turn, 3 reminders and 140 blanks including the initial check. The longest gap between pictures was 183 ms. The longest capture-to-review delay was 14 ms. There were no expiries, late pictures or unit conflicts. **The Stop tap was untimed.** The 167 ms between the last reminder and the first idle match measures the spacing of two samples. Tap-to-clear latency remains unknown.
+
+The [Stop regression](../tests/standard.cpp) uses generated turn cards, empty pictures and the sampler’s idle flag. It preserves the group endpoints, counts and maximum delays. Intermediate times and the placement of the longest gap are synthetic. It checks every preview and the 16 result rows in light and dark. Only the light run had a corresponding phone test on this build. No phone images were retained. [Separate sampler tests](../tests/window_sample.mm) exercise the idle controls with generated pixels.
+
+**Still open.** Repeat Stop in the dark with this build, from a guiding Dashboard and with controller focus on each control. A suggested destination or another layout can delay a clear. A fully hidden cancellation still needs an independent route-end event.
 
 **Receiver check with generated data.** The [independent reporting interface](OWNER_TRACE.md) accepted two fresh reports of a change from a left U-turn in 120 m to a right in 30 m while hidden. An explicit cancellation closed the session. A new session stayed blank on its first report and displayed a turn only after the second. This tests the consumer when an independent source is supplied. The phone run above supplied no such feed.
 
