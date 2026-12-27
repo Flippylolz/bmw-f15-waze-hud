@@ -296,6 +296,68 @@ static void prepare(bool displayed,uint64_t session=101,uint64_t generation=8) {
     }
 }
 
+static void late_destination_change() {
+    // Keep a valid display busy well past startup. No expiry or change
+    // of route can explain a withdrawal when the monitor changes below.
+    enum Operation { Push, Tick, Take };
+    enum Monitor { Unchanged, Replaced, Unknown, Denied };
+    for (auto op:{Push,Tick,Take}) for (auto monitor:{Unchanged,Replaced,Unknown,Denied}) {
+        prepare(true);
+        static uint8_t expected[F15_READ_BYTES];
+        std::memcpy(expected,pair.consumer.surface,sizeof expected);
+        assert(std::any_of(expected,expected+sizeof expected,[](uint8_t v){return v!=0;}));
+        for (unsigned dt=500;dt<=20500;dt+=500) {
+            const auto at=base+dt;
+            auto r=send(at);
+            assert(r.display.event==F15_READ_NONE && !r.display.clear && r.wake_ms>at+4);
+            auto s=current(at+10);
+            r=f15_owner_take(&pair,at+10,&s,token);
+            assert(r.display.event==F15_READ_BITMAP && r.display.bgra && !r.display.clear);
+            assert(r.display.expires_ms==at+1200 && r.wake_ms==at+1200);
+        }
+        auto r=send(base+20800);
+        assert(r.display.event==F15_READ_NONE && !r.display.clear && r.wake_ms==base+21700);
+        assert(pair.consumer.visible_until==base+21700 && pair.consumer.queued_until==base+22000);
+        const auto late=token;
+        const auto now=base+21000;
+        auto status=current(now);
+        if (monitor==Replaced) status.destination=epoch+1;
+        if (monitor==Unknown) status.destination=0;
+        if (monitor==Denied) status.owner.permitted=0;
+
+        auto offered=late; // A rejected push must also erase the caller's old ticket.
+        if (op==Push) {
+            auto incoming=report(now-4);
+            r=f15_owner_push(&pair,now,&incoming,&status,&offered);
+        } else if (op==Tick) r=f15_owner_tick(&pair,now,&status);
+        else r=f15_owner_take(&pair,now,&status,late);
+
+        auto back=current(now+10);
+        if (monitor!=Unchanged) {
+            retired(r,F15_READ_REVOKED);
+            if (op==Push) {
+                assert(!offered.session && !offered.generation);
+                assert(!offered.display.destination && !offered.display.route_ms);
+            }
+            retired(f15_owner_take(&pair,now+10,&back,late),F15_READ_CLOSED);
+            continue;
+        }
+        // A fresh push supersedes the queued ticket. Tick and take keep it.
+        if (op!=Take) {
+            assert(r.display.event==F15_READ_NONE && !r.display.clear && !r.display.bgra);
+            assert(r.wake_ms==base+21700);
+            r=f15_owner_take(&pair,now+10,&back,offered);
+        }
+        assert(r.display.event==F15_READ_BITMAP && r.display.bgra && !r.display.clear);
+        assert(r.display.bgra==pair.consumer.surface);
+        assert(!std::memcmp(r.display.bgra,expected,sizeof expected));
+        assert(r.display.expires_ms==(op==Push ? now-4+1200 : base+22000));
+        assert(r.wake_ms==r.display.expires_ms);
+        retired(f15_owner_stop(&pair,F15_READ_END),F15_READ_END);
+    }
+    std::puts("Late display change passed. 9 revocations and 3 controls with visible and queued cues.");
+}
+
 static void paired_stop() {
     for (bool displayed:{false,true}) {
         // An observed end must not wait for a timer, even while queued.
@@ -519,6 +581,7 @@ static void run() {
     vetoes();
     malformed();
     display_restart();
+    late_destination_change();
     paired_stop();
     paired_step_clocks();
     paired_lifetime();
