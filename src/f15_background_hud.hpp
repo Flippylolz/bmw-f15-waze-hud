@@ -13,12 +13,25 @@ inline f15_background_target background_target(const struct chs_caps& caps,
         return {};
     const Selection choice = negotiate(caps, bitmap, mode, true);
     if (choice.state != State::Ready) return {};
-    // The F15 nominal bitmap displaces guidance only. Reject an unknown
-    // footprint, extra overlap or a change to the reverse sharing rule.
+    // The nominal bitmap displaces guidance only. Check both directions
+    // of the sharing relation. An absent side area cannot claim the map.
     const auto& hud = caps.display[CHS_DISPLAY_HUD];
+    const auto& map = hud.area[CHS_AREA_MAP];
+    const auto& guide = hud.area[CHS_AREA_GUIDANCE];
+    const auto& side = hud.area[CHS_AREA_SIDE];
+    if (hud.installed != 1 || hud.allowed != 1 || hud.available != 1 || hud.either_or ||
+        bitmap.supported != 1 || bitmap.replaces != 1 || bitmap.transparency != 1 ||
+        bitmap.x_min > 0 || bitmap.y_min > 0 || bitmap.x_max < 0 || bitmap.y_max < 0)
+        return {};
+    if (map.owner[0] || guide.owner[0] || side.owner[0] || side.owner_level != 255 ||
+        side.installed || side.allowed || side.available || side.shares) return {};
+    if (map.installed != CHS_KIND_BITMAP || map.allowed != CHS_KIND_BITMAP ||
+        map.available != CHS_KIND_BITMAP || guide.installed != CHS_KIND_DRAWING ||
+        guide.allowed != CHS_KIND_DRAWING || guide.available != CHS_KIND_DRAWING)
+        return {};
     if (bitmap.nominal_covers != (1u << CHS_AREA_GUIDANCE) ||
-        hud.area[CHS_AREA_MAP].shares != (1u << CHS_AREA_GUIDANCE) ||
-        hud.area[CHS_AREA_GUIDANCE].shares != (1u << CHS_AREA_MAP)) return {};
+        map.shares != (1u << CHS_AREA_GUIDANCE) ||
+        guide.shares != (1u << CHS_AREA_MAP)) return {};
     return {verified_layout, F15_BG_6WA_HUD, bitmap.nominal.w, bitmap.nominal.h,
             bitmap.nominal.x, bitmap.nominal.y};
 }

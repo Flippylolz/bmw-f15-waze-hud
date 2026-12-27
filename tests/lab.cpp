@@ -402,6 +402,45 @@ static void adapter_tests(const struct chs_caps& caps,const struct chs_bitmap_in
   current.display[CHS_DISPLAY_HUD].area[CHS_AREA_MAP].shares=1u<<CHS_AREA_GUIDANCE;
   current.display[CHS_DISPLAY_HUD].area[CHS_AREA_GUIDANCE].shares=0;
   REQUIRE(!background_target(current,bi,5,identity,Request::WazeFull).epoch);
+  current=caps;
+  current.generation=5;
+  auto probe=bi;
+  auto& hud=current.display[CHS_DISPLAY_HUD];
+  auto& map=hud.area[CHS_AREA_MAP];
+  auto& guide=hud.area[CHS_AREA_GUIDANCE];
+  auto& side=hud.area[CHS_AREA_SIDE];
+  const auto refused=[&]() {
+    REQUIRE(!background_target(current,probe,5,identity,Request::WazeNormal).epoch);
+  };
+  for (auto flag:{&hud.installed,&hud.allowed,&hud.available,&hud.either_or,
+                  &probe.supported,&probe.replaces,&probe.transparency,
+                  &map.installed,&map.allowed,&map.available,
+                  &guide.installed,&guide.allowed,&guide.available,
+                  &side.installed,&side.allowed,&side.available,&side.shares}) {
+    const auto before=*flag;
+    *flag=255;
+    refused();
+    *flag=before;
+  }
+  for (auto area:{&map,&guide,&side}) {
+    area->owner[0]='X';
+    refused();
+    area->owner[0]=0;
+  }
+  side.owner_level=1;
+  refused();
+  side.shares=1u<<CHS_AREA_MAP;
+  refused();
+  side.owner_level=255;
+  refused();
+  side.shares=0;
+  for (auto bound:{&probe.x_min,&probe.y_min,&probe.x_max,&probe.y_max}) {
+    const auto before=*bound;
+    *bound=(bound==&probe.x_min || bound==&probe.y_min) ? 1 : -1;
+    refused();
+    *bound=before;
+  }
+  REQUIRE(background_target(current,probe,5,identity,Request::WazeNormal).epoch==identity);
   REQUIRE(negotiate(caps,bi,Request::WazeNormal,false).state==State::Incompatible);
   REQUIRE(negotiate(caps,bi,Request::Other,true).state==State::Incompatible);
   auto off=negotiate(caps,bi,Request::Disabled,true);

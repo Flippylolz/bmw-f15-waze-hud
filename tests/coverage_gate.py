@@ -93,7 +93,7 @@ def function_counts(record, counters, name, exe):
 
 
 def native_counts(executables):
-    """Union hits across executables, preserving every emitted instance."""
+    """Pool hits by source and symbol across executables, keeping TU prefixes."""
     hits, definitions, functions, branches = {}, {}, {}, {}
     root = Path.cwd().resolve()
     for exe in executables:
@@ -123,7 +123,8 @@ def native_counts(executables):
                 hits[key] = hits.get(key, 0) + int(n)
             # Clang maps an unused static inline in every including file,
             # even when that file emitted no code or counter for it. Demand
-            # a hit for every mapped definition AND every emitted copy.
+            # a hit for every mapped definition AND every emitted full symbol.
+            # The same symbol at the same source line can run in any binary.
             for row, base, symbol, n in function_counts(record, counters, name, exe):
                 key = (name, row, base)
                 definitions[key] = definitions.get(key, 0) + n
