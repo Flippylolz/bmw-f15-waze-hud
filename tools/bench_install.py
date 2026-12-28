@@ -330,17 +330,45 @@ def discard_staged(parent_path, chain, app, previous, before):
     require(versions(app) == previous)
 
 
+def pending_switch(app, selection, expected, staged):
+    active, known, attempts = selection
+    require(active == expected and staged in known)
+    before = stamp(lookup(app, ".next"))
+    body = read(app, ".next", MARKER_LIMIT)
+    # An install carries the strike count forward. Only a rollback
+    # can stage a reset. Neither record should be applied here.
+    require(body in (selector(staged, attempts), selector(staged, 0)))
+    return before
+
+
+def switch_status(parent_path, expected, requested):
+    """Identify the active member of a reviewed pair without modifying either build."""
+    require(requested != expected and re.fullmatch("[0-9a-f]{64}", requested))
+    with locked(parent_path, expected) as (parent, chain), directory(parent, APP) as app:
+        staged = ".next" in inventory(app, MAX_BUILDS + 2)
+        active, known, attempts = current = versions(app, staging=staged)
+        require({expected, requested} <= known and active in (expected, requested))
+        side = "BEFORE" if active == expected else "REQUESTED"
+        if staged:
+            before = pending_switch(app, current, expected, requested)
+            side = "INTERRUPTED BEFORE"
+        elif attempts == MAX_STARTS:
+            side = "BLOCKED " + side
+        # Report only a consistent observation, without consuming a start,
+        # completing a switch, clearing a strike or printing either digest.
+        require(versions(app, staging=staged) == current)
+        if staged:
+            require(stamp(lookup(app, ".next")) == before)
+        verify_location(parent_path, chain, app)
+        return f"{side} {attempts}/{MAX_STARTS}"
+
+
 def abort_switch(parent_path, expected, staged):
     """Cancel only an uncommitted install or rollback. Retain both builds and all strikes."""
     require(staged != expected and re.fullmatch("[0-9a-f]{64}", staged))
     with locked(parent_path, expected) as (parent, chain), directory(parent, APP) as app:
-        active, known, attempts = previous = versions(app, staging=True)
-        require(active == expected and staged in known)
-        before = stamp(lookup(app, ".next"))
-        body = read(app, ".next", MARKER_LIMIT)
-        # An install carries the strike count forward. Only a rollback
-        # can stage a reset. Neither record should be applied here.
-        require(body in (selector(staged, attempts), selector(staged, 0)))
+        previous = versions(app, staging=True)
+        before = pending_switch(app, previous, expected, staged)
         discard_staged(parent_path, chain, app, previous, before)
     return "SWITCH_ABORTED"
 
@@ -462,6 +490,8 @@ def main(args):
             status = manage(args[0], args[1], args[3], args[2])
         elif len(args) == 4 and args[0] == "abort-switch":
             status = abort_switch(*args[1:])
+        elif len(args) == 4 and args[0] == "switch-status":
+            status = switch_status(*args[1:])
         else:
             require(len(args) == 3 and args[0] in ("verify", "rollback", "remove", "status", "recover"))
             status = manage(*args)
@@ -469,7 +499,7 @@ def main(args):
         print("REFUSED check the command, reviewed digest and private local folders")
         return 2
     print(status)
-    return 2 if status.startswith(("BLOCKED ", "INTERRUPTED ")) else 0
+    return 2 if status.startswith(("BLOCKED ", "INTERRUPTED ", "BEFORE ")) else 0
 
 
 if __name__ == "__main__":

@@ -210,7 +210,23 @@ python3 -I -B bench_install.py verify "$parent" "$second" &&
 
 After **VERIFIED** and **READY**, use `$second` for checks on the active build. Keep `$first` for rollback. A successful candidate trial cannot clear a block on the permanent installation.
 
-If a switch is interrupted or verification fails, check the selected version with `bench_install.py verify` against your saved digests before taking further action. A rename may already have completed. The copy-only `bench_install.py install` command still works independently and never runs a playback test.
+If a switch is interrupted or verification fails, stop and identify the active build. A rename may already have completed. The copy-only `bench_install.py install` command still works independently and never runs a playback test.
+
+### Identify the active Mac build
+
+After an unexpected `REFUSED`, **do not repeat the switch**. If you have both reviewed manifest digests, use the new kit to inspect the Mac installation. Put the digest that was active **before** the attempt first, then the requested one. For the upgrade above, run
+
+```sh
+python3 -I -B bench_install.py switch-status "$parent" "$first" "$second"
+```
+
+For a rollback from the second build to the first, reverse the two digests. The check locks the parent and verifies every retained build twice. It leaves files and failed-start counts unchanged. Older kits can check each saved digest separately with `verify` and `status`.
+
+- `REQUESTED 0/3` means the requested build is selected. `BEFORE 0/3` means the original is selected. The count always belongs to the active build.
+- `BLOCKED` means the selected build has reached three failed starts. `INTERRUPTED BEFORE` means the original remains selected with a complete switch pending. Check the count even on an interrupted switch.
+- `REFUSED` gives no conclusion. Both builds must be present and intact, the digests must differ and the lock must be available. Preserve the folder and investigate privately if any check fails.
+
+This identifies the selection visible now. It cannot prove the previous command completed cleanly or that a disk write survived a power loss. Investigate the original failure and run `verify` and `status` for the selected digest before considering another action.
 
 ### Cancel an interrupted switch
 
@@ -244,6 +260,10 @@ python3 -I -B bench_install.py remove "$parent" "$first"
 | --- | --- | --- |
 | `ACTIVE` | 0 | The reviewed version is selected. |
 | `VERIFIED` | 0 | The requested version is active and all retained files match their inventories. |
+| `REQUESTED N/3` | 0 | The requested build is selected and below the start limit. |
+| `BEFORE N/3` | 2 | The original build is selected and below the start limit. |
+| `BLOCKED BEFORE 3/3` or `BLOCKED REQUESTED 3/3` | 2 | The named side is selected and blocked. |
+| `INTERRUPTED BEFORE N/3` | 2 | The original build is selected and a switch to the requested build is staged. |
 | `READY N/3` | 0 | The guard allows a supervised run. N counts incomplete attempts since the last successful playback or reset. |
 | `BLOCKED 3/3` | 2 | Further supervised starts require recovery or rollback to another verified build. |
 | `INTERRUPTED N/3` | 2 | A verified same-build transition is still staged. Inspect the cause and use explicit recovery. |

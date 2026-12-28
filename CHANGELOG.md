@@ -1,5 +1,10 @@
 # Change log
 
+## Read-only Mac recovery check · 2026-12-28
+
+- Added [`switch-status`](docs/BENCH_INSTALL.md#identify-the-active-mac-build) to identify the active build after an upgrade or rollback while preserving the failed-start count. One local rollback returned `REFUSED` and the cause remains unknown. Repeated trials passed. Controlled failures before and after the selection changed showed why the message alone cannot identify the active build.
+- A complete pending switch is reported separately. An unknown selection or an incomplete, altered or missing build gives no conclusion. This command never retries, clears a block or starts the receiver.
+
 ## Display service update for the F15 simulator · 2026-12-28
 
 - Added `f15_background_recheck` to verify BMW speed and sign visibility again before a delayed picture appears. The simulated display leaves unrelated bars untouched through setup and removal. [256 handoff cases](docs/VERIFICATION.md) include late cancellation, priority changes and a sign area that moves. The test service also refuses conflicting saved bar, text and buffer assignments.
