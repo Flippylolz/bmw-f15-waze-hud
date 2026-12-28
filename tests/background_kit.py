@@ -28,11 +28,11 @@ def refuse(message, fn, *args):
 
 def check(stage):
     portable = TURN["SOURCES"] + TURN["HEADERS"] + (
-        "f15_pilot.c", "f15_pilot.h", "f15_background.c", "f15_background.h",
+        "f15_update.c", "f15_update.h", "f15_dispatch.c", "f15_dispatch.h", "f15_pilot.c", "f15_pilot.h", "f15_background.c", "f15_background.h",
         "f15_instruction_reader.c", "f15_instruction_reader.h")
     files = {"src/" + name for name in portable}
-    files.update({"tests/card_caller.c", "tests/background.c", "tests/instruction_reader.c",
-                  "tests/instruction_drawing.h"})
+    files.update({"tests/card_caller.c", "tests/background.c", "tests/dispatch.c", "tests/instruction_reader.c",
+                  "tests/instruction_drawing.h", "tests/dispatch_arm.c", "tests/update.c"})
     files.update(f"vendor/{component}/{name}" for component in ("f15", "ftojke") for name in ("NOTICE", "LICENSE"))
     for path in files | {"tests/background_kit.mk", "docs/BACKGROUND_KIT.md", "docs/PILOT.md"}:
         copy = stage / path
@@ -80,8 +80,14 @@ def check(stage):
     assert "Copyright (c) 2014-2020, Mapbox" in (kit / "src/f15_turn_rows.hpp").read_text()
     subprocess.run(["make", "-s", "check-turn-clients", "check-background"], cwd=kit, check=True,
                    env=TURN["build_environment"]())
+    # A host compiler must never satisfy the optional QNX target.
+    host = subprocess.run(["make", "-s", "qnx-link-check"], cwd=kit, capture_output=True,
+                          env=TURN["build_environment"](), text=True)
+    assert host.returncode and "F15 requires a configured QNX Neutrino compiler" in host.stderr
+    assert not (kit / "build-qnx").exists()
     TURN["inspect"](kit / "build/libf15_turns.a")
     TURN["inspect"](kit / "build/libf15_background.a", background=True)
+    TURN["inspect"](kit / "build/libf15_update.a", update=True)
 
     with ZipFile(path, "w") as archive:
         for item, body in entries:

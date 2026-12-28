@@ -1,5 +1,11 @@
 # Change log
 
+## F15 recovery and provider testing · 2026-12-28
+
+- Compare [proposed file changes](docs/PREFLIGHT.md#compare-proposed-file-changes) with the original archive records. Check a [separate copy](docs/RECOVERY_COPY.md) even when the originals are unavailable.
+- Add an [inactive release selector and supervised display callbacks](docs/BACKGROUND_KIT.md). Test interrupted switches, failed dependencies, competing updates and loss of display priority. Extend both C99 and C++98 ARM checks.
+- Document [what a workshop needs to establish](docs/VEHICLE_RECOVERY.md) before using a cable. Vehicle installation remains blocked.
+
 ## Mac upgrade and recovery rehearsal · 2026-12-28
 
 - Added a [disposable rehearsal](docs/BENCH_INSTALL.md#rehearse-an-upgrade-and-rollback) that verifies playback before and after the switch and again after rollback. The optional [original archive check](docs/PREFLIGHT.md#compare-the-three-original-zips) compares the private transfer with Core, Layouts and Theme.

@@ -227,10 +227,10 @@ def source_files(data):
     return files
 
 
-def original(path, src, data):
+def original(path, src, data, compare=None, *, reader=snapshot):
     """Compare one source ZIP to its transfer receipts without following recorded paths."""
     files = source_files(data)
-    body = snapshot(path, src["original_archive_sha256"], MAX_ORIGINAL)
+    body = reader(path, src["original_archive_sha256"], MAX_ORIGINAL)
     with bounded_zip(body) as z:
         require(len(z.infolist()) == len(files) + 1)
         require(set(z.namelist()) == files.keys() | {"manifest.json"})
@@ -255,19 +255,155 @@ def original(path, src, data):
                 same({key: manifest[key] for key in MANIFEST_FIELDS}, data)
             else:
                 require((info.file_size, file_digest(z, info)) == files[name])
+                if compare:
+                    # Stored and contiguous. Compare the exact verified original, never a reopened path.
+                    compare(name, memoryview(body)[offset - info.file_size:offset])
         require(offset == z.start_dir)
 
 
-def originals(paths, scope, records):
+def originals(paths, scope, records, compare=None, *, reader=snapshot):
     sources = scope["source_archives"]
     require(len({src["original_archive_sha256"] for src in sources}) == len(SETS))
     counts = Counter()
     for path, src in zip(paths, sources):
         data = document(records, src["label"])
-        original(path, src, data)
+        original(path, src, data, compare, reader=reader)
         counts.update(row["type"] for row in data["entries"])
     return (f"originals={len(sources)} inventory_entries={sum(counts.values())} "
             f"regular_entries={counts['file']} special={counts['special']} absent={counts['absent']} ")
+
+
+def spelling(folded, path):
+    """Reject alternate case at every directory, including implicit parents."""
+    prefix = ""
+    for part in path.split("/")[1:]:
+        prefix += "/" + part
+        require(folded.setdefault(prefix.casefold(), prefix) == prefix)
+
+
+def observations(records):
+    """Deduplicate only identical evidence. Exact names never imply shared storage."""
+    entries, folded = {}, {}
+    for label in SETS:
+        for row in document(records, label)["entries"]:
+            path = row["path"]
+            spelling(folded, path)
+            same(entries.setdefault(path, row), row)
+            if row["type"] != "absent":
+                fields = ("mode", "links", "uid", "gid", "size", "mtime_display")
+                prefix = " ".join(str(row[key]) for key in fields)
+                listing = row["source_listing"].rstrip()[:-len(path)]
+                require(listing[-1:].isspace() and listing.split() == prefix.split())
+    for path, row in entries.items():
+        for parent in PurePosixPath(path).parents:
+            above = entries.get(str(parent))
+            if above and above["type"] != "dir":
+                require(above["type"] == row["type"] == "absent")
+    return entries
+
+
+def arm_header(stored):
+    """ELF32 little-endian v1, ARM executable or shared object, EABI version 5."""
+    if len(stored) < 52 or stored[4:7] != b"\x01\x01\x01":
+        return False
+    kind, machine, version, flags, size = struct.unpack_from("<HHI12xIH", stored, 16)
+    return (kind in (2, 3) and machine == 40 and version == 1 and
+            flags >> 24 == 5 and size == 52)
+
+
+def survey(body, root, scope, records, files, args, *, reader=snapshot):
+    """Recover each file as a bounded in-memory stream from the transfer and compare it to source."""
+    require(args[6:] == ["--survey"] or (len(args) == 10 and args[6] == "--changes"))
+    formats = {}
+    with bounded_zip(body) as transfer:
+        def compare(name, stored):
+            with transfer.open(root + "/" + name) as member:
+                for start in range(0, len(stored), 256 * 1024):
+                    block = stored[start:start + 256 * 1024]
+                    require(member.read(len(block)) == block)
+                require(not member.read(1))
+            # Descriptive ELF fields only. An architecture match says nothing about the OS or loader.
+            if stored[:4] == b"\x7fELF":
+                formats[name] = arm_header(stored)
+
+        proof = originals(args[3:6], scope, records, compare, reader=reader)
+    entries = observations(records)
+    types = Counter(e["type"] for e in entries.values())
+    frequency = Counter(files.values())
+    linked = [path for path in files if entries[path]["links"] > 1]
+    unmatched = sum(frequency[files[path]] == 1 for path in linked)
+    proof += (f"compared_bytes={sum(size for size, _ in files.values())} "
+              f"distinct_paths={len(entries)} directories={types['dir']} "
+              f"metadata_only={types['special']} recorded_absent={types['absent']} "
+              f"multiple_links={len(linked)} without_equal_copy={unmatched} "
+              f"elf_files={len(formats)} arm32_le_eabi5={sum(formats.values())} ")
+    if len(args) == 7:
+        return 0, proof + "changes=unknown "
+    status, summary = change_coverage(entries, args[1], *args[7:])
+    return status, proof + summary
+
+
+def classify_change(item, observed):
+    """Compare a proposed file operation with its historical before-state only."""
+    operation, before = item["action"], item["before"]
+    require(operation in ("replace", "remove", "create"))
+    if operation == "create":
+        require(before is None)
+    else:
+        require(before.keys() == {"sha256", "size", "mode", "links", "uid", "gid"})
+        require(re.fullmatch("[0-9a-f]{64}", before["sha256"]))
+        require(re.fullmatch("-" + PERMISSIONS, before["mode"]))
+        for key in ("size", "links", "uid", "gid"):
+            require(type(before[key]) is int and 0 <= before[key] < 2**64)
+        require(before["links"] > 0)
+
+    if observed is None:
+        return "unknown"
+    if observed["type"] in ("dir", "special"):
+        return "metadata"
+    if operation == "create":
+        return "absent" if observed["type"] == "absent" else "conflict"
+    if observed["type"] != "file" or any(observed[k] != value for k, value in before.items()):
+        return "conflict"
+    return "links" if observed["links"] > 1 else "matching"
+
+
+def change_coverage(entries, transfer_digest, path, digest, candidate):
+    """Bind the private list to a specific transfer and opaque candidate. Never run or unpack it."""
+    plan = json.loads(snapshot(path, digest, MAX_RECORD).decode("utf-8"), object_pairs_hook=unique)
+    require(plan.keys() == {"format", "transfer_sha256", "package_sha256", "items"})
+    require(plan["format"] == "f15-file-changes-v1" and plan["transfer_sha256"] == transfer_digest)
+    items = plan["items"]
+    require(isinstance(items, list) and 0 < len(items) <= MAX_MEMBERS)
+    snapshot(candidate, plan["package_sha256"], MAX_ARCHIVE)
+    names, counts, issues, folded = set(), Counter(), [], {}
+    for number, item in enumerate(items, 1):
+        require(item.keys() == {"path", "action", "before"})
+        name = item["path"]
+        require(name.startswith("/") and name.casefold() not in names)
+        safe_name("files" + name)
+        spelling(folded, name)
+        names.add(name.casefold())
+        outcome = classify_change(item, entries.get(name))
+        if outcome == "absent":
+            parent = str(PurePosixPath(name).parent)
+            if parent != "/":
+                # A recorded missing leaf cannot account for an implicit
+                # directory creation. Require direct evidence of its parent.
+                if parent not in entries:
+                    outcome = "unknown"
+                elif entries[parent]["type"] != "dir":
+                    outcome = "conflict"
+        counts[outcome] += 1
+        if outcome not in ("matching", "absent"):
+            issues.append(f"{number}-{outcome}")
+    # File operations cannot also be ancestors of other file operations.
+    for name in names:
+        require(all(str(p) not in names for p in PurePosixPath(name).parents))
+    reasons = ("matching", "absent", "links", "metadata", "unknown", "conflict")
+    summary = " ".join(f"before_{key}={counts[key]}" for key in reasons)
+    rows = ",".join(issues[:12]) or "none"
+    return int(bool(issues)), f"changes={len(items)} {summary} gap_count={len(issues)} first_gaps={rows} "
 
 
 def menu(scope, records, files):
@@ -326,17 +462,28 @@ def candidates(scope, records, files):
     return ",".join(f"{w}x{h}" for w, h in sizes)
 
 
+def preflight(args, *, reader=snapshot):
+    """Validate the transfer. A trusted local reader must enforce snapshot's contract."""
+    body = reader(*args[:2], MAX_ARCHIVE)
+    root, records, files = archive(body)
+    scope = document(records, "Scope")
+    require(root == "BMW-F15-" + scope["captured"])
+    inventory(scope, records, files)
+    menu(scope, records, files)
+    sizes = candidates(scope, records, files)
+    match = dashboard(scope, records, files)
+    return body, root, scope, records, files, sizes, match
+
+
 def main(args):
     try:
-        require(len(args) == 2 or (len(args) == 6 and args[2] == "--originals"))
-        root, records, files = archive(snapshot(*args[:2], MAX_ARCHIVE))
-        scope = document(records, "Scope")
-        require(root == "BMW-F15-" + scope["captured"])
-        inventory(scope, records, files)
-        menu(scope, records, files)
-        sizes = candidates(scope, records, files)
-        match = dashboard(scope, records, files)
-        proof = originals(args[3:], scope, records) if len(args) == 6 else ""
+        require(len(args) == 2 or (len(args) in (6, 7, 10) and args[2] == "--originals"))
+        body, root, scope, records, files, sizes, match = preflight(args)
+        status, proof = 0, ""
+        if len(args) > 6:
+            status, proof = survey(body, root, scope, records, files, args)
+        elif len(args) == 6:
+            proof = originals(args[3:], scope, records)
     except (Exception, KeyboardInterrupt):
         # Parser errors can include the original name or data. Keep this CLI boundary private.
         print("UNVERIFIED check the local transfer, its records and the reviewed digest. Vehicle installation remains blocked.")
@@ -344,10 +491,11 @@ def main(args):
     if not match:
         print("DIFFER dashboard reference mismatch. Vehicle installation remains blocked.")
         return 1
-    print(f"OFFLINE_MATCH files={len(files)} framework_pairs=2 menu_rows=8 vehicle_status=5",
+    label = "OFFLINE_MATCH" if not status else "FILE_EVIDENCE_GAPS"
+    print(f"{label} files={len(files)} framework_pairs=2 menu_rows=8 vehicle_status=5",
           f"center_candidates={sizes} active_display=unknown live_waze=unverified",
           proof + "recovery=unverified vehicle_install=blocked")
-    return 0
+    return status
 
 
 if __name__ == "__main__":

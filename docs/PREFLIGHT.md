@@ -63,6 +63,59 @@ originals=3 inventory_entries=28 regular_entries=19 special=3 absent=3
 
 `inventory_entries` counts all rows across the three manifests, including directories. `regular_entries` counts each regular file once per capture set. A path shared between two sets counts twice here and once in the transfer's `files` total. Special objects, including the HMI alias, and paths recorded as absent have no saved payload. **They remain unverified.** Matching all three archives cannot establish that the captures were complete or authorise vehicle recovery.
 
+## Check restoration evidence
+
+Run this optional check on the verified four archives. It reads each stored original against the corresponding decompressed transfer bytes, in memory. It checks the listing against the recorded mode, link count, ownership, size and displayed time. It also checks for inconsistent observations across capture sets. Nothing is written.
+
+```sh
+python3 -I -B tools/bench_preflight.py "$transfer" "$expected" \
+  --originals "$core" "$layouts" "$theme" --survey
+```
+
+Read the result as follows.
+
+| Field | What it establishes |
+| --- | --- |
+| `compared_bytes` and `distinct_paths` | Bytes counted once per distinct file path. The path total also includes directories, special objects and recorded absences. |
+| `directories`, `metadata_only` and `recorded_absent` | Distinct directories, special objects lacking contents and paths observed absent at capture time. These provide no file bytes. |
+| `multiple_links` and `without_equal_copy` | Regular files reporting more than one link, and the subset without even a second path of equal size and digest. [QNX distinguishes a link count from file identity](https://www.qnx.com/developers/docs/6.6.0.update/com.qnx.doc.neutrino.lib_ref/topic/s/stat_struct.html). The receipts lack device and inode pairs. Identical contents cannot establish a shared file. |
+| `elf_files` and `arm32_le_eabi5` | Files beginning with ELF magic and the subset reporting a little-endian 32-bit Arm executable or shared object with [Arm EABI version 5](https://github.com/ARM-software/abi-aa/blob/main/aaelf32/aaelf32.rst#elf-header). This reads header fields only. OS, CPU variant, calling convention, active software and loader compatibility remain unknown. |
+
+Use the [separate copy tool](RECOVERY_COPY.md) from the matching source checkout to create and check a second private copy.
+
+## Compare proposed file changes
+
+If a provider supplies an approved file list, translate it to the following **local review format**. The project has no approved vehicle list. The checker accepts only data and never applies an operation. Keep the list, paths, digests and installer package private. Verify provenance and review every action independently, including shared services. Confirm the provider can restore all affected components even if the menu cannot open.
+
+```json
+{
+  "format": "f15-file-changes-v1",
+  "transfer_sha256": "<reviewed transfer digest>",
+  "package_sha256": "<reviewed package digest>",
+  "items": [
+    {"path": "/example/existing", "action": "replace", "before": {
+      "sha256": "<reviewed original digest>", "size": 321,
+      "mode": "-rw-------", "links": 1, "uid": 1, "gid": 1
+    }},
+    {"path": "/example/new", "action": "create", "before": null}
+  ]
+}
+```
+
+Use exact absolute inventory names. A `remove` entry takes the same fields as `replace`. Use numeric byte counts and ownership values and the ten-character regular file mode. Replace every digest placeholder with 64 lowercase hexadecimal characters. Obtain the list’s own SHA-256 from the independent review. The checker accepts a UTF-8 list up to 2 MiB with 1 to 2,048 unique file operations and an opaque package up to 64 MiB. No package contents are executed or extracted. The tool cannot infer unlisted effects.
+
+```sh
+python3 -I -B tools/bench_preflight.py "$transfer" "$expected" \
+  --originals "$core" "$layouts" "$theme" \
+  --changes "$plan" "$reviewed_plan_sha256" "$package"
+```
+
+- **0 · OFFLINE_MATCH** counts exact single-link file matches and explicit absences for proposed creations with a recorded parent directory or a direct child of the root. Confirm the current state separately. The backup could predate later changes.
+- **1 · FILE_EVIDENCE_GAPS** identifies the first 12 affected rows by one-based number and reason. `links` means matching bytes with unverified relationships, `metadata` a directory or special object, `unknown` an unrecorded path or missing parent evidence and `conflict` a contradictory prior state. The summary counts every row. `DIFFER` still identifies an incompatible dashboard reference.
+- **2 · UNVERIFIED** means the inputs or comparison could not be verified. No path, package data or digest is printed.
+
+A file match cannot certify missing directory structure, ACLs, timestamps, extended attributes, storage aliases, vehicle coding, activation recovery or the operator’s authority. It does not answer whether a system can boot. All results leave vehicle installation blocked. The `--survey` and `--changes` options belong to `bench_preflight.py` alone.
+
 ## What the transfer must contain
 
 This checker supports one specific transfer format. It cannot consume the three source ZIPs individually, a coding backup, an installer package or a firmware image.

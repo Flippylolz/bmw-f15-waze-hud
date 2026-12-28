@@ -4,7 +4,7 @@ Build and exercise an offline reader and turn renderer with generated examples. 
 
 ## Create and verify the ZIP
 
-In the full repository, run `make background-kit`. It audits the pinned files and writes `build/f15-background-<digest>.zip`, where the filename uses the first 16 hexadecimal digits of the printed SHA-256. It compiles nothing. `make check-background-kit` tests reproducibility, changed and unexpected files, both libraries and all four clients.
+In the full repository, run `make background-kit`. It audits the pinned files and writes `build/f15-background-<digest>.zip`, where the filename uses the first 16 hexadecimal digits of the printed SHA-256. It compiles nothing. `make check-background-kit` tests reproducibility, changed and unexpected files, the three libraries and all six clients.
 
 Before extracting a received ZIP, use the matching trusted checkout to compare its entire contents, including member names and permissions. Replace the filename below with the actual path.
 
@@ -23,9 +23,47 @@ shasum -a 256 -c SHA256SUMS
 make check-turn-clients check-background
 ```
 
-On Linux, `sha256sum -c SHA256SUMS` works too. Two clients exercise explicit turns from C99 and C++98 using the C linker. Two C99 clients exercise the subscription and the instruction reader. The commands return zero when every assertion passes. Use `make background-lib` to build just the libraries. Use a fresh directory when changing toolchains.
+On Linux, `sha256sum -c SHA256SUMS` works too. Two clients exercise explicit turns from C99 and C++98 using the C linker. Four further C99 clients exercise the subscription, instruction reader, display handoff and independent update selector. The commands return zero when every assertion passes. Use `make background-lib update-lib` to build the libraries alone. Use a fresh directory when changing toolchains.
 
-## Integrate a host test
+## Keep the extension off through an update
+
+The independent `libf15_update.a` library implements selection and withdrawal for **an already staged, verified optional package**. It has no application, filesystem or BMW dependencies. A supported host must provide durable storage and recovery, verify the operator’s request and the two packages, and isolate the optional feature from normal startup. If the provider cannot do this, leave the feature off.
+
+Use `src/f15_update.h` and the small client in `tests/update.c`. The provider pins the prior selector revision, prior package, candidate package and SHA-256 of the reviewed change list. A zero prior package represents an empty slot. Each operator request needs a fresh review identity. The selector never loads an application.
+
+1. `f15_update_select` checks the suspended baseline. The provider must independently authenticate the entire plan, including all of the before-state, before every change. It must compare the complete expected marker and commit the new marker atomically. Retain the prior package. The new marker is initially `CHECKING`.
+2. The selector rechecks readiness after the first and final switches. A failed dependency check requests a guarded return to the exact previous selection. A confirmed, ready package returns `F15_UPDATE_HELD`. Guidance stays **off**. A separate supervised trial is still required.
+3. Stop on `F15_UPDATE_UNKNOWN`. Do not retry or continue on restart. Have the independent host read back the durable marker. A lost acknowledgement can mean a successful change. Never overwrite another revision, including a newer change with the same package.
+4. `f15_update_restore` requires a separate authorized request and an exact pending or completed marker. It can select the previous package even if the candidate is unavailable. `F15_UPDATE_BACK` means the previous selection and its readiness were verified at that moment. `F15_UPDATE_BLOCKED` means this call requested no change. Inspect any unresolved state separately.
+
+This interface assumes a provider capable of isolating an optional package. It does not repair firmware, activation, shared services or factory startup. The generated marker tests never change a real selection.
+
+## Dispatch turns to a supervised display owner
+
+Start with `tests/dispatch.c` and `src/f15_dispatch.h`. Link with `build/libf15_background.a build/libf15_turns.a -lm`. Keep one zeroed `f15_dispatch` at a fixed address on the heap or in static storage. Serialize all callbacks. Follow the [supervised trial contract](PILOT.md).
+
+| Host event | Required handling |
+| --- | --- |
+| New manual trial | Call `f15_dispatch_open` with the one-use approval and display callbacks. On zero, keep the extension off and verify withdrawal independently. Even a failed or duplicate start can leave an outstanding cancellation. |
+| New original instruction | Call `f15_dispatch_push`. The callback `observe` must return a fresh, independent owner reading, including protection for speed and signs. Confirm the camera and steering-wheel media selector are idle. Spotify playing on the centre screen is independent of the BMW media selector. |
+| Monitor change, queue or timer | Call `f15_dispatch_tick` immediately on changes and by the absolute `wake_ms`. After queueing, the route observation must advance past the queue time. Never adjust timestamps to make a late event pass. A regressing source or monitor can end the trial. |
+| Hidden copy | `stage` must copy the borrowed BGRA pixels synchronously. Preserve the exact step, direction, metres, ticket and exclusive expiry. `F15_READ_READY` means a copy is waiting off screen. |
+| Copy ready | After `stage` returns, call `f15_dispatch_present` with the issued ticket. The owner must atomically recheck display rights, expiry and priority during the swap. Only `F15_READ_BITMAP` confirms acceptance. Drop stale completions. Never replay a cue on reconnect. |
+| Stop, reroute or lost feed | Call `f15_dispatch_stop` at once. The service must retire only matching hidden and visible tickets, including after an uncertain submission. A previously expired ticket may already be gone. An unconfirmed retirement requires independent intervention. |
+
+The service must enforce cancellation and original expiry even if this caller crashes. Local state cannot clear a disconnected display. A host that needs to reset a whole surface or cannot protect all BMW content cannot use this interface. The associated turn fields have exactly the same lifetime and restrictions as the picture.
+
+## Check a provider toolchain
+
+A specialist with a licensed, appropriately configured QNX Neutrino toolchain can run a **link-only** check from the extracted kit. Supply the actual provider compiler and archiver commands, including their target selection. The defaults assume GCC-style flags.
+
+```sh
+make qnx-link-check CC="$PROVIDER_CC" CXX="$PROVIDER_CXX" AR="$PROVIDER_AR"
+```
+
+Run in a fresh directory. `tests/dispatch_arm.c` checks C99 and C++98 layout for the 32-bit little-endian Arm interface, including the 343,808-byte dispatch object. Both compilers must identify [QNX Neutrino](https://www.qnx.com/developers/docs/6.5.0SP1.update/com.qnx.doc.neutrino_prog/devel.html). Use the provider's equivalent strict floating point option via `FP_FLAGS` if required. The check links two generated test clients into `build-qnx` and never runs them. No QNX toolchain, signatures or vehicle loader are supplied. The project verified the layout using freestanding Clang and verified refusal of a host compiler. A successful QNX build and hardware acceptance remain outstanding.
+
+## Lower-level subscription tests
 
 Start with `tests/background.c`, `src/f15_pilot.h` and `src/f15_background.h`. Link your C client with `build/libf15_background.a build/libf15_turns.a -lm` in that order. The shared type headers also declare full SDK operations that these libraries omit.
 

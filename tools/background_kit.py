@@ -7,11 +7,12 @@ from zipfile import ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 INPUTS = {
-    "src": ("f15_pilot.c", "f15_pilot.h", "f15_background.c", "f15_background.h", "f15_instruction_reader.c",
+    "src": ("f15_update.c", "f15_update.h", "f15_dispatch.c", "f15_dispatch.h",
+            "f15_pilot.c", "f15_pilot.h", "f15_background.c", "f15_background.h", "f15_instruction_reader.c",
             "f15_instruction_reader.h", "f15_turn.cpp", "f15_turn_render.cpp", "f15_delivery.c",
             "f15_card_private.h", "f15_turn.hpp", "f15_card_distance.hpp", "f15_turn_rows.hpp",
             "f15_card.h", "f15_provider.h", "f15_receiver_reader.h", "f15_receiver_writer.h"),
-    "tests": ("card_caller.c", "background.c", "instruction_reader.c", "instruction_drawing.h"),
+    "tests": ("update.c", "dispatch_arm.c", "card_caller.c", "background.c", "dispatch.c", "instruction_reader.c", "instruction_drawing.h"),
     "vendor/f15": ("LICENSE", "NOTICE"),
     "vendor/ftojke": ("LICENSE", "NOTICE"),
 }

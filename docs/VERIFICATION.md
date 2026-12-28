@@ -36,16 +36,19 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | `python3 -I -B tests/bench_package.py --stream` | After building the Mac package and running `make receiver-test`, verify the installed SDK, the opt-in self-test, a changed-file refusal and C99 and C++98 clients against the installed receiver. |
 | `make bench-package` | Rebuild a Mac release and [package the executable, library, headers, notices, cockpit and guides](BENCH_INSTALL.md) in a ZIP. The build prints both digests. Nothing is installed automatically. |
 | `make build/menu_replay` | Link the [read-only report verifier](MENU_REPLAY.md) against the same ID6 host library used by the adapter. |
-| `make check-arm` | Compile the menu interface and C99 and C++98 CarPlay callers for freestanding ARMv7 EABI. Checks sizes and offsets. These are relocatable objects only. |
+| `make check-arm` | Compile the menu interface, the selector, the display interface and CarPlay callers in C99 and C++98 for freestanding ARMv7 EABI. Checks sizes and offsets. These are relocatable objects only. |
 | `make turn-lib` | Build the [portable turn archive](PORTABLE_TURNS.md) from C99 and C++98 sources without the vendor tree or a host generator. |
 | `make check-turn-core` | Check isolated C99 and C++98 clients and compare the [portable turn library](#compact-turn-check) against 6,000 complete reference images and the independent ownership model. |
 | `make check-background` | Exercise both [background paths](BACKGROUND.md), independent confirmation, expiry, source changes and 4,893 numeral erasures. |
+| `make check-update` | Check selection, service qualification and restoration with the [extension held off](BACKGROUND_KIT.md#keep-the-extension-off-through-an-update). |
+| `make check-update-process` | Interrupt real processes around each simulated selection. SQLite stores only generated markers. |
+| `python3 -I -B tests/recovery_copy.py` | Exercise the [archive copier](RECOVERY_COPY.md) with generated data, including incomplete writes and independent verification. |
 | `make check-pilot-process` | Interrupt a disposable [pilot host](#one-use-trial) on a Mac. SQLite is used only by the test. |
 | `make background-kit` / `make check-background-kit` | Create the portable [source ZIP](BACKGROUND_KIT.md) or test isolated rebuilds, contents and repeatability. |
-| `make check-arm-background-link` | Statically link the two background tests and both portable turn clients for ARMv7 Linux. |
+| `make check-arm-background-link` | Statically link four provider tests and both portable turn clients for ARMv7 Linux. |
 | `make check-arm-card-link` | Also link the full renderer with C99 and C++98 clients and the generated Waze flow for ARMv7 Linux. |
-| `make check-arm-link` | Use Zig 0.15.2 to statically link fifteen [ARMv7 Linux test programs](#arm-compatibility), including those seven. |
-| `make check-arm-run` | Optionally run all fifteen programs on a local Docker builder that already supports 32-bit ARM Linux. |
+| `make check-arm-link` | Use Zig 0.15.2 to statically link seventeen [ARMv7 Linux test programs](#arm-compatibility), including those nine. |
+| `make check-arm-run` | Optionally run all seventeen programs on a local Docker builder that already supports 32-bit ARM Linux. |
 | `make card` | Build the [single-frame converter](FEATURES.md#2-convert-one-decoded-frame). |
 | `make test` or `make check` | Check linked imports and input hashes. Run suites in a temporary directory, compare all five output hashes and verify converter output. |
 | `make audit` | Reverse the host and Waze reader patches in disposable copies, verify upstream Git blob IDs and local SHA-256 values, then reapply the patches and compare every byte. |
@@ -133,17 +136,16 @@ The time models a [late report on an older F15](https://github.com/Metsavend/nbt
 
 ## ARM compatibility
 
-CI checks caller layout with Clang and links fifteen static test executables for the ARMv7 hard-float Linux ABI with musl. All inputs are generated. None of the executables belongs in a release package.
+CI checks caller layout with Clang and links seventeen static test executables for the ARMv7 hard-float Linux ABI with musl. All inputs are generated. None of the executables belongs in a release package.
 
 - Three link the portable C++14 CarPlay host without exceptions or RTTI to C99 and C++98 clients and the display arbitration test.
 - Four cover the pipe reader, writer, nonblocking provider and [visible banner provider](BANNER_PROVIDER.md). They include cancellation during a partial write, row padding and original picture deadlines.
 - One links the C++98 [My Vehicle caller](../tests/vehicle_arm.cpp) with the C host and its C99 tests.
 - Three link the [card renderer](../src/f15_card.cpp) with both [SDK clients](../tests/card_caller.c) and the [generated Waze flow](../tests/waze_flow.cpp). These include the independent owner path. The renderer retains C++ exceptions so it can retire a failing reader at the C interface.
 - Two link the [portable archive](PORTABLE_TURNS.md) to C99 and C++98 clients using the C linker. Run `make check-arm-turn-link` for these two alone. The full 6,000-image comparison runs on the host.
+- Four exercise [background guidance](BACKGROUND.md) and the supervised trial, the [separate instruction reader](../tests/instruction_reader.c), [display callbacks](../tests/dispatch.c) and [inactive release selection](../tests/update.c). Test assertions stay enabled in optimized ARM builds.
 
-- Two exercise [background guidance](BACKGROUND.md), the supervised trial and the [separate instruction reader](../tests/instruction_reader.c). Both use generated observations. Test assertions stay enabled in optimized ARM builds.
-
-For optional execution, use a trusted local Docker engine with Buildx and working `linux/arm/v7` support. The selected `default` or `desktop-linux` context must use an existing local Unix socket. Run `make check-arm-run`. Only the fifteen programs enter the build context. The build starts from scratch and runs the tests as an unprivileged user with networking disabled. It leaves local build cache and publishes no image. A missing runtime or unsupported architecture fails the target. No change to Docker is required for the normal CI suite.
+For optional execution, use a trusted local Docker engine with Buildx and working `linux/arm/v7` support. The selected `default` or `desktop-linux` context must use an existing local Unix socket. Run `make check-arm-run`. Only the seventeen programs enter the build context. The build starts from scratch and runs the tests as an unprivileged user with networking disabled. It leaves local build cache and publishes no image. A missing runtime or unsupported architecture fails the target. No change to Docker is required for the normal CI suite.
 
 An earlier local ARM run passed 789 checks per CarPlay caller, 190 display checks, 259 sender checks, the incremental reader suite and 1,091 host checks including all six C++98 entry lifecycles. That result predates the five card and turn links. The clients exercise the callback boundary with a test decoder. Check the current release report for execution status. Mac VideoToolbox, QNX, target libraries, physical output and an iPhone session each need separate evidence.
 

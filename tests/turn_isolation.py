@@ -11,7 +11,7 @@ SOURCES = ("f15_turn.cpp", "f15_turn_render.cpp", "f15_delivery.c",
            "f15_card_private.h", "f15_turn.hpp", "f15_card_distance.hpp", "f15_turn_rows.hpp")
 HEADERS = ("f15_card.h", "f15_provider.h", "f15_receiver_reader.h", "f15_receiver_writer.h")
 MEMBERS = ["f15_turn.o", "f15_delivery.o", "f15_turn_render.o"]
-BACKGROUND_MEMBERS = ["f15_background.o", "f15_instruction_reader.o", "f15_pilot.o"]
+BACKGROUND_MEMBERS = ["f15_background.o", "f15_instruction_reader.o", "f15_pilot.o", "f15_dispatch.o"]
 OWNER_CALLS = {"f15_owner_" + op for op in ("open", "push", "tick", "take", "stop")}
 # The two C++ objects only need memory operations, comparison and square
 # root outside the archive. Hosts may enable libc hardening by default.
@@ -24,9 +24,11 @@ if sys.platform == "darwin":
     EXTERNAL.add("__bzero")
 
 
-def inspect(archive, background=False):
+def inspect(archive, background=False, update=False):
     members = subprocess.check_output(["ar", "-t", archive], text=True).splitlines()
     expected = BACKGROUND_MEMBERS if background else MEMBERS
+    if update:
+        expected = ["f15_update.o"]
     if [m for m in members if not m.startswith("__.SYMDEF")] != expected:
         raise SystemExit(f"Unexpected archive members {members}")
     defined, undefined = set(), set()
@@ -39,9 +41,14 @@ def inspect(archive, background=False):
             name = name[1:]
         (undefined if fields[-2] == "U" else defined).add(name)
     unexpected = undefined - defined - EXTERNAL
-    if background:
+    if update:
+        api = {"f15_update_same", "f15_update_select", "f15_update_restore"}
+        if defined != api or unexpected - {"memcmp", "bcmp"}:
+            raise SystemExit(f"Unexpected selector interface {sorted(defined)} {sorted(unexpected)}")
+    elif background:
         expected = {"f15_instruction_read", "f15_pilot_open", "f15_background_recheck"}
         expected.update(name.replace("owner", "background") for name in OWNER_CALLS)
+        expected.update("f15_dispatch_" + op for op in ("open", "push", "tick", "present", "stop"))
         if defined != expected or unexpected != OWNER_CALLS:
             raise SystemExit(f"Unexpected background API or dependencies {sorted(defined)} {sorted(unexpected)}")
     elif unexpected or not OWNER_CALLS <= defined:

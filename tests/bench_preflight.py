@@ -313,6 +313,133 @@ def exercise_originals(folder):
         bad_manifest(encode(record), record=record)
 
 
+def exercise_survey(folder):
+    """Private paths serve as opaque labels, never sources, destinations or output."""
+    def elf(kind=3, machine=40, flags=0x05000002):
+        return struct.pack("<7s9xHHI12xIH10x", b"\x7fELF\x01\x01\x01", kind, machine, 1, flags, 52)
+
+    for sample in (elf(kind=1), elf(machine=62), elf(flags=0), elf()[:18], elf().replace(b"F\x01", b"F\x02")):
+        assert not CODE["arm_header"](sample)
+    assert CODE["arm_header"](elf(kind=2))
+    link, other = "/saved/link", "/saved/other"
+    data = fixture(replace={link: elf(), other: elf(machine=62)})
+    core = json.loads(data["Records/Core.json"])
+    link_row = next(e for e in core["entries"] if e["path"] == link)
+    link_row["links"] = 2
+    data["Records/Core.json"] = encode(core)
+    table = data[TABLE].decode().splitlines(keepends=True)
+    data[TABLE] = "".join(line.replace("\t1\tfixture", "\t2\tfixture")
+                          if line.startswith(link + "\t") else line for line in table).encode()
+    capture = folder / "private-marker-transfer"
+    sources = [folder / f"private-marker-source-{i}" for i in range(3)]
+    for p, body in zip(sources, originals(data)):
+        p.write_bytes(body)
+    raw = pack(data)
+    capture.write_bytes(raw)
+    transfer_hash = sha256(raw).hexdigest()
+    args = [capture, transfer_hash, "--originals", *sources]
+    size = sum(len(v) for n, v in data.items() if n.startswith("files/"))
+    report = ORIGINAL_MATCH.replace("files=18", "files=20").replace(
+        "entries=28 regular_entries=19", "entries=30 regular_entries=21").replace(
+        "recovery=", f"compared_bytes={size} distinct_paths=23 directories=1 metadata_only=1 "
+        "recorded_absent=1 multiple_links=1 without_equal_copy=1 elf_files=2 arm32_le_eabi5=1 "
+        "changes=unknown recovery=")
+    check(*args, "--survey", expected=0, message=report)
+    for extra in (("--changes",), ("--survey", "a", "b", "c"), ("--changes", "a", "b")):
+        check(*args, *extra)
+    # Corrupted transfer data must fail the direct byte comparison even
+    # if this helper is called separately from the top-level archive hash.
+    _, rec, files = CODE["archive"](raw)
+    altered = dict(data)
+    altered["files" + link] = elf(machine=3)
+    try:
+        CODE["survey"](pack(altered), ROOT[:-1], json.loads(data[SCOPE]), rec, files, [*map(str, args), "--survey"])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Unmatched original accepted")
+
+    # Exact repeated observations coalesce. A different case, type,
+    # listing or a file under a declared non-directory cannot be silently merged.
+    for index, value in ((0, {"path": "/Missing"}), (0, {"path": "/MISSING/child"}),
+                         (0, {"path": CONFIG}),
+                         (0, {"path": CONFIG + "/child"}), (1, {"source_listing": "/local"})):
+        modified = json.loads(rec["Records/Theme.json"])
+        modified["entries"][index].update(value)
+        try:
+            CODE["observations"]({**rec, "Records/Theme.json": encode(modified)})
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Contradictory capture metadata accepted")
+
+    plan = folder / "private-marker-plan"
+    candidate = folder / "private-marker-candidate"
+    candidate.write_bytes(b"opaque candidate for local comparison")
+    package_hash = sha256(candidate.read_bytes()).hexdigest()
+    proposed = {"format": "f15-file-changes-v1", "transfer_sha256": transfer_hash,
+                "package_sha256": package_hash}
+
+    def change(items, **update):
+        value = {**proposed, "items": items, **update}
+        contents = encode(value)
+        plan.write_bytes(contents)
+        return [*args, "--changes", plan, sha256(contents).hexdigest(), candidate]
+
+    def original(name, action="replace"):
+        source = next(e for e in core["entries"] if e["path"] == name)
+        before = {k: source[k] for k in ("sha256", "size", "mode", "uid", "gid", "links")}
+        return {"action": action, "path": name, "before": before}
+
+    create = {"action": "create", "path": "/missing", "before": None}
+    replace, remove = original(CONFIG), original(other, "remove")
+    ok = [replace, remove, create]
+    expected = report.replace("changes=unknown", "changes=3 before_matching=2 before_absent=1 "
+                              "before_links=0 before_metadata=0 before_unknown=0 before_conflict=0 "
+                              "gap_count=0 first_gaps=none")
+    valid_args = change(ok)
+    before = {p: p.stat().st_mtime_ns for p in folder.iterdir()}
+    check(*valid_args, expected=0, message=expected)
+    assert before == {p: p.stat().st_mtime_ns for p in folder.iterdir()}
+    check(*valid_args[:-2], "f" * 64, candidate)
+    candidate.write_bytes(b"changed")
+    check(*valid_args)
+    candidate.write_bytes(b"opaque candidate for local comparison")
+    plan.write_bytes(b'{"items":[],"items":[]}')
+    check(*valid_args[:-2], sha256(plan.read_bytes()).hexdigest(), candidate)
+
+    wrong = {**remove, "before": {**remove["before"], "uid": 99}}
+    mixed = [replace, wrong, original(link), {**remove, "path": "/excluded"},
+             {**create, "path": "/local"}, {**create, "path": "/private-marker"},
+             {**remove, "path": "/missing"}, {**create, "path": "/fs/sda0" + CONFIG}]
+    expected = report.replace("OFFLINE_MATCH", "FILE_EVIDENCE_GAPS").replace(
+        "changes=unknown", "changes=8 before_matching=1 before_absent=0 before_links=1 before_metadata=2 "
+        "before_unknown=1 before_conflict=3 gap_count=7 "
+        "first_gaps=2-conflict,3-links,4-metadata,5-metadata,6-unknown,7-conflict,8-conflict")
+    check(*change(mixed), expected=1, message=expected)
+    # Explicit absence of a nested file alone cannot cover the parent.
+    for parent, result in ((None, "unknown"), ("absent", "conflict"), ("dir", "absent")):
+        path = "/proposed/example"
+        case = change([{**create, "path": path}])
+        entries = {path: {"type": "absent"}}
+        if parent:
+            entries["/proposed"] = {"type": parent}
+        code, line = CODE["change_coverage"](entries, transfer_hash, *map(str, case[7:]))
+        assert code == int(parent != "dir") and f"before_{result}=1" in line
+
+    for update in ({"format": 1}, {"unrelated": 1}, {"transfer_sha256": "0"*64},
+                   {"package_sha256": "0"*64}):
+        check(*change(ok, **update))
+    for items in ([], 1, [create, create], [create, {**create, "path": "/Missing"}],
+                  [create, {**create, "path": "/missing/name"}], [{**create, "action": "overwrite"}],
+                  [{**create, "before": {}}], [{**replace, "before": {}}], [{**create, "path": "../bad"}],
+                  [{**create, "path": "/one/../two"}], [{**create, "extra": True}]):
+        check(*change(items))
+    for key, value in (("links", 0), ("mode", "drwx------"), ("gid", True), ("uid", -1),
+                       ("size", 0.0), ("sha256", "wrong")):
+        check(*change([{**replace, "before": {**replace["before"], key: value}}]))
+
+
 def exercise(folder):
     path = folder / "private-marker.zip"
     data = fixture()
@@ -434,5 +561,9 @@ if __name__ == "__main__":
         folder = Path(tmp).resolve() / "captures"
         folder.mkdir()
         exercise_originals(folder)
+        folder = Path(tmp).resolve() / "local-survey"
+        folder.mkdir()
+        with patch.dict(MODULE, REFERENCE=SYNTHETIC):
+            exercise_survey(folder)
     print("Transfer preflight passed. Synthetic archives, original receipts, framework pairs, "
           "menu, display candidates and privacy checked.")
