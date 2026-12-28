@@ -35,6 +35,12 @@ Stop before any write if power, communication, the proposed changes, backups or 
 
 If a later authorised operation fails, preserve the session record and follow the tool’s documented failure procedure with the responsible specialist. Avoid repeated restarts or interrupting an active write. If the normal menu is unavailable, the recovery plan must work without it. Avoid donor-unit swaps. [BMW SIB 65 13 16](https://static.nhtsa.gov/odi/tsbs/2023/MC-10241369-9999.pdf#page=1) describes component protection and the need for authorised restoration of enabling codes on affected head units. The Mac `recover`, `abort-switch` and `rollback` commands cannot recover iDrive.
 
+### Verify the development copy separately
+
+If you have the three original ZIPs, use the [four-archive comparison](PREFLIGHT.md#compare-the-three-original-zips) against the reviewed transfer. Keep the originals and the checksum record on separate, private storage. A match can confirm that a file survived assembly. A recorded absence or metadata-only entry has no restorable bytes. Matching archives on the same disk share a single point of failure.
+
+Record a [successful Mac rollback rehearsal](BENCH_INSTALL.md#rehearse-an-upgrade-and-rollback) separately from recovery of the vehicle. Neither its result nor a raw activation snapshot establishes that licensed functions or coding will come back. See the [upstream recovery comparison](INSTALLER_COMPARISON.md) for what was actually tested on the F15.
+
 ## Private record
 
 Copy this table to your private backup folder. Keep the completed record, backups, logs, screenshots and connection details out of GitHub, CI artifacts and public issues.

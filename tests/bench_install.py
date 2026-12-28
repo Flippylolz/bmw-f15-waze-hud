@@ -732,7 +732,7 @@ def failures(parent, app, first, second):
         raise KeyboardInterrupt
 
     def denied_last(name, **kwargs):
-        if name == app.name:
+        if name.startswith(".f15-removing-"):
             fail()
         return os.rmdir(name, **kwargs)
 
@@ -745,9 +745,14 @@ def failures(parent, app, first, second):
     _, b = second
     check("install", parent, *first, expect="ACTIVE")
     before = snapshot(app)
+    held = set(parent.glob(".f15-removing-*"))
     with patch.dict(SCOPE, os=Shim(rmdir=denied_last)):
         check("remove", parent, a)
-    assert app.is_dir() and not list(app.iterdir())
+    leftover, = set(parent.glob(".f15-removing-*")) - held
+    assert not app.exists() and not list(leftover.iterdir())
+    # Older installers could leave an empty live root. It must still be
+    # tolerated without ever treating it as an installed version.
+    app.mkdir(mode=0o700)
     check("verify", parent, a)
     check("remove", parent, a, expect="ABSENT")
     check("rollback", parent, a)
@@ -755,15 +760,20 @@ def failures(parent, app, first, second):
     assert snapshot(app) == before
     # A failure syncing the new directory, its entry or the installation
     # parent must leave the selected generation intact.
-    for level in (app / b, app, parent):
+    for level in (None, app, parent):
+        reached = []
+
         def unsynced(fd):
-            if os.path.samestat(os.fstat(fd), level.stat()):
+            info = os.fstat(fd)
+            if (stat.S_ISDIR(info.st_mode) and
+                    (level is None or os.path.samestat(info, level.stat()))):
+                reached.append(True)
                 fail()
             os.fsync(fd)
 
         with patch.dict(SCOPE, os=Shim(fsync=unsynced)):
             check("install", parent, *second)
-        assert snapshot(app) == before
+        assert reached and snapshot(app) == before
     with patch.dict(SCOPE, os=Shim(replace=fail)):
         check("install", parent, *second)
     assert snapshot(app) == before
@@ -782,7 +792,7 @@ def failures(parent, app, first, second):
     # An unexpected replacement in staging must survive cleanup and never be selected.
     def tamper(fd, name, body, cleanup):
         CODE["write"](fd, name, body, cleanup)
-        if name == ".next":
+        if name.startswith(".f15-preparing-"):
             (app / b / "cockpit.html").write_bytes(b"new local data")
 
     with patch.dict(SCOPE, write=tamper):
@@ -802,7 +812,7 @@ def switch_results(base, first, second):
         check("switch-status", parent, b, a)
         assert not app.exists()
         check("install", parent, *first, expect="ACTIVE")
-        check("switch-status", parent, a, b)
+        check("switch-status", parent, a, b, expect="BEFORE MISSING 0/3")
         check("install", parent, *second, expect="ACTIVE")
         selected = app / CODE["MARKER"]
 
@@ -962,7 +972,11 @@ def interrupted_removals(parent, app, first, second):
 
         def after_rmdir(name, **kwargs):
             os.rmdir(name, **kwargs)
-            assert name == a
+            if sole and name != a:
+                # The second removal discards our own empty, detached root.
+                assert name.startswith(".f15-removing-")
+                return
+            assert (name == a) if sole else name.startswith(".f15-removing-")
             raise KeyboardInterrupt
 
         with patch.dict(SCOPE, os=Shim(rmdir=after_rmdir)):
@@ -970,7 +984,7 @@ def interrupted_removals(parent, app, first, second):
         assert not (app / a).exists()
         check("remove", parent, a, expect="ABSENT")
         if sole:
-            assert not list(app.iterdir())
+            assert not app.exists()
             check("install", parent, *first, expect="ACTIVE")
             assert snapshot(parent) == baseline
             check("remove", parent, a, expect="REMOVED")
@@ -988,23 +1002,27 @@ def replaced_during_removal(base, first):
         with tempfile.TemporaryDirectory(dir=base) as tmp:
             parent = Path(tmp)
             app = parent / CODE["APP"]
-            build = app / a
             moved = parent / "saved"
-            replacement = build / "f15-receiver"
             check("install", parent, *first, expect="ACTIVE")
 
             def replace_while_open(name, **kwargs):
                 os.unlink(name, **kwargs)
                 if name == "current":
+                    retired, = parent.glob(".f15-removing-*")
+                    build = retired / a
                     if replace_directory:
                         build.rename(moved)
                         build.mkdir(mode=0o700)
-                    replacement.write_bytes(b"unrelated")
+                    (build / "f15-receiver").write_bytes(b"unrelated")
                     raise KeyboardInterrupt
 
             with patch.dict(SCOPE, os=Shim(unlink=replace_while_open)):
                 check("remove", parent, a)
-            assert replacement.read_bytes() == b"unrelated" and not (app / "current").exists()
+            retired, = parent.glob(".f15-removing-*")
+            build = retired / a
+            replacement = build / "f15-receiver"
+            assert replacement.read_bytes() == b"unrelated" and not (retired / "current").exists()
+            assert not app.exists()
             check("verify", parent, a)
             if replace_directory:
                 assert not list(moved.iterdir()) and list(build.iterdir()) == [replacement]

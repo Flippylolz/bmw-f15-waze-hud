@@ -1,8 +1,9 @@
-"""One supervised Mac launch, or test a build before an optional switch."""
+"""Supervise a Mac launch, test a candidate or rehearse an upgrade and rollback."""
 from hashlib import sha256
 import json
 from pathlib import Path
 import platform
+import re
 import runpy
 import subprocess
 import sys
@@ -92,6 +93,15 @@ def host_info(where):
     return meta
 
 
+def require_current(meta):
+    here = Path(__file__).absolute()
+    script = here.with_name("bench_install.py")
+    require(meta["format"] == 6)
+    require(meta.get("paired_secondary") is True and meta.get("checked_units") is True)
+    require(meta["installer_sha256"] == sha256(script.read_bytes()).hexdigest())
+    require(meta["checker_sha256"] == sha256(here.read_bytes()).hexdigest())
+
+
 def exercise(install, parent, expected, backup, stream):
     where = Path.cwd() / parent / install["APP"] / expected
     with tempfile.TemporaryDirectory(prefix="f15-self-test-") as working:
@@ -120,8 +130,13 @@ def exercise(install, parent, expected, backup, stream):
                 # Only this verified tool sees the private transfer. Recheck
                 # the retained files before compiling the synthetic clients.
                 require(version >= 3)
-                inspect = runpy.run_path(str(where / "bench_preflight.py"))["main"]
-                require(inspect(backup) == 0)
+                # Older kits can still check a transfer alone. Never forward
+                # original archive paths to a preflight without that feature.
+                if len(backup) > 2:
+                    require_current(meta)
+                preflight = runpy.run_path(str(where / "bench_preflight.py"))
+                require(len(backup) == 2 or callable(preflight.get("originals")))
+                require(preflight["main"](backup) == 0)
                 recheck()
             test = where / "receiver_check.c"
             compile_client(["/usr/bin/cc", "-std=c99", "-DF15_TEST_COREVIDEO", str(test), library, "-lc++"], caller)
@@ -185,10 +200,61 @@ def launch(install, args):
         healthy(published=run.returncode == 0)
 
 
+def trial(install, source, expected, backup, stream):
+    manage = install["manage"]
+    # Keep the new build isolated. No live selector changes until the
+    # self-test and cleanup have succeeded.
+    with tempfile.TemporaryDirectory(prefix="f15-candidate-") as tmp:
+        stage = str(Path(tmp).resolve())
+        require(manage("install", stage, expected, source) == "ACTIVE")
+        folder = Path(stage) / install["APP"] / expected
+        require_current(host_info(folder))
+        banner, paired = exercise(install, stage, expected, backup, stream)
+        require(banner and paired)
+        require(manage("remove", stage, expected) == "REMOVED")
+        require(not any(Path(stage).iterdir()))
+    return banner, paired
+
+
+def upgrade(install, parent, previous, source, expected, backup, stream):
+    manage = install["manage"]
+    require(previous != expected and manage("verify", parent, previous) == "VERIFIED")
+    result = trial(install, source, expected, backup, stream)
+    # Revalidate the source and compare the old selector under the install
+    # lock. An intervening switch belongs to the other operator.
+    require(manage("install", parent, expected, source, expected_active=previous) == "ACTIVE")
+    require(manage("verify", parent, expected) == "VERIFIED")
+    return result
+
+
+def rehearse(install, prior, previous, source, expected, backup, stream):
+    require(previous != expected and re.fullmatch("[0-9a-f]{64}", expected))
+    manage = install["manage"]
+    with tempfile.TemporaryDirectory(prefix="f15-rehearsal-") as tmp:
+        parent = str(Path(tmp).resolve())
+
+        def smoke(active):
+            # Only the isolated candidate trial sees the backup or runs the
+            # long stream. Each selected build must close its own reservation.
+            exercise(install, parent, active, [], False)
+            require(manage("status", parent, active) == f"READY 0/{install['MAX_STARTS']}")
+
+        require(manage("install", parent, previous, prior) == "ACTIVE")
+        smoke(previous)
+        result = upgrade(install, parent, previous, source, expected, backup, stream)
+        smoke(expected)
+        require(manage("rollback", parent, previous, expected_active=expected) == "ACTIVE")
+        require(manage("verify", parent, previous) == "VERIFIED")
+        smoke(previous)
+        require(manage("remove", parent, expected) == "REMOVED")
+        require(manage("remove", parent, previous) == "REMOVED")
+        require(not any(Path(parent).iterdir()))
+    return result
+
+
 def check(args):
     require(sys.platform == "darwin" and int(platform.mac_ver()[0].split(".")[0]) >= 14)
-    here = Path(__file__).absolute()
-    script = here.with_name("bench_install.py")
+    script = Path(__file__).absolute().with_name("bench_install.py")
     install = runpy.run_path(str(script))
     if args[:1] == ["--run"]:
         launch(install, args[1:])
@@ -196,42 +262,18 @@ def check(args):
     stream = args[-1:] == ["--stream"]
     if stream:
         args = args[:-1]
-    upgrade = args[:1] == ["--upgrade"]
-    trial = args[:1] == ["--trial"]
-    width = 5 if upgrade else 3 if trial else 2
-    require(len(args) in (width, width + 3))
+    require(len(args) >= 2)
+    modes = {"--trial": (3, trial, "TRIAL_PASSED"),
+             "--upgrade": (5, upgrade, "UPGRADE_ACTIVE"),
+             "--rehearse": (5, rehearse, "REHEARSAL_PASSED")}
+    width, action, status = modes.get(args[0], (2, exercise, None))
+    require(len(args) in (width, width + 3, width + 7))
     rest = args[width:]
     require(not rest or rest[0] == "--backup")
-    if not upgrade and not trial:
-        banner, paired = exercise(install, args[0], args[1], rest[1:], stream)
-        return stream, None, banner, paired
-
-    manage = install["manage"]
-    source, expected = args[width - 2:width]
-    if upgrade:
-        parent, previous = args[1:3]
-        require(previous != expected and manage("verify", parent, previous) == "VERIFIED")
-    # Keep the new build isolated. No live selector changes until the
-    # self-test and cleanup have succeeded.
-    with tempfile.TemporaryDirectory(prefix="f15-candidate-") as tmp:
-        stage = str(Path(tmp).resolve())
-        require(manage("install", stage, expected, source) == "ACTIVE")
-        folder = Path(stage) / install["APP"] / expected
-        meta = host_info(folder)
-        require(meta["format"] == 6)
-        require(meta.get("paired_secondary") is True and meta.get("checked_units") is True)
-        require(meta["installer_sha256"] == sha256(script.read_bytes()).hexdigest())
-        require(meta["checker_sha256"] == sha256(here.read_bytes()).hexdigest())
-        banner, paired = exercise(install, stage, expected, rest[1:], stream)
-        require(banner and paired)
-        require(manage("remove", stage, expected) == "REMOVED")
-    if not upgrade:
-        return stream, "TRIAL_PASSED", banner, paired
-    # Revalidate the source and compare the old selector under the install
-    # lock. An intervening switch belongs to the other operator.
-    require(manage("install", parent, expected, source, expected_active=previous) == "ACTIVE")
-    require(manage("verify", parent, expected) == "VERIFIED")
-    return stream, "UPGRADE_ACTIVE", banner, paired
+    require(len(rest) < 7 or rest[3] == "--originals")
+    inputs = args[1:width] if status else args[:width]
+    banner, paired = action(install, *inputs, rest[1:], stream)
+    return stream, status, banner, paired
 
 
 if __name__ == "__main__":
@@ -243,6 +285,11 @@ if __name__ == "__main__":
         raise SystemExit("Bench check failed. Check installer status, active Mac build, scripts, Command Line Tools and any requested transfer before retrying.") from None
     if outcome is not None:
         streamed, status, banner, paired = outcome
+        if status == "REHEARSAL_PASSED":
+            print("Mac rehearsal passed. Isolated candidate trial and short supervised checks before upgrade,",
+                  "after upgrade and after rollback. Temporary installs removed.")
+            if streamed:
+                print("The long stream ran once in the isolated candidate trial.")
         print("Mac bench passed. I420 and H.264, six displayed test images, three clears, route end, BMW priority and competing guidance.")
         if streamed:
             print("Provider stream passed. 300 I420 and 300 H.264 synthetic pictures at a target of 10 fps.")

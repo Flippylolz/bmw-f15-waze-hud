@@ -203,7 +203,8 @@ def measured_python():
     execute("audit.py")
     execute("build_id.py")
     for suite in ("upstream.py", "refresh_pr.py", "scan_cases.py", "route_check.py", "backup_check.py",
-                  "bench_install.py", "bench_preflight.py", "bench_package.py", "window_package.py", "background_kit.py",
+                  "bench_install.py", "bench_interruptions.py", "bench_preflight.py", "bench_package.py",
+                  "window_package.py", "background_kit.py",
                   "menu_descriptors.py", "menu_profile.py",
                   "startup_model.py", "banner_evidence.py"):
         runpy.run_path(str((Path("tests") / suite).resolve()), run_name="__main__")

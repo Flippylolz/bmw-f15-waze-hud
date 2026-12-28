@@ -1,4 +1,5 @@
 """Disposable synthetic development transfers. No BMW files or original measurements."""
+from binascii import crc32
 from collections import Counter
 from contextlib import redirect_stderr, redirect_stdout
 from hashlib import sha256
@@ -7,9 +8,11 @@ import json
 import os
 from pathlib import Path
 import runpy
+import struct
 import sys
 import tempfile
 from unittest.mock import patch
+import warnings
 import zipfile
 
 TOOL = Path(__file__).resolve().parents[1] / "tools" / "bench_preflight.py"
@@ -41,6 +44,8 @@ EXPECTED = (
     "DIFFER dashboard reference mismatch. Vehicle installation remains blocked.",
     "UNVERIFIED check the local transfer, its records and the reviewed digest. Vehicle installation remains blocked.",
 )
+ORIGINAL_MATCH = EXPECTED[0].replace(
+    "recovery=", "originals=3 inventory_entries=28 regular_entries=19 special=3 absent=3 recovery=")
 
 
 def encode(obj):
@@ -120,6 +125,46 @@ def fixture(settings=SETTINGS, replace=None, omit=None, *, candidates=((640, 400
     return data
 
 
+def original_zip(members, *, mode=0o600, compression=zipfile.ZIP_STORED, extra=b""):
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as z:
+        for name, body in members:
+            info = zipfile.ZipInfo(name)
+            info.external_attr = mode << 16
+            info.extra = extra
+            z.writestr(info, body, compress_type=compression)
+    return archive.getvalue()
+
+
+def originals(data):
+    """Add source receipts to a fixture in place and return its three disposable ZIPs."""
+    scope = json.loads(data[SCOPE])
+    archives = []
+    for src in scope["source_archives"]:
+        name = "Records/" + src["label"] + ".json"
+        record = json.loads(data[name])
+        record["format"] = "synthetic-v1"
+        members = []
+        for row in record["entries"]:
+            if row["type"] == "absent":
+                continue
+            if row["type"] == "file":
+                members.append((row["member"], data[row["member"]]))
+            else:
+                mode = "drwx------" if row["type"] == "dir" else "nrwx------"
+                row.update(mode=mode, links=2, uid=0, gid=0, size=0, mtime_display="fixture time")
+            row["source_listing"] = (f"{row['mode']} {row['links']} {row['uid']} {row['gid']} "
+                                     f"{row['size']} fixture time {row['path']}")
+        data[name] = encode(record)
+        manifest = encode({**record, "private": "private-marker"})
+        raw = original_zip([*members, ("manifest.json", manifest)])
+        src.update(file=src["label"] + ".zip", original_archive_sha256=sha256(raw).hexdigest(),
+                   original_manifest_sha256=sha256(manifest).hexdigest())
+        archives.append(raw)
+    data[SCOPE] = encode(scope)
+    return tuple(archives)
+
+
 def pack(data, *, root=ROOT, mode=0o100600, override=None, compression=zipfile.ZIP_DEFLATED):
     sums = "".join(f"{sha256(b).hexdigest()}  {n}\n" for n, b in sorted(data.items()))
     archive = io.BytesIO()
@@ -152,6 +197,120 @@ def display_fixture(*sizes):
     settings = "".join(f"[mode{i}]\nwidth={w}\nheight={h}\nmaxfps=30\n"
                        for i, (w, h) in enumerate(sizes))
     return fixture(settings.encode(), candidates=sizes)
+
+
+def exercise_originals(folder):
+    data = fixture()
+    archives = originals(data)
+    transfer = folder / "private-transfer.zip"
+    paths = [folder / f"private-{i}.zip" for i in range(3)]
+    for path, body in zip(paths, archives):
+        path.write_bytes(body)
+
+    def stage(contents):
+        raw = pack(contents)
+        transfer.write_bytes(raw)
+        return [transfer, sha256(raw).hexdigest(), "--originals", *paths]
+
+    def state():
+        return {p: (p.stat().st_mtime_ns, p.stat().st_ctime_ns, sha256(p.read_bytes()).digest())
+                for p in folder.iterdir()}
+
+    args = stage(data)
+    before = state()
+    check(*args, expected=1, cli=True)
+    with patch.dict(MODULE, REFERENCE=SYNTHETIC):
+        check(*args[:2], expected=0)
+        # A stored original can exceed the transfer's compressed input limit.
+        with patch.dict(MODULE, MAX_ARCHIVE=transfer.stat().st_size):
+            check(*args, expected=0, message=ORIGINAL_MATCH)
+        assert state() == before
+        for bad in (args[:3], args[:5], [*args, paths[0]], [*args[:2], "--bad", *paths],
+                    [*args[:3], *reversed(paths)], [*args[:-1], paths[1]], [*args[:-1], folder]):
+            check(*bad)
+        with patch.dict(MODULE, MAX_ORIGINAL=len(archives[-1]) - 1):
+            check(*args)
+        alias = folder / "alias"
+        alias.symlink_to(paths[-1])
+        check(*args[:-1], alias)
+        alias.unlink()
+        os.link(paths[1], alias)
+        check(*args)
+        alias.unlink()
+        paths[2].write_bytes(archives[2] + b"changed")
+        check(*args)
+        paths[2].write_bytes(archives[2])
+        check(*stage(fixture()))  # old transfer without original receipts
+
+    # Reissue archive, manifest and transfer digests to reach structural checks
+    # independently of the outer hash. Keep the two unaffected archives intact.
+    with zipfile.ZipFile(io.BytesIO(archives[0])) as z:
+        members = [(name, z.read(name)) for name in z.namelist()]
+    payloads, (_, manifest) = members[:-1], members[-1]
+    label = "Records/Core.json"
+
+    def reject(parts=members, *, raw=None, record=None, receipts=None, **options):
+        if raw is None:
+            raw = original_zip(parts, **options)
+        paths[0].write_bytes(raw)
+        scope = json.loads(data[SCOPE])
+        src = scope["source_archives"][0]
+        src["original_archive_sha256"] = sha256(raw).hexdigest()
+        src["original_manifest_sha256"] = sha256(dict(parts).get("manifest.json", b"")).hexdigest()
+        src.update(receipts or {})
+        check(*stage({**data, SCOPE: encode(scope), label: data[label] if record is None else encode(record)}))
+
+    for field in ("original_archive_sha256", "original_manifest_sha256"):
+        reject(receipts={field: "0" * 64})
+        reject(receipts={field: None})
+    reject(receipts={"original_archive_sha256": sha256(archives[1]).hexdigest()})
+    reject(raw=b"prefix" + archives[0])
+    reject(raw=archives[0] + b"suffix")
+    reject(raw=archives[0][:6] + b"\x01" + archives[0][7:])  # local flags disagree
+    reject(mode=0o120777)
+    reject(mode=0o100600)
+    reject(compression=zipfile.ZIP_DEFLATED)
+    # An empty Unicode filename in ZIP metadata can emit a parser warning.
+    reject(extra=struct.pack("<HHBI", 0x7075, 5, 1, crc32(members[0][0].encode())))
+    reject(payloads)
+    reject(members[1:])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        reject([*members, members[-1]])
+        reject([members[1], *members[1:]])
+    for name in ("../escape", "/absolute", "files/", "files/../bad", "files/NOT-RECORDED",
+                 "files/missing", "files/excluded", "files/local", "MANIFEST.JSON", r"files\alias"):
+        reject([(name, b"private-marker"), *members[1:]])
+    first, body = members[0]
+    for changed in (body + b"x", b"!" * len(body), b""):
+        reject([(first, changed), *members[1:]])
+
+    def bad_manifest(blob, **kwargs):
+        reject([*payloads, ("manifest.json", blob)], **kwargs)
+
+    bad_manifest(b"x" * (2 * 1024 * 1024 + 1))
+    bad_manifest(b"\xff")
+    bad_manifest(manifest.replace(b'"uid": 1', b'"uid": 1, "uid": 1', 1))
+    for key, value in (("format", "other"), ("source_reads", 2.0), ("completed_at", "different"),
+                       ("hmi_first_line", "private-marker"), ("entries", [])):
+        bad_manifest(encode({**json.loads(manifest), key: value}))
+    for key, value in (("links", True), ("gid", 1.0), ("uid", 0), ("mtime_display", "different"),
+                       ("source_listing", "different"), ("member", "files/private-marker"), ("size", 0),
+                       ("sha256", "0" * 64), ("mode", "-rw-r--r--")):
+        parsed = json.loads(manifest)
+        parsed["entries"][-1][key] = value
+        bad_manifest(encode(parsed))
+    # Agreement alone cannot make malformed records or unverified links safe.
+    for index, changes in ((0, {"path": "/local/../unsafe"}), (0, {"path": "relative"}),
+                           (0, {"path": "/LOCAL"}), (0, {"member": "files/missing"}),
+                           (1, {"size": -1}), (1, {"mtime_display": ""}), (1, {"gid": False}),
+                           (1, {"uid": 1.0}), (2, {"links": 0}), (2, {"links": 2**64}),
+                           (2, {"mode": "lrwxrwxrwx"}), (2, {"mode": "nrwtrw-rw-"}),
+                           (2, {"source_listing": "/excluded-extra"}), (2, {"source_listing": "a -> /excluded"}),
+                           (2, {"sha256": "0" * 64})):
+        record = json.loads(data[label])
+        record["entries"][index].update(changes)
+        bad_manifest(encode(record), record=record)
 
 
 def exercise(folder):
@@ -261,8 +420,9 @@ def exercise(folder):
     label = "Records/Theme.json"
     record = json.loads(data[label])
     repeated = next(r for r in record["entries"] if r["path"].endswith("mainMenu.pbw"))
-    repeated["links"] = 2
-    reject(pack({**data, label: encode(record)}))
+    for links in (2, 1.0, True):
+        repeated["links"] = links
+        reject(pack({**data, label: encode(record)}))
     assert list(folder.iterdir()) == [path]
 
 
@@ -271,4 +431,8 @@ if __name__ == "__main__":
     assert tuple(x.encode() for x in CODE["REFERENCE"]) == published
     with tempfile.TemporaryDirectory(prefix="f15-preflight-") as tmp:
         exercise(Path(tmp).resolve())
-    print("Transfer preflight passed. Synthetic archive, both framework pairs, menu, display candidates and privacy checked.")
+        folder = Path(tmp).resolve() / "captures"
+        folder.mkdir()
+        exercise_originals(folder)
+    print("Transfer preflight passed. Synthetic archives, original receipts, framework pairs, "
+          "menu, display candidates and privacy checked.")

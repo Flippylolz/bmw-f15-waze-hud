@@ -147,6 +147,16 @@ For optional execution, use a trusted local Docker engine with Buildx and workin
 
 An earlier local ARM run passed 789 checks per CarPlay caller, 190 display checks, 259 sender checks, the incremental reader suite and 1,091 host checks including all six C++98 entry lifecycles. That result predates the five card and turn links. The clients exercise the callback boundary with a test decoder. Check the current release report for execution status. Mac VideoToolbox, QNX, target libraries, physical output and an iPhone session each need separate evidence.
 
+## Mac recovery rehearsal
+
+The [rehearsal](BENCH_INSTALL.md#rehearse-an-upgrade-and-rollback) checks a previous build, the candidate in isolation, the selected candidate and the restored previous build. The optional stream runs once. Cleanup must leave the disposable installation empty. The [package tests](../tests/bench_package.py) also stop on stale selections, invalid digests, incompatible checkers and failed playback. CI uses generated data only.
+
+The packaged command also runs with real video playback under `make ci-macos`. The two manifests differ by a guide change. This tests the packaged lifecycle offline without downloading a prior binary. Testing an actual older release requires its separately reviewed kit.
+
+[Abrupt-exit tests](../tests/bench_interruptions.py) stop a disposable child without running its Python cleanup callbacks. After each exit a different process checks the surviving filesystem. The 29 cases cover first install, upgrade, failed-copy cleanup, start reservation, rollback, cancellation of a pending switch, recovery of a blocked start, and both inactive and final removal. They check which generation can run, the retained bytes and the start count. Related tests cover a destination created during publication and a rollback requested against an outdated active digest.
+
+The [archive tests](../tests/bench_preflight.py) build synthetic ZIPs and check mismatched sources, revisions, names, records and bytes. A private local run can additionally compare all three originals with the trusted transfer. A successful comparison establishes internal consistency of the saved data. Process interruption and a physical power failure have different recovery requirements. See the [installer comparison](INSTALLER_COMPARISON.md) before interpreting any of these results as vehicle evidence.
+
 ## Coverage gate
 
 On macOS, `make ci` also tests the released Mac package in a private disposable directory. [The test](../tests/bench_package.py) verifies the archive, installs its exact payload, compiles callers against the installed headers, runs the installed receiver with real pipes, checks the inventory again and removes the package. [Installer fault tests](../tests/bench_install.py) use disposable files. Neither test runs a vehicle installer or reads an actual backup.

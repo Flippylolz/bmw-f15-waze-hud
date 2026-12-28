@@ -1,5 +1,6 @@
 """Verify an existing F15 development transfer in memory. No extraction or installation."""
 from collections import Counter
+from contextlib import contextmanager
 import csv
 import hashlib
 import io
@@ -10,14 +11,22 @@ import re
 import stat
 import struct
 import sys
+import warnings
 import zipfile
 
 MIB = 1024 * 1024
 MAX_ARCHIVE = 64 * MIB
+MAX_ORIGINAL = 96 * MIB
+MAX_FILE = 64 * MIB
+MAX_RECORD = 2 * MIB
 MAX_TOTAL = 192 * MIB
 MAX_MEMBERS = 2048
 READ = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_NOCTTY
 SETS = ("Core", "Layouts", "Theme")
+MANIFEST_FIELDS = ("format", "source_reads", "completed_at", "hmi_first_line", "entries")
+ENTRY_FIELDS = {"type", "mode", "links", "uid", "gid", "size", "mtime_display", "source_listing", "path"}
+MODE_PREFIX = {"file": "-", "dir": "d", "special": "n"}
+PERMISSIONS = r"[r-][w-][xsS-][r-][w-][xsS-][r-][w-][xtT-]"
 SETTINGS = "/opt/conn/data/carplay/carplay.ini"
 HMI = "/opt/hmi/ID5/data/ro/"
 RECORDS = {"Records/" + name for name in (
@@ -42,7 +51,7 @@ def stamp(info):
             info.st_mtime_ns, info.st_ctime_ns)
 
 
-def snapshot(value, expected):
+def snapshot(value, expected, limit):
     """Hash the exact bytes that will be parsed. Refuse links and cloud placeholders."""
     require(re.fullmatch("[0-9a-f]{64}", expected))
     require(value and len(value) <= 4096 and "://" not in value)
@@ -58,7 +67,7 @@ def snapshot(value, expected):
             require(stamp(os.fstat(parent))[:2] == identity)
         info = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
         before = stamp(info)
-        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and 0 < info.st_size <= MAX_ARCHIVE)
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and 0 < info.st_size <= limit)
         with os.fdopen(os.open(path.name, READ, dir_fd=parent), "rb") as fp:
             require(stamp(os.fstat(fp.fileno())) == before)
             body = fp.read(info.st_size + 1)
@@ -70,40 +79,66 @@ def snapshot(value, expected):
     return body
 
 
-def archive(body):
-    """Accept the transfer writer's single-folder, ordinary, comment-free ZIP format."""
+@contextmanager
+def bounded_zip(body):
     # Bound central directory allocation before constructing any ZipInfo list.
     sig, disk, start, entries, count, size, offset, comment = struct.unpack("<4s4H2IH", body[-22:])
     require(sig == b"PK\x05\x06" and disk == start == comment == 0 and entries == count)
     require(0 < count <= MAX_MEMBERS and size <= MIB and offset + size == len(body) - 22)
+    require(body[-42:-38] != b"PK\x06\x07")  # no ZIP64 locator overriding these bounds
+    with warnings.catch_warnings():
+        # A ZIP parser warning can disclose a private path on stderr.
+        warnings.simplefilter("error", UserWarning)
+        with zipfile.ZipFile(io.BytesIO(body)) as z:
+            require(len(z.infolist()) == count and z.start_dir == offset)
+            yield z
+
+
+def safe_name(name):
+    require(re.fullmatch(r"[A-Za-z0-9._+/ -]{1,400}", name))
+    path = PurePosixPath(name)
+    require(path.as_posix() == name and not path.is_absolute() and ".." not in path.parts)
+
+
+def read_record(z, info):
+    require(info.file_size <= MAX_RECORD)
+    with z.open(info) as member:
+        body = member.read(info.file_size + 1)
+    require(len(body) == info.file_size)
+    return body
+
+
+def file_digest(z, info):
+    digest = hashlib.sha256()
+    with z.open(info) as member:
+        for block in iter(lambda: member.read(256 * 1024), b""):
+            digest.update(block)
+        require(member.tell() == info.file_size)
+    return digest.hexdigest()
+
+
+def archive(body):
+    """Accept the transfer writer's single-folder, ordinary, comment-free ZIP format."""
     records, items, seen = {}, {}, set()
     remaining = MAX_TOTAL
-    with zipfile.ZipFile(io.BytesIO(body)) as z:
-        require(len(z.infolist()) == count)
+    with bounded_zip(body) as z:
         root = z.infolist()[0].filename.partition("/")[0]
         require(re.fullmatch(r"BMW-F15-\d{4}-\d{2}-\d{2}", root))
         for info in z.infolist():
             folder, _, name = info.filename.partition("/")
             require(folder == root and info.orig_filename == info.filename)
-            require(re.fullmatch(r"[A-Za-z0-9._+/ -]{1,400}", name))
-            path = PurePosixPath(name)
-            require(path.as_posix() == name and not path.is_absolute() and ".." not in path.parts)
+            safe_name(name)
             require(name.casefold() not in seen and info.external_attr >> 16 == 0o100600)
             seen.add(name.casefold())
             require(info.compress_type == zipfile.ZIP_DEFLATED and not info.flag_bits)
-            require(0 < info.file_size <= min(remaining, 64 * MIB))
+            require(0 < info.file_size <= min(remaining, MAX_FILE))
             remaining -= info.file_size
-            digest = hashlib.sha256()
-            with z.open(info) as member:
-                if name in RECORDS or name in {"SHA256SUMS", "files" + SETTINGS}:
-                    require(info.file_size <= 2 * MIB)
-                    records[name] = member.read()
-                    digest.update(records[name])
-                else:
-                    for block in iter(lambda: member.read(256 * 1024), b""):
-                        digest.update(block)
-                require(member.tell() == info.file_size)
-            items[name] = info.file_size, digest.hexdigest()
+            if name in RECORDS or name in {"SHA256SUMS", "files" + SETTINGS}:
+                records[name] = read_record(z, info)
+                digest = hashlib.sha256(records[name]).hexdigest()
+            else:
+                digest = file_digest(z, info)
+            items[name] = info.file_size, digest
     del items["SHA256SUMS"]
     checks = "".join(f"{items[n][1]}  {n}\n" for n in sorted(items))
     require(records["SHA256SUMS"] == checks.encode("ascii"))
@@ -147,7 +182,7 @@ def inventory(scope, records, files):
             path = row["path"]
             require(row["member"] == "files" + path and row["mode"].startswith("-"))
             same([row["size"], row["sha256"]], files[path])
-            require(entries.setdefault(path, row) == row)
+            same(entries.setdefault(path, row), row)
             sets.setdefault(path, []).append(label)
     require(entries.keys() == files.keys())
     same(scope["folder_contents"], counts)
@@ -162,6 +197,77 @@ def inventory(scope, records, files):
         out.writerow((path, e["size"], e["sha256"], e["mode"], e["uid"], e["gid"],
                       e["links"], e["mtime_display"], " ".join(sets[path])))
     require(records["Records/File inventory.tsv"] == table.getvalue().encode("utf-8"))
+
+
+def source_files(data):
+    """Only regular records have bytes. Other rows describe omissions and directories."""
+    require(isinstance(data["format"], str) and data["format"].strip())
+    rows = data["entries"]
+    require(isinstance(rows, list) and 0 < len(rows) <= MAX_MEMBERS)
+    files, seen = {}, set()
+    for row in rows:
+        path, kind = row["path"], row["type"]
+        require(path.startswith("/") and path.casefold() not in seen)
+        safe_name("files" + path)
+        seen.add(path.casefold())
+        if kind == "absent":
+            require(row.keys() == {"type", "path"})
+            continue
+        fields = ENTRY_FIELDS
+        if kind == "file":
+            fields = fields | {"member", "sha256"}
+            files[row["member"]] = row["size"], row["sha256"]
+        require(row.keys() == fields)
+        require(re.fullmatch(MODE_PREFIX[kind] + PERMISSIONS, row["mode"]))
+        for field in ("links", "uid", "gid", "size"):
+            require(type(row[field]) is int and 0 <= row[field] < 2**64)
+        require(row["links"] > 0 and isinstance(row["mtime_display"], str) and row["mtime_display"].strip())
+        listing = row["source_listing"]
+        require(isinstance(listing, str) and listing.rstrip().endswith(path) and " -> " not in listing)
+    return files
+
+
+def original(path, src, data):
+    """Compare one source ZIP to its transfer receipts without following recorded paths."""
+    files = source_files(data)
+    body = snapshot(path, src["original_archive_sha256"], MAX_ORIGINAL)
+    with bounded_zip(body) as z:
+        require(len(z.infolist()) == len(files) + 1)
+        require(set(z.namelist()) == files.keys() | {"manifest.json"})
+        offset = 0
+        for info in z.infolist():
+            name = info.filename
+            require(info.orig_filename == name and info.external_attr == 0o600 << 16)
+            require(info.compress_type == zipfile.ZIP_STORED and not info.flag_bits)
+            require(not (info.extra or info.comment or info.volume))
+            require(0 < info.file_size == info.compress_size <= MAX_FILE)
+            # The source writer emits contiguous local records. Match every local
+            # header to its directory entry, including name, flags, sizes and CRC.
+            header = info.FileHeader(zip64=False)
+            require(info.header_offset == offset and body.startswith(header, offset))
+            offset += len(header) + info.file_size
+            if name == "manifest.json":
+                raw = read_record(z, info)
+                require(hashlib.sha256(raw).hexdigest() == src["original_manifest_sha256"])
+                manifest = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
+                # Private capture details stay in the original. Compare just the
+                # exported fields, including entry order and exact JSON types.
+                same({key: manifest[key] for key in MANIFEST_FIELDS}, data)
+            else:
+                require((info.file_size, file_digest(z, info)) == files[name])
+        require(offset == z.start_dir)
+
+
+def originals(paths, scope, records):
+    sources = scope["source_archives"]
+    require(len({src["original_archive_sha256"] for src in sources}) == len(SETS))
+    counts = Counter()
+    for path, src in zip(paths, sources):
+        data = document(records, src["label"])
+        original(path, src, data)
+        counts.update(row["type"] for row in data["entries"])
+    return (f"originals={len(sources)} inventory_entries={sum(counts.values())} "
+            f"regular_entries={counts['file']} special={counts['special']} absent={counts['absent']} ")
 
 
 def menu(scope, records, files):
@@ -222,14 +328,15 @@ def candidates(scope, records, files):
 
 def main(args):
     try:
-        require(len(args) == 2)
-        root, records, files = archive(snapshot(*args))
+        require(len(args) == 2 or (len(args) == 6 and args[2] == "--originals"))
+        root, records, files = archive(snapshot(*args[:2], MAX_ARCHIVE))
         scope = document(records, "Scope")
         require(root == "BMW-F15-" + scope["captured"])
         inventory(scope, records, files)
         menu(scope, records, files)
         sizes = candidates(scope, records, files)
         match = dashboard(scope, records, files)
+        proof = originals(args[3:], scope, records) if len(args) == 6 else ""
     except (Exception, KeyboardInterrupt):
         # Parser errors can include the original name or data. Keep this CLI boundary private.
         print("UNVERIFIED check the local transfer, its records and the reviewed digest. Vehicle installation remains blocked.")
@@ -239,7 +346,7 @@ def main(args):
         return 1
     print(f"OFFLINE_MATCH files={len(files)} framework_pairs=2 menu_rows=8 vehicle_status=5",
           f"center_candidates={sizes} active_display=unknown live_waze=unverified",
-          "recovery=unverified vehicle_install=blocked")
+          proof + "recovery=unverified vehicle_install=blocked")
     return 0
 
 
