@@ -14,6 +14,20 @@ static struct observed last;
 /* Observe every change on the scripted display, including setup and
    removal. A log reset between those phases must not hide a violation. */
 static int inspect_scope, outside_scope, scope_changes;
+/* The scripted link has a separate batch entry. F15 presentations are
+   singles only. A batch in the observed interval must fail the test,
+   even when the underlying fake would otherwise accept the records. */
+static int capture_batch(struct most_link *l, uint16_t dst, uint8_t inst,
+                         const uint8_t *records, uint32_t n)
+{
+  if (inspect_scope) {
+    ++scope_changes;
+    ++outside_scope;
+    return -1;
+  }
+  return fake_send_batch(l,dst,inst,records,n);
+}
+
 static int in_scope(uint16_t func,const uint8_t *d,uint32_t n)
 {
   unsigned a=n>=2 ? ((unsigned)d[0]<<8)|d[1] : 0;
@@ -36,6 +50,16 @@ static int validate_observer(void)
     F_BARVALUE,F_BARRANGE,F_FRAMEADD,F_BATCH,F_HUDSEL,F_SCREEN,F_KOMBISEL,0xffff
   };
   static const uint8_t bar[]={0,42,0,21},frame[]={0,3,1},slot[11]={0,21};
+  /* Exercise the separate observer through the installed callback.
+     No records reach the fake backend during this negative control. */
+  if (F->link.send_batch!=capture_batch || inspect_scope) return 0;
+  const int before=scope_changes, errors=outside_scope;
+  inspect_scope=1;
+  const int denied=F->link.send_batch(&F->link,F->link.host_of[0],0,bar,sizeof bar);
+  inspect_scope=0;
+  if (denied>=0 || scope_changes!=before+1 || outside_scope!=errors+1) return 0;
+  scope_changes=before;
+  outside_scope=errors;
   for (unsigned i=0;i<sizeof unrelated/sizeof *unrelated;i++)
     if (in_scope(unrelated[i],slot,sizeof slot)) return 0;
   return !in_scope(F_SETVIS,bar,3) && !in_scope(F_SETVIS,frame,3) &&
@@ -79,6 +103,7 @@ static int start_link(const char *saved_handles)
   set_pref("family","bmw-f15-6wa");
   cluster(0x0101,0);
   F->link.send=capture;
+  F->link.send_batch=capture_batch;
   fake_size(F,21,W,H);
   fake_size(F,22,W,H);
   if (open_be()!=CHS_OK) return 2;
