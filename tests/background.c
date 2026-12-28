@@ -607,6 +607,38 @@ static void priority_time(uint32_t source) {
     }
 }
 
+/* A separately authorized subscription can reuse the same screen,
+   revision number and turn before the first picture's deadline. A
+   delayed callback cannot cross that boundary. The second warning must
+   revoke even the fresh picture at its final presentation check. */
+static void repeat_warning(f15_background_ticket previous, unsigned sign) {
+    ++watch.display.owner.generation;
+    ++watch.binding;
+    assert(f15_background_open(&session, 400, watch.display.owner.session,
+        watch.display.owner.generation, watch.display.destination, watch.binding,
+        watch.target.epoch, watch.source));
+    observe(410, F15_MANEUVER_RIGHT, 40);
+    report.revision = previous.revision - 1;
+    assert(push(410).display.clear && !f15_background_pending(&session).revision);
+    observe(710, F15_MANEUVER_RIGHT, 40);
+    report.revision = previous.revision;
+    assert(!push(710).display.clear);
+    const f15_background_ticket current = f15_background_pending(&session);
+    assert(current.revision == previous.revision && current.generation != previous.generation);
+    const uint64_t deadline = take(715).display.expires_ms;
+    monitor(720);
+    assert(!f15_background_recheck(&session, 720, &watch, previous));
+    assert(f15_background_recheck(&session, 720, &watch, current) == deadline);
+    monitor(730);
+    watch.bmw.signs = sign ? F15_BMW_VISIBLE : F15_BMW_SIGNS_RESERVED;
+    watch.display.owner.priority = F15_MANEUVER_WARNING;
+    assert(!f15_background_recheck(&session, 730, &watch, current));
+    watch.display.owner.priority = F15_MANEUVER_AVAILABLE;
+    monitor(740);
+    assert(!f15_background_recheck(&session, 740, &watch, current));
+    terminated(f15_background_tick(&session, 740, &watch), F15_READ_CLOSED);
+}
+
 /* A warning may take the guidance space in the same display sample as
    a new speed-limit sign. The newest phone sample can still be valid.
    The pending and visible cues must both yield before the next write. */
@@ -617,6 +649,7 @@ static void warning_transition(uint32_t source) {
                 open_feed(source);
                 watch.bmw.signs = before ? F15_BMW_VISIBLE : F15_BMW_SIGNS_RESERVED;
                 pair(10, F15_MANEUVER_RIGHT, 40);
+                const f15_background_ticket previous = f15_background_pending(&session);
                 take(315);
                 observe(350, F15_MANEUVER_RIGHT, 40);
                 assert(!push(350).display.clear);
@@ -631,6 +664,7 @@ static void warning_transition(uint32_t source) {
                 watch.display.owner.priority = F15_MANEUVER_AVAILABLE;
                 monitor(380);
                 terminated(f15_background_take(&session, 380, &watch, t), F15_READ_CLOSED);
+                repeat_warning(previous, before);
             }
 }
 
