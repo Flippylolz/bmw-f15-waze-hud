@@ -6,7 +6,7 @@ const {test} = require('node:test');
 const page = fs.readFileSync('docs/parked.html', 'utf8');
 const outputs = {hud: 'Factory windshield', cluster: 'Factory instrument cluster',
   panel: 'Simulator Navigation data panel', card: 'Simulator Instruction Card · 1280 × 200'};
-const factory = {bmw: 'BMW navigation', speed: 'BMW speed readout', signs: 'BMW road signs'};
+const factory = {bmw: 'BMW navigation', speed: 'BMW speed readout', signs: 'BMW road signs', media: 'BMW media list'};
 const common = {apple: 'Apple behind Spotify', visible: 'Waze visible',
   hidden: 'Waze behind Spotify', stop: 'Stop'};
 const fields = {...factory, ...common};
@@ -50,7 +50,7 @@ function summary(rows) {
   assert.equal(ui.record.value, lines.join('\n'));
 }
 
-test('a blank manual worksheet keeps all 22 observations unchecked and private', () => {
+test('a blank manual worksheet keeps all 24 observations unchecked and private', () => {
   assert.match(page, /default-src 'none'.*base-uri 'none'.*form-action 'none'/);
   assert.doesNotMatch(page, /https?:\/\/|<(?:input|form|iframe|link|img|a)\b|\b(?:src|href|action)=/i);
   assert.doesNotMatch(page, /Storage|indexedDB|cookie|fetch\(|XMLHttpRequest|sendBeacon|WebSocket|navigator\.|clipboard|location\./i);
@@ -68,7 +68,7 @@ test('a blank manual worksheet keeps all 22 observations unchecked and private',
   assert.equal(ui.record.hidden, true);
   assert.equal(ui.hud.attrs['aria-pressed'], 'true');
   assert.equal(ui.finding.textContent, 'Check the factory display first');
-  assert.deepEqual(Object.keys(fields).map(id => ui[id].options.length), [4,4,5,5,4,9,6]);
+  assert.deepEqual(Object.keys(fields).map(id => ui[id].options.length), [4,4,5,4,5,4,9,6]);
   for (const id of Object.keys(fields)) {
     assert.equal(ui[id].selectedIndex, 0);
     assert.equal(ui[id].options[0].textContent, 'Unchecked');
@@ -91,21 +91,23 @@ function* combinations(ids, row = {}) {
 }
 
 function reference(row) {
-  const hazards = ['Wrong or stuck cue', 'Stayed on or came back', 'Hidden or replaced'];
+  const hazards = ['Wrong or stuck cue', 'Stayed on or came back', 'Hidden or replaced', 'Missing or changed'];
   if (Object.values(row).some(value => hazards.includes(value))) return ['hold', 'Stop the test'];
   const bmw = !row.bmw || row.bmw === 'Turn shown and cleared';
   const intact = !row.bmw || [row.speed, row.signs].every(value => value === 'Visible and working');
+  const media = !row.bmw || row.media === 'Worked as before';
   const apple = row.apple === 'Current instruction changed';
   const control = [
     [!bmw, 'Check the factory display first'],
     [!intact, 'Compare BMW speed and signs'],
+    [!media, 'Check the BMW media list'],
     [!apple, 'Check Apple Maps']
   ].find(([missing]) => missing);
   const observed = [
     [row.visible !== 'Turn and distance matched', 'Check the starting turn'],
     [row.stop === 'Hidden clear, no recheck', 'Hidden Stop needs a recheck'],
     [row.stop !== 'Hidden clear, stayed clear', 'Hidden Stop unverified'],
-    [!intact, 'BMW content unverified'],
+    [!intact || !media, 'BMW content unverified'],
     [control, 'Waze changed and cleared']
   ].find(([missing]) => missing);
   const absent = ['check', 'No current Waze turn observed'];
@@ -122,7 +124,7 @@ function reference(row) {
   }[row.hidden];
 }
 
-test('all 174,960 combinations require a verified current change, hidden Stop and intact BMW content', () => {
+test('all 693,360 combinations require a verified current change, hidden Stop and intact BMW content', () => {
   let total = 0;
   for (const output of Object.keys(outputs)) {
     select(output);
@@ -137,17 +139,22 @@ test('all 174,960 combinations require a verified current change, hidden Stop an
           ? /^The Apple control updated/ : /^Check the Apple control first/);
       if (row.speed === 'Hidden or replaced' || row.signs === 'Hidden or replaced')
         assert.match(ui.why.textContent, /BMW speed readout or road signs/);
+      else if (row.media === 'Missing or changed')
+        assert.match(ui.why.textContent, /media list disappeared/);
       if (ui.finding.textContent === 'BMW content unverified' && row.signs === 'No sign at baseline')
         assert.match(ui.why.textContent, /absent while parked/);
+      if (ui.finding.textContent === 'BMW content unverified' && row.speed === 'Visible and working' &&
+          row.signs === 'Visible and working' && row.media === 'No list at baseline')
+        assert.match(ui.why.textContent, /media list was absent/);
       summary({[output]: row});
     }
     assert.deepEqual(counts, vehicle(output)
-      ? {start: 2160, check: 15119, hold: 69120, seen: 1}
+      ? {start: 6480, check: 45359, hold: 293760, seen: 1}
       : {start: 60, check: 419, hold: 600, seen: 1});
     ui.reset.onclick();
     summary({});
   }
-  assert.equal(total, 174960);
+  assert.equal(total, 693360);
 });
 
 test('a route start and a second arrow cannot establish a changed first maneuver', () => {
@@ -175,8 +182,8 @@ test('display switches preserve manual observations and resets affect only the s
   assert.equal(ui.notes.attrs['aria-expanded'], 'true');
   assert.equal(ui.notes.textContent, 'Hide results');
   for (const [id, row] of Object.entries({
-    hud: {bmw: 'Turn shown and cleared', speed: 'Visible and working', signs: 'No sign at baseline'},
-    cluster: {speed: 'Hidden or replaced', stop: 'Unable to check'},
+    hud: {bmw: 'Turn shown and cleared', speed: 'Visible and working', signs: 'No sign at baseline', media: 'Worked as before'},
+    cluster: {speed: 'Hidden or replaced', media: 'No list at baseline', stop: 'Unable to check'},
     panel: {apple: 'Current instruction changed', hidden: 'Change seen only on return'},
     card: {hidden: 'Route start or next cue only', stop: 'Hidden clear, no recheck'}
   })) {

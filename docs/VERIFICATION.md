@@ -76,7 +76,7 @@ The [portable turn archive](PORTABLE_TURNS.md) links the [common confirmation an
 
 ### One-use trial
 
-The [parked worksheet test](../tests/parked.test.cjs) checks all 174,960 combinations of display and observations. Each BMW output has 86,400 combinations. Each simulator output has 1,080. A new route or changed following turn behind Spotify cannot qualify as a change to the current instruction. A positive factory result also needs readable BMW speed and signs. A missing baseline sign leaves the comparison open.
+The [parked worksheet test](../tests/parked.test.cjs) checks all 693,360 combinations of display and observations. Each BMW output has 345,600 combinations. Each simulator output has 1,080. A new route or changed following turn behind Spotify cannot qualify as a change to the current instruction. A positive factory result also needs readable BMW speed, signs and a working steering-wheel media list. A missing baseline sign or list leaves the comparison open. A lost or altered list stops the test. The [12 handoff cases](TARGET_READINESS.md#factory-media-and-long-idle) verify that a returning cue still yields to warnings or missing factory information.
 
 The [display readback tests](../tests/lab.cpp) compare explicit reports, a charcoal card and a centered black card byte for byte with the paired owner for all 6,000 turns. One corroborated image enters the simulated display per turn. The endpoint has a separate clock. These checks cannot measure physical presentation or retirement latency. Capability checks reject inconsistent owner names and levels, side area conflicts, unknown flag values and origin bounds that exclude the nominal box.
 

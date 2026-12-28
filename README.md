@@ -10,6 +10,8 @@
 
 **BMW keeps the speed readout and road signs.** The proposed extension may use a separate guidance area only. The [background receiver](docs/TARGET_READINESS.md#protect-bmw-speed-and-road-signs) withdraws its cue if BMW ownership, visibility or separation is uncertain. This protection has been tested with a simulated monitor. Actual windshield and cluster behavior remains unverified. The factory iDrive menus stay in place in the design. The added My Vehicle rows are a preview.
 
+**[Check the BMW media list](docs/TARGET_READINESS.md#factory-media-and-long-idle).** The [parked worksheet](https://flippylolz.github.io/bmw-f15-waze-hud/#parked) now asks whether the steering-wheel list works as before. Compare one audio source at a time. Stop if BMW speed, signs, warnings or controls are affected.
+
 **[Open the six-tile preview](https://flippylolz.github.io/bmw-f15-waze-hud/)** · [Go straight to My Vehicle](https://flippylolz.github.io/bmw-f15-waze-hud/#vehicle) · [Standalone HTML](https://flippylolz.github.io/bmw-f15-waze-hud/cockpit.html) · [Simulator guide](docs/COCKPIT.md)
 
 **[How the reader works and what happened when we switched to Spotify](docs/WAZE_SESSION.md)** · The Mac reads the visible Waze card. During the stationary test it kept an aged arrow without a distance while Spotify covered the map. The Standard reader now clears reminders when it recognizes Waze’s idle controls. This last check is experimental. A route cancelled behind another app still needs an independent signal.

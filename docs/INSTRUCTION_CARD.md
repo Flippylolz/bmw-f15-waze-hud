@@ -25,7 +25,7 @@ The separate **Navigation** panel said **No active navigation** even when Waze w
 3. Leave automatic appearance and the phone's sharing settings alone. Start a disposable route. Compare the first turn and distance with the main map. Keep a second turn separate. Never infer a maneuver from the map's shape.
 4. Switch to Spotify. While it stays in front, check a change to the **current** maneuver or distance against an independent reference. A static parked result can be normal. Record it as unverified. Do not drive to force an update.
 5. If the phone allows it, end guidance there and look for withdrawal while Spotify remains in front. Recheck before another route starts. When testing a restart, require fresh agreement and never reuse a previous route's picture. End the last test and restore the original preset.
-6. Record each output separately in the [parked worksheet](parked.html). Do not save maps, locations, phone details or third-party content. If switching foreground apps, note when the change first appeared.
+6. Record each output separately in the [parked worksheet](parked.html). On a BMW display also compare speed, signs and the steering-wheel media list using the same audio source. Check the [factory display requirements](TARGET_READINESS.md#factory-media-and-long-idle). Do not save maps, locations, phone details or third-party content. If switching foreground apps, note when the change first appeared.
 
 ## What the software can use
 
