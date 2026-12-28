@@ -18,6 +18,10 @@ OWNER_CALLS = {"f15_owner_" + op for op in ("open", "push", "tick", "take", "sto
 EXTERNAL = {"memset", "memcpy", "memmove", "bzero", "strcmp", "sqrt", "sqrtf",
             "__memcpy_chk", "__memset_chk", "__stack_chk_fail", "__stack_chk_guard",
             "_GLOBAL_OFFSET_TABLE_"}
+if sys.platform == "darwin":
+    # Intel Apple Clang can lower a zero fill to Mach-O ___bzero. inspect()
+    # strips exactly one leading underscore from Darwin symbols.
+    EXTERNAL.add("__bzero")
 
 
 def inspect(archive, background=False):
