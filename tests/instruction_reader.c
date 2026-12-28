@@ -159,6 +159,13 @@ static void short_head(void) {
     expect(width, F15_MANEUVER_LEFT, 307);
     patch(36, 68, 20, 6, 37);
     reject();
+    centered(F15_MANEUVER_LEFT, 40, 42, 98, 34);
+    patch(58, 52, 1, 9, 0);
+    patch(58, 56, 1, 1, 247);
+    reject();
+    centered(F15_MANEUVER_LEFT, 40, 42, 98, 34);
+    patch(36, 45, 1, 12, 247); /* tip extends above the crossbar */
+    reject();
 }
 
 static void invalid_view(void) {
@@ -208,6 +215,117 @@ static void invalid_view(void) {
     draw(99);
     patch(73, 82, 2, 2, 37); /* damaged stem */
     reject();
+}
+
+static void curved_turns(void) {
+    /* Draw the curve and tip independently of the reader's probes. */
+    static const signed char path[] = {
+        10,35, 10,15, 11,11, 15,6, 21,3, 26,3, 31,6,
+        34,10, 35,16, 34,20, 30,25, -1
+    };
+    for (int right = 0; right < 2; ++right) {
+        const uint32_t turn = right ? F15_MANEUVER_UTURN_RIGHT : F15_MANEUVER_UTURN_LEFT;
+        const instruction_pen p = {view, width, right ? 74 : 36, 42, right ? -1 : 1};
+        centered(0, 120, 42, 98, 34);
+        instruction_path(p, 3, path);
+        for (int y = 34; y <= 46; ++y)
+            for (int x = 0; x <= 20; ++x)
+                if (12 * (x < 10 ? 10-x : x-10) <= 10 * (46-y))
+                    instruction_point(p, x, y);
+        expect(width, turn, 120);
+        memcpy(prior, view, bytes);
+        /* Remove the inward bend, an arrow wing or the tip. */
+        for (int i = 0; i < 3; ++i) {
+            memcpy(view, prior, bytes);
+            if (!i) patch(right ? 39 : 62, 63, 12, 11, 0);
+            if (i == 1) patch(right ? 53 : 51, 74, 7, 9, 0);
+            if (i == 2) patch(36, 82, 40, 9, 0);
+            reject();
+        }
+        centered(turn, 120, 42, 98, 34);
+        patch(right ? 35 : 62, 71, 16, 25, 0); /* clipped straight entry */
+        reject();
+        /* A widened straight leg can reach inward. It has no curve. */
+        for (int stop = 65; stop <= 70; ++stop) {
+            centered(turn, 120, 42, 98, 34);
+            patch(right ? 36 : 62, 58, 14, 36, 0);
+            patch(right ? 36 : 66, 58, 10, stop-58, 247);
+            reject();
+        }
+        /* With one corner covered, the arch and remaining leg
+           must not turn into an ordinary arrow in the other direction. */
+        for (int cut = 14; cut <= 16; ++cut) {
+            centered(turn, 120, 42, 98, 34);
+            patch(right ? 36 : 36+cut, 64, 40-cut, 27, 0);
+            reject();
+        }
+        centered(turn, 120, 42, 98, 34);
+        patch(right ? 36 : 48, 60, right ? 23 : 29, 31, 0);
+        patch(right ? 55 : 51, 42, 4, 6, 0);
+        reject();
+        centered(turn, 120, 42, 98, 34);
+        patch(right ? 36 : 49, 60, 27, 31, 0);
+        patch(right ? 54 : 52, 42, 6, 6, 0);
+        reject();
+    }
+}
+
+static void inset_three(int x, int y, int background) {
+    static const signed char path[] = {
+        3,5, 6,3, 10,2, 14,3, 16,6, 14,7, 13,10, 13,12, 9,13, 14,13,
+        17,16, 17,17, 16,18, 16,20, 14,22, 10,23, 5,22, 2,20, -1
+    };
+    const instruction_pen p = {view, width, x, y, 1};
+    patch(x, y, 22, 27, background);
+    instruction_path(p, 2, path);
+}
+
+static void inset_numbers(void) {
+    const uint32_t turn = F15_MANEUVER_RIGHT;
+    centered(turn, 1330, 42, 97, 35);
+    inset_three(121, 35, 0);
+    inset_three(145, 35, 0);
+    expect(width, turn, 1330);
+    centered(turn, 370, 42, 98, 35);
+    inset_three(98, 35, 0);
+    expect(width, turn, 370);
+    memcpy(prior, view, bytes);
+    memcpy(view + 34*width+98, view + 35*width+98, 20); /* taller bowl */
+    reject();
+    /* Different width, height, missing waist, missing lower curve. */
+    const int damage[][4] = {{19,0,1,26}, {0,0,20,1}, {16,10,1,1},
+                             {19,17,1,1}, {14,19,1,2}};
+    for (unsigned i = 0; i < sizeof damage / sizeof damage[0]; ++i) {
+        const int *d = damage[i];
+        memcpy(view, prior, bytes);
+        patch(98+d[0], 35+d[1], d[2], d[3], 0);
+        reject();
+    }
+    draw(370);
+    inset_three(104, 66, 37);
+    reject();
+    centered(turn, 870, 42, 98, 35);
+    expect(width, turn, 870);
+    patch(98, 35, 21, 1, 0);
+    patch(118, 35, 1, 27, 0);
+    reject(); /* clipped top and outer edge leave a crowded lower loop */
+    /* Exercise two separate occlusions on an intact 20 by 26 eight. */
+    static const signed char eight[] = {
+        10,12, 5,11, 3,8, 4,5, 7,3, 10,2, 14,3, 16,6, 16,9, 14,11, 10,12,
+        4,12, 2,14, 2,21, 4,23, 15,23, 17,21, 17,14, 15,12, 10,12, -1
+    };
+    const instruction_pen p = {view, width, 98, 35, 1};
+    patch(98, 35, 21, 27, 0);
+    instruction_path(p, 2, eight);
+    expect(width, turn, 870);
+    memcpy(prior, view, bytes);
+    for (int first = 5; first <= 9; ++first)
+        for (int second = 5; second <= 9; ++second) {
+            memcpy(view, prior, bytes);
+            patch(98, 42, first, 5, 0);
+            patch(98, 47, second, 7, 0);
+            reject();
+        }
 }
 
 static void invalid_label(void) {
@@ -355,6 +473,17 @@ static void invalid_unit(void) {
 }
 
 static void transitions(void) {
+    /* A bright union of two distances can resemble 880. Keep the
+       clean label, withdraw both aligned and displaced overlays. */
+    centered(F15_MANEUVER_RIGHT, 880, 42, 97, 35);
+    expect(width, F15_MANEUVER_RIGHT, 880);
+    for (int dy = -2; dy <= 2; ++dy)
+        for (int dx = -2; dx <= 2; ++dx) {
+            const instruction_pen p = {view, width, 97+dx, 35+dy, 1};
+            centered(F15_MANEUVER_RIGHT, 380, 42, 97, 35);
+            instruction_label(p, 830);
+            reject();
+        }
     /* Regression masks across the middle of an 8 and the sides of
        curved digits. Allow a correct read or a blank, never a substitution. */
     const int masks[][5] = {
@@ -395,6 +524,8 @@ int main(void) {
     arguments();
     positive();
     centered_layout();
+    curved_turns();
+    inset_numbers();
     short_head();
     invalid_view();
     invalid_label();

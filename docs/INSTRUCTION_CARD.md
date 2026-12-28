@@ -33,6 +33,12 @@ The [portable receiver](BACKGROUND.md) accepts authorized current reports. It ca
 
 A new synthetic layout places a centered icon beside the first line of text on black. The [reader](../src/f15_instruction_reader.c) identifies the layout before decoding. It does not try another text origin if a digit fails. [Tests](../tests/background.c) cover a blank between routes, a changed second turn with the same first cue, an old ticket after restart and bright marks on two labels. Only the current instruction is eligible. A wrong or absent independent report withdraws it.
 
+### When the card is hard to read
+
+An obstruction across a U-turn once made the arch look like the opposite ordinary turn. The reader now checks both wings of the arrowhead against the visible tip and the full height of the shaft. A short U-turn needs its own inward curve. The new distance checks also distinguish an inset 3 from some damaged 8s. The supported metre mark here is Latin `m`. The language of BMW's menus tells us nothing about the phone's unit mark.
+
+The [damage and compression checks](VERIFICATION.md#damaged-instruction-cards) show why a black card with a legible arrow can still go blank. Repeated pictures alone cannot authorize a turn. In the background tests, disagreement clears only our guidance, including an already visible cue. BMW keeps its own speed and sign areas.
+
 ## What still blocks the X5
 
 The intended extension would keep BMW's six tiles, factory navigation, car status, controls, speed and road signs. The My Vehicle location is a browser prototype. An extension can still affect startup and display ownership. The [upstream comparison](UPSTREAMS.md) explains the different approaches. There is no verified iDrive installer here and no basis for a firmware flash.

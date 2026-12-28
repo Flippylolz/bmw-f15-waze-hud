@@ -88,6 +88,31 @@ Each delayed test has its own simulated display link. The observer checks single
 
 The [instruction fixtures](../tests/instruction_reader.c) exercise 12,000 clean drawings, 9,786 complete numeral erasures, a compact layout and negative controls. The centered black layout admits some additional icon and label positions. Real pixels can still be ambiguous. No original plane from the [visual phone check](INSTRUCTION_CARD.md) was used. Keep the uncorroborated reader diagnostic.
 
+### Damaged instruction cards
+
+`make check-background` includes the following original drawings and [independent confirmation tests](../tests/background.c).
+
+- A covered U can resemble an ordinary arrow pointing the other way. Mask one corner, then cut a second notch across the arch. Check both orientations, including a wide notch. Neither may produce an arrow.
+- Keep an intact 880 m reading. Superimpose 380 m and 830 m with 25 relative placements, including exact alignment. Reject all 25. Check two occlusions on an 8 separately from an inset 3.
+- Repeat a damaged picture or even a perfectly legible conflicting direction or distance. Require immediate withdrawal, no pending ticket, a blank guidance surface and fresh agreement before recovery.
+
+The following comparisons ran separately from CI. Attempts include related drawings, equivalent masks and layouts used to refine the checks. The figures describe those inputs only.
+
+| Generated challenge | Earlier reader | Revised reader |
+| --- | --- | --- |
+| 531,379 icon attempts with a fixed 120 m label | 32,517 wrong directions | No wrong directions. Gained 3,748 correct short U-turns and withheld 3,130 previously correct damaged turns |
+| 24,000 centered black cards with a Latin metre mark | 14,742 exact | 24,000 exact |
+| 24,000 equivalent cards with a Cyrillic metre mark | All blank | All blank |
+| 1,440 kilometre labels in each unit family | All blank | All blank |
+
+The fixed card sets combine four directions, four shape selections and every distance from 1 to 1,500 m. They use numerical observations of [alternate shapes](https://github.com/valinet/nbt-aacp/blob/f564d09ddc48075878b978aab59e8b067515a42d/src/carplay/cp_alt_tpl.h#L1-L8) with the [unit families separated](https://github.com/valinet/nbt-aacp/blob/f564d09ddc48075878b978aab59e8b067515a42d/scripts/alt_card_templates.py#L100-L102). No external glyph tables are included in this reader. The icon challenges also used original drawings. Do not combine counts across panels or extrapolate to a phone.
+
+In a separate 10 fps H.264 check, 1,920 generated Latin metre labels were each tested as raw luma and after three libx264 encodes. The revised reader returned 1,920 exact raw readings and 1,589, 1,302 and 899 exact readings at CRF 16, 23 and 32. The rest were blank. All 480 empty or kilometre controls stayed blank at each setting. These are local codec experiments. Real format, contrast, timing, route identity, permission and factory display ownership still need independent evidence.
+
+A second panel held back for evaluation varied label, position and contrast on 3,840 more generated cards. The revised reader returned 3,840 exact raw readings, 3,305 at CRF 20, 2,072 at 27 and 854 at 34. All other results were blank, including 960 additional controls at each setting. In the most compressed version one previous wrong reading disappeared and two previously correct readings were withheld.
+
+### Priority and supervised starts
+
 The [background model](../tests/background_model.c) predicts the outcomes of 12,500 generated operations on both input paths. It checks display retirement, pending ticket identity and 500 final vetoes. Alternating the order at overlapping expiry boundaries protects a newer update when the previous image must clear.
 
 The same model compares 78,732 synthetic layout decisions against independent 64-bit intersection lengths. It varies all four edges of each of the three reservations on both paths with signs visible and reserved. Of these, 7,008 qualify and 71,724 fail, including 960 conflicts between the BMW areas even though neither touches the guidance interior. A real monitor still needs to verify ownership and visibility independently.
