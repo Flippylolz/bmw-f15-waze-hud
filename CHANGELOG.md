@@ -1,5 +1,11 @@
 # Change log
 
+## Damaged arrows and overlapping distances · 2026-12-28
+
+- Fixed an offline reader error that could turn a partly hidden U-turn into an ordinary turn in the opposite direction. Both arrowhead wings must extend past the shaft and tip.
+- Added a short curved U-turn and a second shape of 3 on centered black cards. Reject crowded loops in an 8. The [regression checks](docs/VERIFICATION.md#damaged-instruction-cards) include a pair of distance labels that could otherwise look like 880 m.
+- Retained the requirement for independent, current confirmation of the maneuver and distance. Uncertainty withdraws the optional cue. BMW retains speed, signs and priority. This is a portable reader change with no vehicle installer.
+
 ## Independent checks for both picture areas · 2026-12-28
 
 - Require separate, current measurements of both picture areas on the simulated F15 windshield. An absent, resized, replaced or duplicated area withdraws the optional turn. The speed and traffic sign reservations remain independently required.

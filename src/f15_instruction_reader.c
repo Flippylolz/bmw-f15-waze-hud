@@ -129,16 +129,37 @@ static int pattern(plane p, box b, int flip, const probe *rule) {
     return 1;
 }
 
-/* Short and tall arrowheads both protrude below the straight arm.
-   A clipped wing can still fill part of the nominal head region. */
-static int lower_wing(plane p, box b, int flip) {
-    int x, y, bottom = 0, count = 0;
-    int arm = b.w*54/100;
-    for (y = 0; y < b.h; ++y)
-        if (ink(p, b.x + (flip ? b.w-1-arm : arm), b.y+y)) bottom = y;
-    for (y = bottom+2; y < b.h; ++y)
-        for (x = 0; x < b.w/2; ++x)
-            count += ink(p, b.x + (flip ? b.w-1-x : x), b.y+y);
+/* At the same columns the arrowhead must extend above AND below
+   the straight arm. The top of a damaged U can otherwise look like
+   the arm of an ordinary turn pointing in the opposite direction. */
+static int both_wings(plane p, box b, int flip) {
+    int x, y, top = b.h, bottom = 0, count = 0;
+    /* A notch at a single column must not manufacture a wing. Use
+       the full height of the arm across the band beyond the head. */
+    for (x = b.w*45/100; x < b.w*60/100; ++x) {
+        int col = b.x + (flip ? b.w-1-x : x), thickness = 0;
+        for (y = 0; y < b.h; ++y) {
+            if (!ink(p, col, b.y+y)) continue;
+            if (y < top) top = y;
+            if (y > bottom) bottom = y;
+            ++thickness;
+        }
+        if (thickness < 3) return 0;
+    }
+    /* A broad notch can truncate a U's arm across that whole band.
+       Both wings also have to protrude beyond the outermost tip. */
+    for (y = 0; y < b.h; ++y) {
+        if (!ink(p, b.x + (flip ? b.w-1 : 0), b.y+y)) continue;
+        if (y < top) top = y;
+        if (y > bottom) bottom = y;
+    }
+    for (x = 0; x < b.w/2; ++x) {
+        int col = b.x + (flip ? b.w-1-x : x);
+        int above = 0, below = 0;
+        for (y = 0; y < top-1; ++y) above |= ink(p, col, b.y+y);
+        for (y = bottom+2; y < b.h; ++y) below |= ink(p, col, b.y+y);
+        count += above & below;
+    }
     return count >= 3;
 }
 
@@ -159,17 +180,29 @@ static int symbol(plane p, box b, const placement *row) {
         {73,100,81,98,24,100}, {0,13,0,37,0,12},
         {48,68,31,50,0,9}, {0,13,86,100,0,8}, {0,0,0,0,0,0}
     };
+    /* A second centered U-turn has a short, inward-curving entry.
+       Demand ink at its inward tip. A missing straight leg alone
+       must never qualify. Check both wings and the downward point. */
+    static const probe curved_entry[] = {
+        {36,80,0,16,30,100}, {9,50,18,42,19,100}, {76,100,20,43,32,100},
+        {17,40,44,69,41,100}, {93,100,30,40,50,100}, {66,78,30,40,0,0},
+        {67,78,52,60,8,90}, {93,100,52,60,0,0},
+        {0,11,71,82,18,100}, {42,55,71,82,18,100}, {18,36,89,100,27,100},
+        {0,12,0,65,0,0}, {44,66,33,66,0,0}, {59,100,64,100,0,0},
+        {0,12,92,100,0,0}, {42,58,92,100,0,0}, {0,0,0,0,0,0}
+    };
     int flip, matches = 0, candidate = 0;
     if (!within(b.x, 30, 43) || !within(b.y, row->icon_top_min, row->icon_top_max) ||
         !within(b.w, 34, 50) || !within(b.h, 40, 56) || topology(p, b) != 4) return 0;
     if (row == &centered && (!within(b.h, 45, 52) || !within(b.y + b.h, 87, 96)))
         return 0;
     for (flip = 0; flip < 2; ++flip) {
-        if (pattern(p, b, flip, bend) && lower_wing(p, b, flip)) {
+        if (pattern(p, b, flip, bend) && both_wings(p, b, flip)) {
             candidate = flip ? F15_MANEUVER_RIGHT : F15_MANEUVER_LEFT;
             ++matches;
         }
-        if (pattern(p, b, flip, hook)) {
+        if (pattern(p, b, flip, hook) ||
+            (row == &centered && pattern(p, b, flip, curved_entry))) {
             candidate = flip ? F15_MANEUVER_UTURN_RIGHT : F15_MANEUVER_UTURN_LEFT;
             ++matches;
         }
@@ -203,7 +236,7 @@ static int metres(plane p, box b) {
 /* For each digit, constrain the topology and selected regions on a 5 by 7
    grid. '#' requires a stroke, '.' a gap and spaces are unconstrained.
    Do not guess the closest match when no set of conditions holds. */
-static int digit(plane p, box b) {
+static int digit(plane p, box b, const placement *row) {
     /* Retain distinct straight stems and arm ends. A damaged loop can
        otherwise change the topology and resemble another numeral. */
     static const probe oval[] = {
@@ -212,20 +245,34 @@ static int digit(plane p, box b) {
     static const probe two[] = {
         {78,100,61,75,0,18}, {0,100,92,100,70,100}, {0,0,0,0,0,0}
     };
-    /* An 8 with its left side partly covered can look like a 3.
-       Require the upper arm to reach the left edge, with a clear
-       opening down to the lower arm. Abstain on inset alternatives. */
+    /* A partly covered 8 can resemble a 3. Both forms require the
+       same opening down to the lower arm and the same middle bar. */
     static const probe three[] = {
-        {0,8,10,37,8,100}, {0,12,66,81,8,100}, {90,100,41,53,0,23},
+        {0,12,66,81,8,100}, {90,100,41,53,0,23},
         {25,44,39,58,8,100}, {42,67,44,55,65,100},
         {0,39,34,68,0,0},
         {0,0,0,0,0,0}
+    };
+    static const probe outer_arm[] = {
+        {0,8,10,37,8,100}, {0,0,0,0,0,0}
+    };
+    /* If the upper arm stops short, require the centered 20 by 26
+       form's narrow waist and the full outer curve of the lower bowl. */
+    static const probe inset_arm[] = {
+        {0,16,10,37,8,100}, {0,50,42,46,0,0},
+        {60,81,42,46,75,100}, {81,86,42,46,75,100},
+        {96,100,66,70,75,100}, {70,80,70,85,90,100}, {0,0,0,0,0,0}
     };
     static const probe five[] = {
         {23,39,0,7,70,100}, {0,0,0,0,0,0}
     };
     static const probe six[] = {
         {0,12,39,61,72,100}, {0,0,0,0,0,0}
+    };
+    /* A 3 superimposed on an 8 can leave two holes but fill in
+       much of the lower opening. Require it to be mostly clear. */
+    static const probe eight[] = {
+        {20,80,65,85,0,32}, {0,0,0,0,0,0}
     };
     static const probe nine[] = {
         {88,100,39,61,72,100}, {0,0,0,0,0,0}
@@ -244,7 +291,7 @@ static int digit(plane p, box b) {
         {five, 0, 4, 4, " ### " " #   " "#   ." " ### " " .  #" "#   #" " ### "},
         {six, 0, 0, 0, " ### " "#    " "#   ." "###  " "# . #" "#   #" " ### "},
         {none, 0, 4, 4, "#####" "    #" ".. # " "..   " ".   ." ". # ." ".# .."},
-        {none, 0,-4,-4, " ### " "#   #" "#   #" " ### " "#   #" "#   #" " ### "},
+        {eight,0,-4,-4, " ### " "#   #" "#   #" " ### " "#   #" "#   #" " ### "},
         {nine, 0, 0, 0, " ### " "#   #" "# . #" "  ###" ".   #" "    #" " ### "}
     };
     int shape, i, j, matches = 0, candidate = -1;
@@ -268,10 +315,12 @@ static int digit(plane p, box b) {
             if (c == '#' && cells[j] < 23) break;
             if (c == '.' && cells[j] > 28) break;
         }
-        if (j == 35 && pattern(p, b, 0, rules[i].detail)) {
-            candidate = i;
-            ++matches;
-        }
+        if (j != 35 || !pattern(p, b, 0, rules[i].detail)) continue;
+        if (i == 3 && !pattern(p, b, 0, outer_arm) &&
+            (row != &centered || b.w != 20 || b.h != 26 ||
+             !pattern(p, b, 0, inset_arm))) continue;
+        candidate = i;
+        ++matches;
     }
     return matches == 1 ? candidate : -1;
 }
@@ -305,7 +354,7 @@ int f15_instruction_read(const uint8_t *luma, size_t size, uint32_t stride,
         if (i == n-1) {
             if (!within(gap, 6, 17) || !metres(p, b)) return 0;
         } else {
-            int d = digit(p, b);
+            int d = digit(p, b, row);
             if (d < 0 || (i == 1 && d == 0)) return 0;
             if (i > 1 && (gap > 12 || !within(b.h-items[1].h, -2, 2))) return 0;
             value = 10*value + d;

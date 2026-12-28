@@ -475,6 +475,42 @@ static void covered_digit(void) {
     }
 }
 
+static void conflicting_card(void) {
+    /* A dropout may hide the arrowhead of a U-turn. Two overlapping
+       labels may resemble a third number. Test a perfectly legible
+       wrong label too, so no change in pixel recognition can mask a
+       broken comparison with the independent maneuver. */
+    const uint32_t turns[] = {F15_MANEUVER_UTURN_LEFT, F15_MANEUVER_UTURN_RIGHT};
+    for (unsigned side = 0; side < 2; ++side) {
+        const uint32_t turn = turns[side];
+        const uint32_t opposite = side ? F15_MANEUVER_LEFT : F15_MANEUVER_RIGHT;
+        const uint32_t m = side ? 830 : 380;
+        for (int fault = 0; fault < 4; ++fault) {
+            open_feed(F15_BG_INSTRUCTION);
+            pair(10, turn, m);
+            take(315);
+            for (uint64_t t = 350; t <= 650; t += 300) {
+                observe(t, turn, m);
+                instruction_black(plane, STRIDE, fault == 0 ? opposite : turn,
+                                  fault == 1 ? 880 : m, 42, 97, 35);
+                if (fault == 2) {
+                    for (int y = 64; y < 91; ++y)
+                        memset(plane + y*STRIDE + (side ? 36 : 50), 0, 27);
+                }
+                if (fault == 3) {
+                    const instruction_pen p = {plane, STRIDE, 97, 35, 1};
+                    instruction_label(p, side ? 380 : 830);
+                }
+                assert(push(t).display.clear && !f15_background_pending(&session).revision);
+                assert(!memcmp(session.owner.consumer.surface, blank, sizeof blank));
+            }
+            pair(700, turn, m);
+            take(1005);
+            terminated(f15_background_stop(&session, F15_READ_END), F15_READ_END);
+        }
+    }
+}
+
 static void changing_distance(uint32_t source) {
     open_feed(source);
     /* Incoming values can be fresh, correct and still change too fast
@@ -851,6 +887,7 @@ int main(void) {
     independent_card();
     hidden_restart();
     covered_digit();
+    conflicting_card();
     priority_time(F15_BG_MANEUVER);
     priority_time(F15_BG_INSTRUCTION);
     warning_transition(F15_BG_MANEUVER);

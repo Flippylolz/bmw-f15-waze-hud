@@ -52,6 +52,8 @@ Run `make check-background` for the two input paths or [build the source kit](BA
 
 ## Limits of the visual results
 
+On centered black test cards the reader accepts a second, short curved U-turn and an inset shape of 3 at 20 × 26 pixels. A missing straight leg alone is insufficient. Ordinary turns require two wings beyond the tip and shaft. An 8 needs a clear lower opening. These checks deliberately trade some readings on damaged cards for fewer substitutions. See [the comparison](VERIFICATION.md#damaged-instruction-cards) for the separate control panels. Latin `m` and Cyrillic `м` have different shapes. Only the former is supported here.
+
 Each of the charcoal and centered black fixtures passed 6,000 clean generated cases covering four directions at every supported distance. The compact layout has separate controls. In an earlier independent check on 9,600 other synthetic layouts, 4,586 matched both fields and 5,014 returned blank. No wrong readings occurred on that panel. A separate frozen set of 4,800 layouts gave 1,762 exact results and 3,038 blanks. A partially covered 8 can resemble a 3. The reader rejects some genuine 3s too. These overlapping panels cannot predict accuracy on a phone.
 
 Removing one digit from accepted layouts produced 32,982 blanks in an earlier independent check. Removing a mark from an unsupported layout still led to 680 plausible readings in 81,208 trials. In particular, losing the k in a narrow 1 km label can leave exactly the pixels of 1 m. Bright vertical marks can also close a digit. Repeated pictures cannot resolve this. The subscription requires independent confirmation and the raw reader remains diagnostic. The live observation was visual. No original plane from a phone has entered this reader.
