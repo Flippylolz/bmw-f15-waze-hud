@@ -1,5 +1,11 @@
 # Change log
 
+## Independent checks for both picture areas · 2026-12-28
+
+- Require separate, current measurements of both picture areas on the simulated F15 windshield. An absent, resized, replaced or duplicated area withdraws the optional turn. The speed and traffic sign reservations remain independently required.
+- Added 512 initial combinations, 72 changes on receipt, timer or handoff, and 192 delayed presentation cases. [Recent reports](docs/UPSTREAMS.md#follow-up-on-28-december) concern different cars.
+- Rebuild portable clients with the matching header and library. This changes their in-memory layout. There is no vehicle connection or automatic fallback.
+
 ## Read-only Mac recovery check · 2026-12-28
 
 - Added [`switch-status`](docs/BENCH_INSTALL.md#identify-the-active-mac-build) to identify the active build after an upgrade or rollback while preserving the failed-start count. One local rollback returned `REFUSED` and the cause remains unknown. Repeated trials passed. Controlled failures before and after the selection changed showed why the message alone cannot identify the active build.

@@ -43,7 +43,7 @@ static void start(model *m, unsigned source) {
         .binding = script+30, .source = source, .app = F15_RX_WAZE, .units = F15_CARD_METRIC,
         .target = {script+40, F15_BG_6WA_HUD, 286, 150, 0, 0},
         .bmw = {script+20, script+40, 0, {{0,0,20,20}, {25,0,40,20}, {0,-20,20,-5}},
-                F15_BMW_VISIBLE, F15_BMW_VISIBLE}
+                F15_BMW_VISIBLE, F15_BMW_VISIBLE, {{1,286,150}, {2,286,150}}}
     };
     if (source == F15_BG_INSTRUCTION) {
         watch.width = 1280;
@@ -246,6 +246,43 @@ static void protection_model(void) {
            accepted+rejected, accepted, rejected, factory_conflicts);
 }
 
+/* Only the first four entries can describe one picture. Cross every
+   ordered pair so an empty area next to a full one fails either way. */
+static void picture_model(void) {
+    static const f15_hud_picture choices[] = {
+        {1,286,150}, {2,286,150}, {42,286,150}, {UINT32_MAX,286,150},
+        {0,286,150}, {3,0,0}, {3,0,150}, {3,286,0},
+        {3,250,116}, {3,150,286}, {3,285,150}, {3,287,150},
+        {3,286,149}, {3,286,151}, {3,UINT32_MAX,UINT32_MAX},
+        {3,65536u+286,65536u+150}  /* truncation would look valid */
+    };
+    enum { count = sizeof choices / sizeof choices[0] };
+    unsigned accepted = 0, rejected = 0;
+    for (unsigned path = 0; path < 2; ++path)
+    for (unsigned i = 0; i < count; ++i)
+    for (unsigned j = 0; j < count; ++j) {
+        model m;
+        ++script;
+        start(&m, path ? F15_BG_INSTRUCTION : F15_BG_MANEUVER);
+        ++m.now;
+        monitor(&m);
+        watch.bmw.pictures[0] = choices[i];
+        watch.bmw.pictures[1] = choices[j];
+        const int ok = i < 4 && j < 4 && i != j;
+        const f15_provider_result r = f15_background_tick(&session, m.now, &watch);
+        assert(r.display.event == (ok ? F15_READ_NONE : F15_READ_REVOKED));
+        assert(r.display.clear == !ok && !r.display.bgra && !r.wake_ms);
+        assert(!f15_background_pending(&session).revision);
+        assert(f15_background_stop(&session, F15_READ_END).display.event ==
+               (ok ? F15_READ_END : F15_READ_CLOSED));
+        if (ok) ++accepted;
+        else ++rejected;
+    }
+    assert(accepted == 24 && rejected == 488);
+    printf("Picture pairs. %u initial checks, %u accepted, %u rejected.\n",
+           accepted+rejected, accepted, rejected);
+}
+
 int main(void) {
     model m;
     for (unsigned i = 1; i < labels; ++i)
@@ -259,5 +296,6 @@ int main(void) {
     printf("Background model. %u operations, %u handoffs, %u overlapping expiries, %u vetoes.\n",
            scripts * actions, pictures, overlaps, scripts);
     protection_model();
+    picture_model();
     return 0;
 }

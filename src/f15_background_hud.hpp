@@ -2,7 +2,8 @@
 // No service calls. The host verifies the fitted profile and supplies
 // an independent epoch for the authorized layout, including after wake.
 // This only populates watch.target. Capabilities cannot establish
-// watch.bmw, including the actual speed and sign reservations.
+// watch.bmw, including the two individual picture measurements and the
+// actual speed and sign reservations.
 #pragma once
 #include "f15_adapter.hpp"
 #include "f15_background.h"

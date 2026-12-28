@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 #include <vector>
 #include <limits>
 #include <string>
@@ -606,7 +607,7 @@ static void visible_turns() {
 // or view of a CarPlay window can certify their physical equivalents.
 static f15_hud_protection simulated_factory(uint64_t now) {
   return {7,91,now,{{0,0,20,12},{-8,0,0,5},{22,0,26,4}},
-          F15_BMW_VISIBLE,F15_BMW_VISIBLE};
+          F15_BMW_VISIBLE,F15_BMW_VISIBLE,{{1,286,150},{2,286,150}}};
 }
 
 struct SubmittedCue {
@@ -680,7 +681,7 @@ static void delayed_visibility(struct chs_caps caps,const struct chs_bitmap_info
   for (auto source:{F15_BG_MANEUVER,F15_BG_INSTRUCTION})
     for (auto stage:{LAB_UPLOAD,LAB_SURFACE,LAB_VISIBLE,LAB_REPLACEMENT})
       for (int remap:{0,1})
-        for (unsigned scenario=0;scenario<16;scenario++) {
+        for (unsigned scenario=0;scenario<28;scenario++) {
           REQUIRE(lab_new_link()==0);
           SubmittedCue submitted{};
           const uint64_t start=6000;
@@ -698,6 +699,7 @@ static void delayed_visibility(struct chs_caps caps,const struct chs_bitmap_info
           auto bitmap=bi;
           uint64_t epoch=91;
           w.bmw=simulated_factory(now);
+          auto& pictures=w.bmw.pictures;
           switch (scenario) {
             case 0: break; // sign present
             case 1: w.bmw.signs=F15_BMW_SIGNS_RESERVED; break; // legitimate absence
@@ -715,11 +717,25 @@ static void delayed_visibility(struct chs_caps caps,const struct chs_bitmap_info
             case 13: ++refreshed.generation; break;
             case 14: refreshed.display[CHS_DISPLAY_HUD].area[CHS_AREA_GUIDANCE].overlays=1; break;
             case 15: ++bitmap.nominal.x; break;
+            // Keep the nominal target valid. Either individual picture
+            // can disappear, change size or lose its original identity.
+            case 16: pictures[0].width=pictures[0].height=0; break;
+            case 17: pictures[1].width=pictures[1].height=0; break;
+            case 18: --pictures[0].width; break;
+            case 19: ++pictures[0].height; break;
+            case 20: ++pictures[1].width; break;
+            case 21: --pictures[1].height; break;
+            case 22: pictures[0].identity=0; break;
+            case 23: pictures[1].identity=0; break;
+            case 24: pictures[1].identity=pictures[0].identity; break;
+            case 25: pictures[0].identity=3; break;
+            case 26: pictures[1].identity=3; break;
+            case 27: std::swap(pictures[0],pictures[1]); break;
           }
           w.target=background_target(refreshed,bitmap,4,epoch,Request::WazeNormal);
           const auto deadline=f15_background_recheck(&feed,now,&w,submitted.issued);
           const bool keep=deadline && deadline==result.wake_ms;
-          REQUIRE(keep==(scenario<2));
+          REQUIRE(deadline==(scenario<2 ? result.wake_ms : 0));
           rc=lab_finish_picture(stage,keep);
           if (rc) std::fprintf(stderr,"finish %d, remap %d, scenario %u failed at %d\n",
                                stage,remap,scenario,rc);
@@ -728,7 +744,8 @@ static void delayed_visibility(struct chs_caps caps,const struct chs_bitmap_info
           else ++withdrawn;
           REQUIRE(f15_background_stop(&feed,F15_READ_END).display.clear);
         }
-  REQUIRE(accepted==32 && withdrawn==224);
+  // Two sources × four stages × two mappings for each of 28 cases.
+  REQUIRE(accepted==32 && withdrawn==416);
   std::printf("Delayed BMW display checks. %u controls, %u withdrawals. Guidance area only.\n",
               accepted,withdrawn);
 }
