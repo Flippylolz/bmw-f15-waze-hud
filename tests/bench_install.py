@@ -33,7 +33,7 @@ def check(*args, expect=REFUSED, cli=False):
                     result = error.code
         else:
             result = CODE["main"](args)
-    refused = expect == REFUSED or expect.startswith(("BLOCKED ", "INTERRUPTED "))
+    refused = expect == REFUSED or expect.startswith(("BLOCKED ", "INTERRUPTED ", "BEFORE "))
     assert result == (2 if refused else 0)
     assert stdout.getvalue() == expect + "\n" and not stderr.getvalue()
 
@@ -422,16 +422,20 @@ def interrupted_switches(parent, app, first, second, third):
     held = snapshot(parent)
     body = staged.read_bytes()
     assert body == CODE["selector"](b, 3)
+    check("switch-status", parent, a, b, expect="INTERRUPTED BEFORE 3/3", cli=True)
     for args in ((a,), (b, a), (a, a), (a, c), (c, b), (a, UNKNOWN), (a, b.upper())):
         check("abort-switch", parent, *args)
+        check("switch-status", parent, *args)
     for command in ("status", "recover", "rollback", "verify"):
         check(command, parent, a)
     no_launch(parent, a)
     with CODE["locked"](str(parent), a):
         check("abort-switch", parent, a, b)
+        check("switch-status", parent, a, b)
     for bad in (b"", b"partial", body[:-1], CODE["selector"](a, 0), CODE["selector"](b, 2)):
         staged.write_bytes(bad)
         check("abort-switch", parent, a, b)
+        check("switch-status", parent, a, b)
         assert staged.read_bytes() == bad
     staged.write_bytes(body)
     for version in (a, b, c):
@@ -439,18 +443,34 @@ def interrupted_switches(parent, app, first, second, third):
         original = payload.read_bytes()
         payload.write_bytes(b"changed")
         check("abort-switch", parent, a, b)
+        check("switch-status", parent, a, b)
         payload.write_bytes(original)
+    # Even a byte-identical staged record must retain its identity.
+    def exchange(*args):
+        result = CODE["pending_switch"](*args)
+        replacement = parent / "replacement"
+        replacement.write_bytes(body)
+        replacement.chmod(0o600)
+        replacement.replace(staged)
+        return result
+
+    with patch.dict(SCOPE, pending_switch=exchange):
+        check("switch-status", parent, a, b)
     assert snapshot(parent) == held
     check("abort-switch", parent, a, b, expect="SWITCH_ABORTED", cli=True)
     del held[staged.relative_to(parent)]
     assert snapshot(parent) == held and CODE["stamp"](marker.stat()) == current
     check("status", parent, a, expect="BLOCKED 3/3")
+    check("switch-status", parent, a, b, expect="BLOCKED BEFORE 3/3")
+    check("switch-status", parent, b, a, expect="BLOCKED REQUESTED 3/3")
+    check("switch-status", parent, c, b)
     check("abort-switch", parent, a, b)
 
     # A rollback stages a clean selector, but cancelling that rollback
     # must never clear the currently blocked build.
     interrupt("rollback", parent, b)
     assert staged.read_bytes() == CODE["selector"](b, 0)
+    check("switch-status", parent, a, b, expect="INTERRUPTED BEFORE 3/3")
     check("abort-switch", parent, a, b, expect="SWITCH_ABORTED")
     assert snapshot(parent) == held and CODE["stamp"](marker.stat()) == current
     no_launch(parent, a)
@@ -772,6 +792,91 @@ def failures(parent, app, first, second):
     check("verify", parent, a)
 
 
+def switch_results(base, first, second):
+    """A refused rollback may already be visible. Check it without retrying."""
+    _, a = first
+    _, b = second
+    with tempfile.TemporaryDirectory(dir=base) as tmp:
+        parent = Path(tmp)
+        app = parent / CODE["APP"]
+        check("switch-status", parent, b, a)
+        assert not app.exists()
+        check("install", parent, *first, expect="ACTIVE")
+        check("switch-status", parent, a, b)
+        check("install", parent, *second, expect="ACTIVE")
+        selected = app / CODE["MARKER"]
+
+        def metadata():
+            return {p.relative_to(parent): CODE["stamp"](p.stat())
+                    for p in (app, *app.rglob("*"))}
+
+        def deny(*args, **kwargs):
+            raise AssertionError("switch-status tried to modify the installation")
+
+        # A committed rollback resets the counter even when the final sync
+        # fails. Reading a result must never reset a blocked build itself.
+        for after, attempts, expected in ((False, 0, "BEFORE 0/3"),
+                                          (False, 3, "BLOCKED BEFORE 3/3"),
+                                          (True, 3, "REQUESTED 0/3")):
+            if attempts and not after:
+                for _ in range(attempts):
+                    abrupt_start(parent, b, "reserved")
+            assert selected.read_bytes() == CODE["selector"](b, attempts)
+
+            def fault(fd):
+                if stat.S_ISDIR(os.fstat(fd).st_mode) == after:
+                    raise OSError("simulated sync refusal")
+                os.fsync(fd)
+
+            with patch.dict(SCOPE, os=Shim(fsync=fault)):
+                check("rollback", parent, a)
+            assert selected.read_bytes() == CODE["selector"](a if after else b, 0 if after else attempts)
+            before = metadata()
+            with patch.dict(SCOPE, os=Shim(replace=deny, unlink=deny, fsync=deny, mkdir=deny),
+                            write=deny):
+                check("switch-status", parent, b, a, expect=expected)
+            check("switch-status", parent, b, a, expect=expected, cli=True)
+            assert metadata() == before
+
+        # Model a selection changing between the two inventory reads.
+        versions = CODE["versions"]
+        reads = []
+
+        def changed(*args, **kwargs):
+            row = versions(*args, **kwargs)
+            reads.append(row)
+            return (b, row[1], row[2]) if len(reads) == 2 else row
+
+        with patch.dict(SCOPE, versions=changed):
+            check("switch-status", parent, b, a)
+        assert len(reads) == 2 and metadata() == before
+
+        # Refuse even a byte-identical replacement between observations.
+        original = selected.read_bytes()
+        replacement = parent / "replacement"
+        replacement.write_bytes(original)
+        replacement.chmod(0o600)
+
+        def exchanged(*args, **kwargs):
+            row = versions(*args, **kwargs)
+            if replacement.exists():
+                replacement.replace(selected)
+            return row
+
+        with patch.dict(SCOPE, versions=exchanged):
+            check("switch-status", parent, b, a)
+        assert not replacement.exists() and selected.read_bytes() == original
+        abrupt_start(parent, a, "reserved")
+        before = metadata()
+        check("switch-status", parent, b, a, expect="REQUESTED 1/3")
+        check("switch-status", parent, a, b, expect="BEFORE 1/3")
+        check("status", parent, a, expect="READY 1/3")
+        assert metadata() == before
+        check("verify", parent, a, expect="VERIFIED")
+        check("remove", parent, b, expect="REMOVED")
+        check("remove", parent, a, expect="REMOVED")
+
+
 def uncertain_publication(base, first, second):
     """Cleanup must never delete a generation after current points to it."""
     _, a = first
@@ -806,9 +911,11 @@ def uncertain_publication(base, first, second):
                 check("install", parent, *second)
             assert attempted and (app / a).is_dir() and (app / b).is_dir()
             if committed:
+                check("switch-status", parent, a, b, expect="REQUESTED 0/3")
                 check("verify", parent, b, expect="VERIFIED")
                 check("rollback", parent, a, expect="ACTIVE")
             else:
+                check("switch-status", parent, a, b, expect="INTERRUPTED BEFORE 0/3")
                 no_launch(parent, a)
                 check("abort-switch", parent, a, b, expect="SWITCH_ABORTED")
             check("verify", parent, a, expect="VERIFIED")
@@ -997,6 +1104,7 @@ if __name__ == "__main__":
         managed_starts(parent, app, guarded_stream, second)
         staged_starts(parent, app, first, second)
         interrupted_switches(parent, app, first, second, third)
+        switch_results(base, first, second)
         uncertain_publication(base, first, second)
         no_image_starts(parent, app, first)
         interrupted_starts(parent, app, first)
