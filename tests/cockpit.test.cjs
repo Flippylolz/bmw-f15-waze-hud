@@ -234,6 +234,8 @@ test('Hosted visitors can save a clean copy. Local files need no web navigation.
   };
   visibility(false);
   assert.match(html,/<a id="save-offline" href="\.\/cockpit\.html" download="BMW-F15-Cockpit\.html" hidden>/);
+  const worksheet = fs.readFileSync('docs/parked.html').toString('base64');
+  assert(html.includes('<a id="parked" href="data:text/html;charset=utf-8;base64,'+worksheet+'" download="BMW-F15-Parked.html">'));
   assert.match(html,/default-src 'none'/);
   assert.doesNotMatch(html,/<(?:script|iframe|img|audio|video|source)\b[^>]*\ssrc=['"](?:https?:)?\/\//i);
   for (const protocol of ['https:','http:','file:']) {
@@ -1300,7 +1302,49 @@ test('The driver illustration and comparison share the current route, priority a
     scenario(i);
     assert.equal(el('drive-gear').textContent,label);
     assert.equal(grid.attrs['data-moving'],String(i===1));
+    assert.equal(el('bmw-speed').textContent,i===1 ? '60' : '0');
   }
+  assert.equal(writes,0);
+});
+
+test('The BMW speed and sign follow the demo independently of turns, private frames and handback', async () => {
+  const sample = html.match(/<div id="bmw-hud"[^>]*>[\s\S]*?<\/div>/)[0];
+  assert.match(sample,/Sample BMW speed and road sign, independent of Waze/);
+  assert.match(sample,/id="bmw-limit"[^>]+aria-label="BMW sample speed limit 70 km\/h"[\s\S]*?>70<\/text>/);
+  assert.match(sample,/id="bmw-speed">0<\/span>km\/h/);
+  assert.match(sample,/id="bmw-hud-label">BMW sample/);
+  assert.doesNotMatch(sample,/<(?:canvas|img)\b|id="overlay"/);
+  assert.match(html,/#bmw-hud\{display:none/);
+  assert.match(html,/\[data-view=driver\] #bmw-hud\{display:flex/);
+  const angle = Number(html.match(/\[data-moving=true\] #speed-needle\{transform:rotate\(([0-9.]+)deg/)[1]);
+  const speed = () => {
+    assert.equal(el('bmw-speed').textContent,String(Math.round(angle*260/270)));
+    assert.equal(el('route-grid').attrs['data-moving'],'true');
+    assert.equal(el('bmw-hud').hidden,false);
+    assert.equal(el('bmw-limit').hidden,false);
+  };
+  scenario(1);
+  for (let i=0;i<5;i++) {
+    el('frame'+i).click();
+    speed();
+  }
+  assert.equal(el('handback').textContent,'Turn clear');
+  await upload();
+  assert.equal(el('local-hud').hidden,false);
+  speed();
+  el('view-toggle').click();
+  assert.equal(el('route-grid').attrs['data-view'],'compare');
+  el('view-toggle').click();
+  speed();
+  el('takeover').click();
+  assert.equal(el('handback').textContent,'Factory navigation');
+  assert.equal(el('local-hud').pixels,undefined);
+  speed();
+  el('takeover').click();
+  assert.equal(el('projection').hidden,true);
+  speed();
+  scenario(0);
+  assert.equal(el('bmw-speed').textContent,'0');
   assert.equal(writes,0);
 });
 
@@ -1871,7 +1915,7 @@ test('Blind labels come from the reviewer, survive seeking and export one LF-ter
   for (let i=0;i<5;i++) {
     assert.equal(el('local-hud').hidden,true);
     assert.equal(el('local-hud').pixels,undefined);
-    assert.equal(el('handback').textContent,'HUD hidden');
+    assert.equal(el('handback').textContent,'Turn hidden');
     assert.equal(el('direction').textContent,'Source frame');
     assert.equal(el('expect-turn').attrs['aria-pressed'],'false');
     assert.equal(el('expect-clear').attrs['aria-pressed'],'false');

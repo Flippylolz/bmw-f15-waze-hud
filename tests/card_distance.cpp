@@ -1,6 +1,7 @@
 // The arrow and padding are deliberately nonzero. Even invalid input must
 // preserve them, and rendering a shorter number must leave no old strokes.
 #include "f15_card_distance.hpp"
+#include <kombi_defs.hpp>
 #include <cassert>
 #include <climits>
 #include <cstdio>

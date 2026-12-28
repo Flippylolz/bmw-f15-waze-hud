@@ -13,7 +13,6 @@ import subprocess
 import sys
 import tempfile
 import json
-from coverage import Coverage
 
 ROOT = Path(__file__).resolve().parents[1]
 C_EXTENSIONS = {".c", ".h", ".cc", ".cpp", ".hpp", ".cxx", ".m", ".mm"}
@@ -24,7 +23,8 @@ BINS = ("lab", "most", "profiles", "card", "fixturegen", "card_faults", "fixture
         "provider", "vehicle_guidance", "mac_decoder", "f15-receiver", "receiver_faults",
         "read_banner", "banner_geometry", "v6f1", "card_distance", "waze_flow", "waze_flow_faults",
         "waze_card_faults", "f15-card", "banner_provider", "banner_owner_session", "owner_watchdog", "display_isolation", "owner_trace", "owner_model",
-        "turn_client", "turn_match", "turn_model", "turn_atlas",
+        "turn_client", "turn_client98", "turn_match", "turn_model", "turn_atlas",
+        "background", "instruction_reader", "background_model",
         "visual_review", "standard", "window_sample", "window_source", "window_app", "window_fixture")
 
 
@@ -78,15 +78,34 @@ def instrumented_sources():
     return files
 
 
-def measured_native():
-    """Union hits per source line across executables with separate profiles."""
-    hits, functions, branches = {}, {}, {}
+def function_counts(record, counters, name, exe):
+    starts = re.findall(r"^FN:(\d+),(.+)$", record, re.M)
+    start = {symbol: int(line) for line, symbol in starts}
+    counts = re.findall(r"^FNDA:(\d+),(.+)$", record, re.M)
+    require(len(starts) == len(start) == len(counts) and set(start) == {s for _, s in counts},
+            f"incomplete or ambiguous function mappings for {name} in {exe}")
+    for n, symbol in counts:
+        require(symbol in counters or int(n) == 0, f"missing counter for {symbol} in {exe}")
+        # Strip only a C/C++ translation-unit prefix from the definition
+        # key. Keep source, row, overloads and qualified names distinct.
+        base = re.sub(r"^[^:]+\.(?:c|cc|cpp|cxx|C):(?!:)", "", symbol)
+        yield start[symbol], base, symbol, int(n)
+
+
+def native_counts(executables):
+    """Pool hits by source and symbol across executables, keeping TU prefixes."""
+    hits, definitions, functions, branches = {}, {}, {}, {}
     root = Path.cwd().resolve()
-    for exe in BINS:
+    for exe in executables:
         raw = sorted(Path("build/profraw").glob(exe + "-*.profraw"))
         require(raw, f"no raw profiles for {exe}")
         profile = f"build/{exe}.profdata"
-        command("xcrun", "llvm-profdata", "merge", "-sparse", *map(str, raw), "-o", profile)
+        # A sparse merge drops real, uncalled functions. Keep the complete
+        # counter inventory, including functions whose counts are all zero.
+        command("xcrun", "llvm-profdata", "merge", *map(str, raw), "-o", profile)
+        text = command("xcrun", "llvm-profdata", "show", "--all-functions", "--text", profile, capture=True)
+        counters = set(re.findall(r"^(.+)\n# Func Hash:$", text, re.M))
+        require(counters, f"missing function counters in {exe}")
         info = command("xcrun", "llvm-cov", "export", "-format=lcov",
                        "-instr-profile=" + profile, "build/" + exe, capture=True)
         for record in info.split("end_of_record"):
@@ -102,13 +121,24 @@ def measured_native():
             for row, n in re.findall(r"^DA:(\d+),(\d+)", record, re.M):
                 key = (name, int(row))
                 hits[key] = hits.get(key, 0) + int(n)
-            start = {symbol: int(line) for line, symbol in re.findall(r"^FN:(\d+),(.+)$", record, re.M)}
-            for n, symbol in re.findall(r"^FNDA:(\d+),(.+)$", record, re.M):
-                key = (name, start.get(symbol, 0), symbol)
-                functions[key] = functions.get(key, 0) + int(n)
+            # Clang maps an unused static inline in every including file,
+            # even when that file emitted no code or counter for it. Demand
+            # a hit for every mapped definition AND every emitted full symbol.
+            # The same symbol at the same source line can run in any binary.
+            for row, base, symbol, n in function_counts(record, counters, name, exe):
+                key = (name, row, base)
+                definitions[key] = definitions.get(key, 0) + n
+                if symbol in counters:
+                    key = (name, row, symbol)
+                    functions[key] = functions.get(key, 0) + n
             for row, block, arm, n in re.findall(r"^BRDA:(\d+),(\d+),(\d+),(\d+|-)",record,re.M):
                 key = (name, int(row), block, arm)
                 branches[key] = branches.get(key, 0) + (0 if n == "-" else int(n))
+    return hits, definitions, functions, branches
+
+
+def measured_native():
+    hits, definitions, functions, branches = native_counts(BINS)
     sources = instrumented_sources()
     changes = owned_changes()
     # These two added files are entirely first-party. Only the encoder has
@@ -125,11 +155,13 @@ def measured_native():
     rows = {k: v for k, v in hits.items() if owned(*k)}
     require(required <= {k[0] for k in rows}, "unmeasured native files " +
             str(sorted(required - {k[0] for k in rows})))
+    defs = {k: v for k, v in definitions.items() if owned(k[0], k[1])}
     funcs = {k: v for k, v in functions.items() if owned(k[0], k[1])}
     require(sources <= {k[0] for k in funcs}, "incomplete function counters")
     arms = {k: v for k, v in branches.items() if owned(k[0], k[1])}
     gate("Native lines", rows)
-    gate("Native functions", funcs)
+    gate("Native function definitions", defs)
+    gate("Native emitted functions", funcs)
     gate("Native branches", arms)
 
 
@@ -145,6 +177,7 @@ def gate(label, hits):
 
 def measured_python():
     """Collect line events for our Python utilities, including negative runs."""
+    from coverage import Coverage
     sources = {str(f) for folder in ("src", "tools") for f in Path(folder).rglob("*.py")}
     cov = Coverage(source=["src", "tools"], branch=True, config_file=False, data_file=None, timid=True)
     cov.set_option("report:exclude_lines", [])
@@ -170,7 +203,7 @@ def measured_python():
     execute("audit.py")
     execute("build_id.py")
     for suite in ("upstream.py", "refresh_pr.py", "scan_cases.py", "route_check.py", "backup_check.py",
-                  "bench_install.py", "bench_preflight.py", "bench_package.py", "window_package.py",
+                  "bench_install.py", "bench_preflight.py", "bench_package.py", "window_package.py", "background_kit.py",
                   "menu_descriptors.py", "menu_profile.py",
                   "startup_model.py", "banner_evidence.py"):
         runpy.run_path(str((Path("tests") / suite).resolve()), run_name="__main__")
@@ -262,6 +295,7 @@ def measured_preview():
     command("node", "tests/wasm.cjs")
     measure_script("cockpit", Path("docs/cockpit.html").read_text(encoding="utf-8"))
     measure_script("handover", Path("docs/handover.html").read_text(encoding="utf-8"))
+    measure_script("parked", Path("docs/parked.html").read_text(encoding="utf-8"))
 
 
 def measure_script(name, page):
@@ -305,6 +339,7 @@ def check_archive_modes(stage, archive, members, env):
 def run():
     require(sys.platform == "darwin", "the complete gate needs the macOS fixtures and LLVM tools")
     require(not sys.flags.optimize, "Python assertions must be enabled")
+    command(sys.executable, "-I", "-B", str(ROOT / "tests/coverage_native.py"))
     original = Path.cwd()
     with tempfile.TemporaryDirectory(prefix="f15-coverage-") as tmp:
         stage = Path(tmp).resolve()

@@ -9,6 +9,12 @@ https://github.com/Sq00ky/Supra-iDrive6-Android-Auto
 
 The upstream notices below document the inherited code and its license terms.
 
+The G30 test executable includes the NBT-AAD native picture-in-picture
+presentation helpers and guidance replay template at e9da2164dae20ac0306600ee33f622084f96ceaf.
+Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+The G30 trial and its upstream DisplaySink, Screen and guidance components are
+distributed under the PolyForm Noncommercial License 1.0.0.
+
 nbtevo-hud-sport (sport HUD test kit)
 A fork of nbtevo-hud-shiftlight (https://github.com/jdog-35/nbtevo-hud-shiftlight) that draws a sport HUD (rev line, gear,
 drive mode) on the factory HUD of BMW cars with NBT Evo (iDrive 6). A noncommercial hobby project, built with AI assistance

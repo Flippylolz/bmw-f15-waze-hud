@@ -4,6 +4,7 @@
 #include "banner_holdout.cpp"
 #undef main
 #include "../tools/standard_drawing.hpp"
+#include "../tools/window_results.hpp"
 #include "../src/f15_standard.cpp"
 using f15standard::Phase;
 using f15standard::Reading;
@@ -856,6 +857,104 @@ void stationarySwitch() {
     expect(Phase::ended);
 }
 
+// Group endpoints, counts and maximum lags come from the redacted light
+// Stop trial. Generate the pictures and model the sampler's idle flag.
+// One blank picture followed by a lowered card models the toolbar gap.
+// The same timing in dark appearance is an additional synthetic case.
+void stationaryStop(bool night) {
+    using f15standard::Tone;
+    enum Input { upper, lowered, covered, idle };
+    struct Group {
+        unsigned first, last, count;
+        Input input;
+        Phase expected;
+        unsigned maxLag;
+    };
+    constexpr Group groups[] = {
+        {  103,   103,  1, upper,   Phase::checking,    7},
+        {  271,  4963, 29, upper,   Phase::confirmed,  12},
+        { 5131,  5298,  2, upper,   Phase::confirmed,   8},
+        { 5464,  5464,  1, covered, Phase::history,     6},
+        { 5632,  5632,  1, lowered, Phase::history,     6},
+        { 5798,  6467,  5, lowered, Phase::confirmed,   8},
+        { 6634,  6634,  1, covered, Phase::history,     3},
+        { 6801,  9994, 20, idle,    Phase::idleLayout,  9},
+        {10163, 13504, 21, idle,    Phase::idleLayout,  6},
+        {13675, 14847,  8, covered, Phase::empty,       8},
+        {15014, 19883, 30, covered, Phase::empty,      10},
+        {20051, 20217,  2, covered, Phase::empty,       3},
+        {20385, 20886,  4, idle,    Phase::idleLayout, 14},
+        {21054, 24906, 24, covered, Phase::empty,       7},
+        {25070, 26251,  8, covered, Phase::empty,       8},
+        {26415, 29936, 22, idle,    Phase::idleLayout,  5},
+    };
+    constexpr uint64_t base = 100000;
+    f15results::Trial trial;
+    unsigned cleared = 0, idleMatches = 0;
+    session.begin(base);
+    for (const auto &row : groups) {
+        reset();
+        const bool card = row.input == upper || row.input == lowered;
+        if (card) {
+            const int shift = row.input == upper ? 0 : f15standard::controlsShift;
+            image.returnTurn(false, shift);
+            label("120 m", shift);
+            if (night) image.tint(51, 238);
+            else image.tint(236, 16);
+            image.mapBackground(night);
+        }
+        for (unsigned i = 0; i < row.count; ++i) {
+            // Interpolate within each group and use its maximum lag once.
+            // The longest gap's position was not saved. Model it just
+            // after the first idle match without changing either endpoint.
+            auto at = row.first + (row.last - row.first) * i / std::max(1u, row.count - 1);
+            if (row.first == 6801 && i == 1) at = row.first + 183;
+            Reading input;
+            if (row.input == idle) input.idleLayout = true;
+            else input = f15standard::read(image.v);
+            if (card) assert(f15standard::accepts(trial.units, input.card.unit));
+            session.push(base + at + (i ? 2 : row.maxLag), base + at, input);
+            trial.observe(session);
+            expect(row.expected);
+            const auto &v = session.view;
+            assert(v.tone == (card ? (night ? Tone::dark : Tone::light) : Tone::unknown));
+            if (v.phase == Phase::confirmed) {
+                assert(v.full.direction == F15_VISUAL_UTURN_LEFT && v.full.layout == F15_VISUAL_FULL);
+                assert(!strcmp(v.full.digits, "120") && !strcmp(v.full.unit, "m"));
+                assert(v.then == Turn::none && v.seenAt == base + at);
+            } else if (v.phase == Phase::history) {
+                assert(v.lastTurn == Turn::uLeft && v.seenAt == base + (at == 6634 ? 6467 : 5298));
+            }
+            if (at >= 6801) {
+                ++cleared;
+                idleMatches += v.phase == Phase::idleLayout;
+                assert(!v.full.direction && !v.full.expires_ms && !v.seenAt);
+                assert(v.lastTurn == Turn::none && v.shape == Trace::absent);
+                assert(!session.expires && !session.turnAt && !session.mapAt);
+                assert(session.turn == Turn::none && session.map == Trace::absent);
+                assert(session.previous.card.turn == Turn::none && !session.previous.card.digits[0]);
+            }
+        }
+    }
+    assert(cleared == 139 && idleMatches == 67 && cleared - idleMatches == 72);
+    assert(session.checked == 179 && session.matches == 36 && !session.widgets && !session.shapes);
+    assert(trial.pictures == 179 && trial.confirmed == 36 && trial.reminders == 3 && trial.blank() == 140);
+    assert(!trial.dashboard && !trial.maps && !trial.expiries && !trial.late && !trial.conflicts);
+    assert(trial.size == 16 && !trial.unlisted && trial.maxGap == 183);
+    for (unsigned i = 0; i < trial.size; ++i) {
+        const auto &actual = trial.rows[i];
+        const auto &row = groups[i];
+        assert(actual.from == row.first && actual.to == row.last && actual.count == row.count);
+        assert(actual.outcome.phase == row.expected && actual.maxDelay == row.maxLag);
+        if (row.expected != Phase::confirmed) {
+            assert(!actual.outcome.direction && actual.outcome.then == Turn::none);
+            assert(!actual.outcome.digits[0] && !actual.outcome.unit[0]);
+        }
+    }
+    session.tick(base + f15standard::duration);
+    expect(Phase::ended);
+}
+
 void idleAfterGuidance() {
     const auto turn = full(Turn::right,"30",Turn::right);
     const Reading path{{},Trace::rightJog};
@@ -1090,6 +1189,9 @@ int main() {
     stationarySwitch();
     idleAfterGuidance();
     std::puts("Stationary replay passed. 179 observations, 68 reminders, 4 blanks. Idle layouts forget all cues.");
+    for (bool night : {false, true}) stationaryStop(night);
+    std::puts("Generated Waze Stop passed in light and dark. Each run had 179 samples in 16 groups, "
+              "36 live, 3 reminders and 140 blank. All 139 samples from first idle stayed clear.");
     checkDashboardCards();
     std::puts("Standard display passed. Card positions, split map, app switches, expiry and recovery.");
 }

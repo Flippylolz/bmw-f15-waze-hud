@@ -78,6 +78,7 @@ int lab_open(struct lab_caps *o,struct chs_caps *abilities,struct chs_bitmap_inf
   caps.size=sizeof caps;
   caps.display[CHS_DISPLAY_HUD].area[CHS_AREA_MAP].owner_level=255;
   caps.display[CHS_DISPLAY_HUD].area[CHS_AREA_GUIDANCE].owner_level=255;
+  caps.display[CHS_DISPLAY_HUD].area[CHS_AREA_SIDE].owner_level=255;
   *abilities=caps;
   *bitmap=bi;
   o->w=bi.nominal.w; o->h=bi.nominal.h;

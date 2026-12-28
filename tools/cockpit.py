@@ -22,6 +22,7 @@ def render(build, check):
     if not wasm.startswith(b"\0asm\x01\0\0\0"):
         raise SystemExit("Expected a WebAssembly 1 module")
     values = {"WASM": base64.b64encode(wasm).decode("ascii"),
+              "PARKED": base64.b64encode((DOCS / "parked.html").read_bytes()).decode("ascii"),
               "VEHICLE": base64.b64encode((DOCS / "assets/x5-silver.webp").read_bytes()).decode("ascii"),
               "TURN": base64.b64encode((DOCS / "assets/f15-waze-turn.png").read_bytes()).decode("ascii"),
               "BUILD": runpy.run_path(str(ROOT / "tools/build_id.py"))["build_id"]()}

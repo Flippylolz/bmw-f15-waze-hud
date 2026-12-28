@@ -2,13 +2,13 @@
 // independent of pixel extraction and exception handling.
 #include "f15_turn.hpp"
 #include "f15_card_private.h"
-#include <kombi_defs.hpp>
 #include <algorithm>
 #include <cstring>
-#include <limits>
 
 namespace {
-const uint64_t latest = std::numeric_limits<uint64_t>::max() - F15_RX_MAX_AGE_MS;
+// Unsigned conversion yields the maximum even on a C++98 library
+// without a numeric_limits specialization for the C99 64-bit type.
+const uint64_t latest = uint64_t(-1) - F15_RX_MAX_AGE_MS;
 }
 
 namespace f15card {
@@ -131,10 +131,10 @@ f15_provider_result f15_maneuver_push(f15_maneuver_session *s, uint64_t now,
     s->used_priority_ms = s->priority_ms;
     f15card::Reading next = {};
     switch (sample->direction) {
-    case F15_MANEUVER_LEFT: next.direction = cp::kombi::DIR_LEFT; break;
-    case F15_MANEUVER_RIGHT: next.direction = cp::kombi::DIR_RIGHT; break;
-    case F15_MANEUVER_UTURN_LEFT: next.direction = cp::kombi::DIR_UTURN_LEFT; break;
-    case F15_MANEUVER_UTURN_RIGHT: next.direction = cp::kombi::DIR_UTURN_RIGHT; break;
+    case F15_MANEUVER_LEFT: next.direction = f15card::artwork::Left; break;
+    case F15_MANEUVER_RIGHT: next.direction = f15card::artwork::Right; break;
+    case F15_MANEUVER_UTURN_LEFT: next.direction = f15card::artwork::ReturnLeft; break;
+    case F15_MANEUVER_UTURN_RIGHT: next.direction = f15card::artwork::ReturnRight; break;
     default: break;
     }
     if (!next.direction || !sample->distance_m || sample->distance_m > 1500) {
@@ -143,7 +143,7 @@ f15_provider_result f15_maneuver_push(f15_maneuver_session *s, uint64_t now,
     }
 
     // Exact integer metres only. No rounding, geometry or fallback to OCR.
-    next.unit = cp::kombi::U_M;
+    next.unit = f15card::artwork::Metres;
     unsigned n = 0;
     for (unsigned m = sample->distance_m; m; m /= 10) next.digits[n++] = char('0' + m % 10);
     std::reverse(next.digits, next.digits + n);

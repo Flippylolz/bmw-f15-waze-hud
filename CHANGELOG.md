@@ -1,5 +1,23 @@
 # Change log
 
+## Independent Instruction Card and BMW display protection · 2026-12-28
+
+- The [phone check](docs/INSTRUCTION_CARD.md) observed Waze Stop and restart behind Spotify in the simulator. The next turn changed. Current-turn progress within one trip is still unverified.
+- Both background input paths now require fresh, independent evidence of [BMW speed and sign visibility](docs/TARGET_READINESS.md#protect-bmw-speed-and-road-signs). Unknown, overlapping or shifted areas withdraw the optional cue. Rebuild consumers of the changed public structures.
+- The [portable kit](docs/BACKGROUND_KIT.md) recognizes a third dark layout. New regressions cover bright marks, the changed following turn and an old callback after Stop. The raw reader remains diagnostic.
+- The [worksheet](docs/parked.html) records four outputs independently. Its checks distinguish a restart from a change during one trip.
+- [HUD Plus 1.1.0](docs/UPSTREAMS.md) updates the reference revision and contributor notice. The selected files are unchanged. CarPlay stays on its beta channel.
+
+## Testing a second Waze source · 2026-12-27
+
+- The [windshield monitor](docs/TARGET_READINESS.md#recheck-the-layout-after-startup) checks the selected display on every input, timer and handoff. A changed layout withdraws a visible cue and any queued replacement. The simulated F15 compares both subscriptions over 6,000 turns.
+- The [supervised trial](docs/PILOT.md) requires an external host to verify the exact package and spend one authorization before opening the subscription. The [process test](docs/VERIFICATION.md#one-use-trial) exercises interruption, revocation and competing starts. A vehicle launcher still needs separate verification.
+- The [parked worksheet](docs/parked.html) keeps windshield, instrument cluster and simulator observations separate. It runs locally and stores no route data.
+- The [phone comparison](docs/BACKGROUND.md) separates updates under Spotify from changes first seen on return. A visible Waze Stop now has a regression covering all 16 observed groups in both generated appearances.
+- The [background library](src/f15_background.h) accepts authorized current maneuvers without using the foreground window. A separate instruction picture requires matching independent direction and distance. It clears on loss of authority and rechecks the owner after queuing. Tests cover 4,893 complete digit erasures. Its alternate-screen input is experimental.
+- The [source kit](docs/BACKGROUND_KIT.md) packages the reader, C99 and C++98 clients and a [portable renderer](docs/PORTABLE_TURNS.md) separately from the Mac apps. Vehicle support still requires an authorized live provider, target runtime, proof of display ownership and recovery on matching hardware.
+- [The upstream review](docs/UPSTREAMS.md) records new evidence on display layouts and protects the local F15 changes and notices during dependency updates.
+
 ## Partially covered distances in the Standard simulator · 2026-12-26
 
 - The [Mac test runner](docs/VERIFICATION.md#coverage-gate) reports elapsed time per window test. The two largest instrumented tests can use more of the same five-minute allowance. Guidance deadlines are unchanged.

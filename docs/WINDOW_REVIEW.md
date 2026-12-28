@@ -89,7 +89,9 @@ The first fresh match clears the preview and all reminders, even if part of an o
 
 These are visual clues. A similar screen can clear a valid reminder, and a different layout or a fully hidden map can conceal cancellation. If no map is visible, the Mac cannot tell whether the route ended. **Stop** in the reviewer immediately ends sharing and clears the preview. It leaves the past-readings table available. Choose **Clear** to discard that table.
 
-To check cancellation while parked, confirm a turn on the map, then use **Stop in Waze** while the reader is still running. Look for an empty preview and **Idle layout** in the readings. Switch away and return. A prior reminder must stay gone. Check an app switch without ending the route separately.
+To check cancellation while parked, confirm a turn on the map, then use **Stop in Waze** while the reader is still running. Look for **Turn cleared** on the first recognized idle map and **Idle layout** in the readings. Switch to another app, return to Waze, open the app grid and return to the idle Dashboard. Check every row from the first idle match onward. No arrow, distance or reminder should return. Check an app switch without ending the route separately.
+
+In the 27 December 2026 daylight test with a connected iPhone, the first idle match was 6.801 seconds into the review. All 139 samples from that point onward stayed clear. The reader did not time the Stop tap, so the delay from tap to clear remains unknown. The dark-mode test of this sequence used generated inputs.
 
 For a separate metadata check, use **Standard Navigation** and the simulator's **Navigation** panel. A preset change can reconnect the phone. Resume guidance and verify the Waze card before judging the panel. See [Apple's CarPlay guide](https://developer.apple.com/download/files/CarPlay-Developer-Guide.pdf).
 

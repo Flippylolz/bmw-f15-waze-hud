@@ -78,6 +78,7 @@ nav .icon{width:23px;height:23px}
 .resources a{padding:0;min-height:32px;font-size:13px;border:0;color:var(--soft);font-weight:500;gap:4px}
 .resources a:hover{color:var(--gold);background:none;text-decoration:underline}
 .resources svg{height:15px;width:15px}
+#parked:target{color:var(--ink);outline:2px solid var(--gold);outline-offset:3px}
 .title{padding:32px 0 24px;gap:12px}
 .title p{margin-top:7px;font-size:15px}
 .frame-tools{display:flex;align-items:center;gap:21px;white-space:nowrap}
@@ -304,14 +305,26 @@ dialog pre{max-height:min(230px,32vh)}
 #navigation .title{display:grid;grid-template-columns:1fr auto auto;gap:14px}
 #view-toggle{color:var(--gold)}
 .cabin{display:none;position:absolute;inset:0;width:100%;height:100%}
-[data-view=driver] .glass{aspect-ratio:1200/448;min-height:0}
+[data-view=driver] .glass{aspect-ratio:1200/448;min-height:0;container-type:inline-size}
 [data-view=driver] .scene{opacity:0}
 [data-view=driver] .cabin.wide{display:block}
-[data-view=driver] .projection{width:36%;top:12%;left:19.8%}
-[data-view=driver] .glass::before{content:"";position:absolute;inset:5% 53% 59% 17%;
-  background:radial-gradient(ellipse,#06101f85 5%,transparent 69%);z-index:1;pointer-events:none}
+/* Keep the BMW illustration entirely to the left of both 286 × 150
+   surfaces. The handback message uses only the turn's side of the glass. */
+#bmw-hud{display:none;position:absolute;left:12.5%;width:14%;top:23.6%;transform:translateY(-50%);
+  align-items:center;justify-content:space-evenly;z-index:1;color:#fafcff;text-align:center;
+  text-shadow:0 1px 5px #020711,0 0 9px #bde0ff55}
+[data-view=driver] #bmw-hud{display:flex}
+#bmw-limit{width:39%;height:auto;filter:drop-shadow(0 1px 3px #010613cc);text-shadow:none}
+.bmw-readout{width:46%;font:550 clamp(10px,1.3cqw,16px)/1 Arial,sans-serif}
+#bmw-speed{display:block;font:600 4.65cqw/.83 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  letter-spacing:-.04em;margin-bottom:.3cqw}
+#bmw-hud-label{position:absolute;left:0;right:0;top:calc(100% + .6cqw);font-size:clamp(8px,1cqw,12px);white-space:nowrap;
+  color:#d5e0ec;letter-spacing:.11em;font-weight:650;line-height:1.2;text-transform:uppercase}
+[data-view=driver] .projection{width:35%;top:12%;left:27.5%}
+[data-view=driver] .glass::before{content:"";position:absolute;inset:5% 43% 55% 6%;
+  background:radial-gradient(ellipse,#06101f96 5%,transparent 73%);z-index:1;pointer-events:none}
 [data-view=driver] :is(.projection,#overlay,figcaption){z-index:1}
-[data-view=driver] #overlay{top:18%;right:36%;left:0}
+[data-view=driver] #overlay{top:23.6%;left:28%;right:43%;transform:translateY(-50%)}
 [data-view=driver] .glass figcaption{inset:17px 22px auto}
 [data-time=Night] .road{filter:brightness(.60) saturate(.83)}
 [data-moving=true] #speed-needle{transform:rotate(62.31deg)}
@@ -350,9 +363,13 @@ dialog pre{max-height:min(230px,32vh)}
   #route-grid[data-view=driver] .glass{aspect-ratio:704/448}
   [data-view=driver] .cabin.wide{opacity:0}
   [data-view=driver] .cabin.narrow{display:block}
-  [data-view=driver] .glass::before{inset:6% 14% 55%}
-  [data-view=driver] .projection{width:76%;left:23.6%;top:10.7%}
-  [data-view=driver] #overlay{right:0;top:18%}
+  [data-view=driver] .glass::before{inset:6% 10% 55% 0}
+  #bmw-hud{left:7.25%;width:26.5%;top:24.6%}
+  .bmw-readout{font-size:clamp(9px,2.7cqw,14px)}
+  #bmw-speed{font-size:9cqw;margin-bottom:.65cqw}
+  #bmw-hud-label{font-size:clamp(8px,2.4cqw,11px);top:calc(100% + 1.1cqw)}
+  [data-view=driver] .projection{width:64.5%;left:35%;top:12.9%}
+  [data-view=driver] #overlay{left:35%;right:5%;top:24.6%;font-size:clamp(14px,4cqw,19px)}
   [data-view=driver] #overlay small{font-size:11px;margin-top:2px}
   .resources{margin-top:5px}
 }
@@ -1567,7 +1584,7 @@ button.id6-tile{width:100%;min-width:0;align-self:start;padding:0;gap:1.55%;bord
 </button>
 <section id="navigation" aria-labelledby="waze-title">
   <div class="title">
-    <div class="page-title"><button id="back-0" class="back" aria-label="Back to main menu"><svg class="icon" aria-hidden="true"><use href="#back"/></svg></button><div><small class="entry-path" id="entry-0" hidden></small><h1 id="waze-title">Waze via CarPlay</h1><p>Choose a turn to preview it on the windshield.</p></div></div>
+    <div class="page-title"><button id="back-0" class="back" aria-label="Back to main menu"><svg class="icon" aria-hidden="true"><use href="#back"/></svg></button><div><small class="entry-path" id="entry-0" hidden></small><h1 id="waze-title">Waze via CarPlay</h1><p>BMW speed and road signs are simulated separately from Waze.</p></div></div>
     <button id="view-toggle" aria-controls="route-grid">
       <svg class="icon" aria-hidden="true"><use id="view-icon" href="#compare"/></svg><span id="view-label">Compare</span>
     </button>
@@ -1764,6 +1781,16 @@ button.id6-tile{width:100%;min-width:0;align-self:start;padding:0;gap:1.55%;bord
         </g>
       </svg>
       <svg class="cabin narrow" viewBox="32 0 704 448" aria-hidden="true"><use href="#interior"/></svg>
+      <div id="bmw-hud" role="group" aria-label="Sample BMW speed and road sign, independent of Waze">
+        <svg id="bmw-limit" viewBox="0 0 72 72" role="img" aria-label="BMW sample speed limit 70 km/h">
+          <circle cx="36" cy="36" r="35.5" fill="#fafbfa"/>
+          <circle cx="36" cy="36" r="29" fill="none" stroke="#df252e" stroke-width="9"/>
+          <text x="36" y="48.5" fill="#101217" font-family="Arial,sans-serif" font-weight="700"
+                font-size="35" text-anchor="middle">70</text>
+        </svg>
+        <span class="bmw-readout"><span id="bmw-speed">0</span>km/h</span>
+        <span id="bmw-hud-label">BMW sample</span>
+      </div>
       <img class="projection" id="projection" width="286" height="150" alt="">
       <canvas class="projection" id="local-hud" width="286" height="150" role="img" aria-label="Masked local turn card" hidden></canvas>
       <div id="overlay" hidden><span id="handback"></span><small id="reason"></small></div>
@@ -2024,6 +2051,9 @@ button.id6-tile{width:100%;min-width:0;align-self:start;padding:0;gap:1.55%;bord
   <span>Simulator only. No settings or faults on a real vehicle can change.</span>
   <div class="key"><kbd>↑</kbd><kbd>↓</kbd> Screens &nbsp; <kbd>←</kbd><kbd>→</kbd> Options &nbsp; <kbd>Enter</kbd> Select &nbsp; <kbd>Esc</kbd> Back</div>
 </footer>
+</div>
+<div class="resources">
+  <a id="parked" href="data:text/html;charset=utf-8;base64,@@PARKED@@" download="BMW-F15-Parked.html"><svg class="icon" aria-hidden="true"><use href="#down"/></svg>Save parked Waze worksheet</a>
 </div>
 <div class="resources" id="project-links" hidden>
   <a href="https://github.com/Flippylolz/bmw-f15-waze-hud" target="_blank" rel="noopener noreferrer">GitHub<svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
@@ -3094,7 +3124,7 @@ function cockpit() {
     byId('projection').hidden = local || state.factory || ended;
     byId('projection').alt = direction+' · '+street;
     byId('overlay').hidden = !state.factory && !ended;
-    byId('handback').textContent = state.factory ? 'Factory navigation' : 'HUD clear';
+    byId('handback').textContent = state.factory ? 'Factory navigation' : 'Turn clear';
     byId('reason').textContent = state.factory ? 'Waze guidance ended' :
       (local ? 'No active turn card' : 'Select a new turn to start');
     byId('direction').textContent = local ? (presented ? 'Turn card detected' : 'No usable turn card') : direction;
@@ -3110,7 +3140,9 @@ function cockpit() {
     if (clip) drawClip();
     byId('route-grid').setAttribute('data-time',local ? 'Day' : time);
     byId('drive-gear').textContent = ['P','D','P','–','P'][state.scenario];
-    byId('route-grid').setAttribute('data-moving',String(state.scenario===1));
+    const moving = state.scenario===1;
+    byId('route-grid').setAttribute('data-moving',String(moving));
+    byId('bmw-speed').textContent = moving ? '60' : '0';
     byId('light').setAttribute('href',time==='Day' ? '#day' : '#night');
     byId('takeover').setAttribute('aria-checked',String(state.factory));
     byId('open-png').disabled = state.factory;
@@ -3167,7 +3199,7 @@ function cockpit() {
     else save.href = 'data:text/plain;charset=us-ascii,'+encodeURIComponent(expected.join('\n')+'\n');
     byId('reveal-clip').disabled = !canLabel() || !completeReview();
     if (blind) {
-      byId('handback').textContent = 'HUD hidden';
+      byId('handback').textContent = 'Turn hidden';
       byId('reason').textContent = 'Review the source first';
       byId('direction').textContent = 'Source frame';
       byId('label-count').textContent = tagged+' of '+total+' labeled';

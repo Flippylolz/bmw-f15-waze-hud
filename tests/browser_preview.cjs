@@ -58,7 +58,8 @@ function browser(folder) {
       else if (item.method === 'Network.requestWillBeSent') {
         const url = item.params.request.url;
         if (/^https?:/.test(url)) requests.push(url);
-      } else if (item.method === 'Runtime.exceptionThrown') ++exceptions;
+      } else if (item.method === 'Network.webSocketCreated') requests.push('websocket');
+      else if (item.method === 'Runtime.exceptionThrown') ++exceptions;
     }
   });
   function send(method, params = {}) {
@@ -71,13 +72,16 @@ function browser(folder) {
     const { result, exceptionDetails } = await send('Runtime.evaluate', {
       expression:'(' + fn.toString() + ')()', returnByValue:true, awaitPromise:true, userGesture
     });
-    if (exceptionDetails) throw new Error('Failed to inspect the cockpit');
+    if (exceptionDetails) throw new Error('Failed to inspect the preview page');
     return result.value;
   }
-  async function open(url) {
+  async function navigate(url) {
     const loaded = once(events, 'load');
     assert(!(await send('Page.navigate', { url })).errorText, 'Navigation failed');
     await loaded;
+  }
+  async function open(url) {
+    await navigate(url);
     assert(await inspect(() => !document.getElementById('deck').hidden &&
       document.getElementById('projection').naturalWidth === 286), 'Simulator did not start');
   }
@@ -88,15 +92,15 @@ function browser(folder) {
     for (const domain of ['Page','Runtime','Network']) await send(domain + '.enable');
     await send('Page.bringToFront');
   }
-  async function downloaded(file) {
+  async function downloaded(file,expected=page) {
     // The final file is the acceptance criterion. A protocol event alone
     // cannot tell us whether Chrome made every byte available on disk.
     for (let attempt = 0; attempt < 150; ++attempt) {
       if (download === 'canceled') throw new Error('Chrome cancelled the download');
       try {
         const bytes = await fs.promises.readFile(file);
-        if (bytes.length >= page.length) {
-          assert(page.equals(bytes), 'Download differs from the checked HTML');
+        if (bytes.length >= expected.length) {
+          assert(expected.equals(bytes), 'Download differs from the checked HTML');
           return;
         }
       } catch (error) {
@@ -110,7 +114,121 @@ function browser(folder) {
     chrome.kill('SIGTERM');
     await exited;
   }
-  return { start, send, inspect, open, downloaded, requests, errors:() => exceptions, close, disconnected };
+  return { start, send, inspect, navigate, open, downloaded, requests, errors:() => exceptions, close, disconnected };
+}
+
+// Install before the worksheet's first script. Never invoke a share sheet,
+// open an external window or touch the system clipboard, even on regression.
+function guardWorksheet() {
+  let attempts = 0;
+  const block = () => { ++attempts; return false; };
+  for (const [target,key] of [[navigator,'share'],[navigator,'sendBeacon'],[window,'open'],
+      [window,'fetch'],[XMLHttpRequest.prototype,'open'],[Storage.prototype,'setItem']])
+    Object.defineProperty(target,key,{value:block});
+  Object.defineProperty(navigator,'clipboard',{value:{write:block,writeText:block}});
+  for (const type of ['securitypolicyviolation','copy','cut','submit']) {
+    window.addEventListener(type,event=>{ block(); event.preventDefault(); },true);
+  }
+  Object.defineProperty(window,'worksheetPrivate',{get:()=>attempts===0});
+}
+
+async function checkParked(c,folder) {
+  console.log('Chrome preview · verify four independent parked observations offline');
+  const file = path.join(folder,'BMW-F15-Parked.html');
+  const before = c.requests.length;
+  assert(await c.inspect(() => {
+    const anchor=document.getElementById('parked');
+    if (!anchor || !anchor.offsetWidth || anchor.download!=='BMW-F15-Parked.html' ||
+        !anchor.href.startsWith('data:text/html;charset=utf-8;base64,')) return false;
+    anchor.click();
+    return true;
+  },true),'The offline cockpit did not offer the parked worksheet');
+  await c.downloaded(file,fs.readFileSync('docs/parked.html'));
+  const {identifier} = await c.send('Page.addScriptToEvaluateOnNewDocument',{
+    source:'(' + guardWorksheet.toString() + ')()'
+  });
+  try {
+    for (const [width,height] of [[320,740],[390,844],[730,800],[731,800],[1280,896]]) {
+      await c.send('Emulation.setDeviceMetricsOverride',{width,height,mobile:width<691,deviceScaleFactor:1});
+      // Reload the same file at each width. No earlier answers should survive.
+      await c.navigate(pathToFileURL(file).href);
+      const result = await c.inspect(async () => {
+        const get = id=>document.getElementById(id);
+        const controls = ['hud','cluster','panel','card'];
+        const record = get('record');
+        const fits = () => document.documentElement.scrollWidth<=innerWidth+1 &&
+          [...document.querySelectorAll('header,h1,.status,.guide,summary,button,label,select,textarea')].every(el=>{
+            if (!el.clientWidth) return true;
+            const box = el.getBoundingClientRect();
+            return box.left>=-1 && box.right<=innerWidth+1 && el.scrollWidth<=el.clientWidth+3 &&
+              (!el.matches('button,select') || box.height>=44);
+          });
+        const select = id=>{
+          get(id).click();
+          return controls.every(key=>get(key).getAttribute('aria-pressed')===String(key===id)) &&
+            get('factoryRows').hidden===(id==='panel'||id==='card') &&
+            get('panelGuide').hidden===(id!=='panel') && get('cardGuide').hidden===(id!=='card') && fits();
+        };
+        const choose = (id,value)=>{
+          const field = get(id);
+          field.value=value;
+          field.dispatchEvent(new Event('change',{bubbles:true}));
+          return field.clientHeight>0 && field.value===value && fits();
+        };
+        const finding = (tone,title)=>get('status').dataset.tone===tone && get('finding').textContent===title;
+        const fresh = ()=>[...document.querySelectorAll('select')].every(el=>el.value==='Unchecked');
+        const complete = ()=>choose('apple','Current instruction changed') &&
+          choose('visible','Turn and distance matched') && choose('hidden','Current cue changed, verified') &&
+          choose('stop','Hidden clear, stayed clear');
+        if (location.protocol!=='file:' || navigator.onLine || !window.worksheetPrivate ||
+            document.querySelector('form,a,iframe,input,[download],[contenteditable]') ||
+            !record.readOnly || !record.hidden || !fresh() || get('hud').getAttribute('aria-pressed')!=='true' ||
+            record.value.split(' — Unchecked').length!==23) return 'initial state';
+        const [factory,simulator] = [...document.querySelectorAll('.outputs [role=group]')].map(el=>el.getBoundingClientRect());
+        if (innerWidth<=730 ? simulator.top<factory.bottom : simulator.left<factory.right) return 'output groups';
+        if (!select('hud') || !choose('bmw','Turn shown and cleared') || !choose('speed','Visible and working') ||
+            !choose('signs','No sign at baseline') || !complete() || !finding('check','BMW content unverified') ||
+            !choose('signs','Visible and working') || !finding('seen','Change and hidden Stop observed'))
+          return 'windshield';
+        if (!select('cluster') || !fresh() || !choose('speed','Hidden or replaced') ||
+            !finding('hold','Stop the test') || !choose('speed','Visible and working') ||
+            !choose('signs','Hidden or replaced') || !finding('hold','Stop the test')) return 'cluster';
+        if (!select('panel') || !fresh() || !choose('hidden','Change seen only on return') ||
+            !finding('check','Time of change unknown')) return 'navigation data';
+        if (!select('card') || !fresh() || !get('cardGuide').innerText.includes('Content → Instruction Card'))
+          return 'card setup';
+        get('cardGuide').querySelector('summary').click();
+        if (!get('cardGuide').querySelector('details').open || !fits() || !complete() ||
+            !choose('hidden','Route start or next cue only') || !finding('check','Route activity observed') ||
+            !choose('hidden','Current cue changed, verified') || !choose('stop','Cleared with Waze in front') ||
+            !finding('check','Hidden Stop unverified') || !choose('stop','Hidden clear, stayed clear') ||
+            !finding('seen','Change and hidden Stop observed')) return 'card evidence';
+        get('notes').click();
+        const sections = record.value.split('\n\n');
+        if (record.hidden || !record.clientHeight || get('notes').getAttribute('aria-expanded')!=='true' ||
+            !fits() || sections.length!==5 || !sections[1].includes('BMW road signs — Visible and working') ||
+            !sections[2].includes('BMW road signs — Hidden or replaced') ||
+            !sections[3].includes('Waze behind Spotify — Change seen only on return') ||
+            !sections[4].includes('Waze behind Spotify — Current cue changed, verified') ||
+            sections.slice(3).some(text=>text.includes('BMW speed readout'))) return 'local summary';
+        get('reset').click();
+        const reset = record.value.split('\n\n');
+        if (!fresh() || reset[4].split(' — Unchecked').length!==5 ||
+            sections.slice(0,4).some((text,i)=>text!==reset[i]) ||
+            !select('panel') || get('hidden').value!=='Change seen only on return' ||
+            !select('cluster') || !finding('hold','Stop the test') ||
+            !select('hud') || !finding('seen','Change and hidden Stop observed')) return 'display isolation';
+        get('notes').click();
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        return record.hidden && get('notes').getAttribute('aria-expanded')==='false' &&
+          window.worksheetPrivate && performance.getEntriesByType('resource').length===0 ? 'OK' : 'privacy';
+      });
+      assert.equal(result,'OK','Parked worksheet at '+width+' × '+height+' · '+result);
+      assert.equal(c.requests.length,before,'Parked worksheet attempted a web request');
+    }
+  } finally {
+    await c.send('Page.removeScriptToEvaluateOnNewDocument',{identifier});
+  }
 }
 
 async function checkVehicleList(c) {
@@ -171,6 +289,90 @@ async function checkVehicleList(c) {
       return 'OK';
     });
     assert.equal(result,'OK','My Vehicle at '+width+' × '+height+' · '+result);
+  }
+}
+
+async function checkDriver(c) {
+  console.log('Chrome preview · keep sample BMW speed and signs separate from turns and handoff');
+  await c.inspect(()=>{
+    const get = id=>document.getElementById(id);
+    get('bmw-language').value='en';
+    get('bmw-language').dispatchEvent(new Event('change'));
+    get('mode-demo').click();
+    get('vehicle-waze').click();
+  });
+  for (const width of [320,390,690,691,980,1280]) {
+    await c.send('Emulation.setDeviceMetricsOverride',{width,height:896,mobile:width<691,deviceScaleFactor:1});
+    const result = await c.inspect(async ()=>{
+      const get = id=>document.getElementById(id);
+      const click = id=>get(id).click();
+      const grid = get('route-grid'), hud = get('bmw-hud'), limit = get('bmw-limit');
+      const speed = get('bmw-speed'), label = get('bmw-hud-label');
+      const readout = speed.parentElement;
+      const scenario = n=>{
+        get('scenario').value=String(n);
+        get('scenario').dispatchEvent(new Event('change'));
+      };
+      const visible = el=>el.checkVisibility({opacityProperty:true,visibilityProperty:true});
+      const valid = (moving,surface,message='')=>{
+        if (grid.dataset.view!=='driver' || grid.dataset.moving!==String(moving) ||
+            speed.textContent!==(moving?'60':'0') || !readout.textContent.includes('km/h') ||
+            limit.textContent.trim()!=='70' || limit.getAttribute('aria-label')!=='BMW sample speed limit 70 km/h' ||
+            label.textContent!=='BMW sample') return false;
+        const transform = getComputedStyle(get('speed-needle')).transform;
+        const needle = new DOMMatrixReadOnly(transform==='none' ? undefined : transform);
+        if (Math.abs(Math.atan2(needle.b,needle.a)*180/Math.PI-(moving?62.31:0))>.1) return false;
+        if (['projection','local-hud','overlay'].some(id=>visible(get(id))!==(id===surface)) ||
+            (message && get('handback').textContent!==message)) return false;
+        const glass = hud.closest('.glass').getBoundingClientRect();
+        const turn = get(surface).getBoundingClientRect();
+        const sign = limit.getBoundingClientRect(), number = readout.getBoundingClientRect();
+        if (sign.right>number.left || label.getBoundingClientRect().top<Math.max(sign.bottom,number.bottom) ||
+            document.documentElement.scrollWidth>innerWidth+1) return false;
+        // A fixed-width box can fit even when fallback-font text spills into the turn.
+        const text = new Range();
+        for (const el of [label,readout]) {
+          text.selectNodeContents(el);
+          const ink = text.getBoundingClientRect();
+          if (ink.width<=0 || ink.right>turn.left+1 || (el===readout && ink.left<sign.right-1)) return false;
+        }
+        return [hud,limit,readout,speed,label].every(el=>{
+          const box = el.getBoundingClientRect();
+          return visible(el) && box.width>0 && box.height>0 && box.left>=glass.left &&
+            box.right<=turn.left && box.top>=glass.top && box.bottom<=glass.bottom;
+        });
+      };
+      scenario(0);
+      click('reset');
+      click('frame0');
+      if (!valid(false,'projection')) return 'parked';
+      click('view-toggle');
+      if (grid.dataset.view!=='compare' || visible(hud)) return 'comparison';
+      click('view-toggle');
+      scenario(1);
+      click('frame3');
+      if (!valid(true,'projection')) return 'moving';
+      click('frame4');
+      if (!valid(true,'overlay','Turn clear')) return 'clear';
+      click('frame0');
+      click('takeover');
+      if (!get('frame0').disabled || !valid(true,'overlay','Factory navigation')) return 'BMW priority';
+      click('takeover');
+      if (get('frame0').disabled || !valid(true,'overlay','Turn clear')) return 'handback';
+      scenario(0);
+      for (const blind of [false,true]) {
+        click('open-png');
+        get('blind').checked=blind;
+        await get('demo-clip').onclick();
+        if (grid.dataset.view!=='compare' || visible(hud)) return 'clip comparison';
+        click('view-toggle');
+        if (blind ? !valid(false,'overlay','Turn hidden') : !valid(false,'local-hud')) return 'local clip';
+        click('open-png');
+      }
+      click('reset');
+      return valid(false,'projection') ? 'OK' : 'reset';
+    });
+    assert.equal(result,'OK','Driver View at width '+width+' · '+result);
   }
 }
 
@@ -562,6 +764,10 @@ async function verify(c, server, folder) {
     return get('entry-model').textContent==='Auto' && !get('ask').open;
   }), 'Offline read-only entry did not refresh, expire and reopen');
   await checkVehicleList(c);
+  const before = c.requests.length;
+  await checkDriver(c);
+  assert.equal(c.requests.length,before,'Driver View attempted an offline web request');
+  await checkParked(c,folder);
   assert.equal(c.errors(), 0);
   assert(c.requests.every(url => url === root || url === root + 'cockpit.html'), 'Unexpected web request');
 }

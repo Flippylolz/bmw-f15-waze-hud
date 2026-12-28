@@ -1,5 +1,8 @@
-// Compare the single-purpose C++98 test backend with full offline artwork.
+// Compare the standalone C++98 archive with the full offline artwork.
 // Hand complete labels through the paired C API, then verify every byte.
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include "f15_turn.hpp"
 #include "f15_v6f1.hpp"
 #include "f15_card_distance.hpp"
