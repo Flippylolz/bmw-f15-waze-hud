@@ -345,6 +345,7 @@ def switch_status(parent_path, expected, requested):
     """Identify the active member of a reviewed pair without modifying either build."""
     require(requested != expected and re.fullmatch("[0-9a-f]{64}", requested))
     with locked(parent_path, expected) as (parent, chain), directory(parent, APP) as app:
+        original = stamp(lookup(app, MARKER))
         staged = ".next" in inventory(app, MAX_BUILDS + 2)
         active, known, attempts = current = versions(app, staging=staged)
         require({expected, requested} <= known and active in (expected, requested))
@@ -357,6 +358,7 @@ def switch_status(parent_path, expected, requested):
         # Report only a consistent observation, without consuming a start,
         # completing a switch, clearing a strike or printing either digest.
         require(versions(app, staging=staged) == current)
+        require(stamp(lookup(app, MARKER)) == original)
         if staged:
             require(stamp(lookup(app, ".next")) == before)
         verify_location(parent_path, chain, app)

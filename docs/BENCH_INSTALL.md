@@ -222,9 +222,13 @@ python3 -I -B bench_install.py switch-status "$parent" "$first" "$second"
 
 For a rollback from the second build to the first, reverse the two digests. The check locks the parent and verifies every retained build twice. It leaves files and failed-start counts unchanged. Older kits can check each saved digest separately with `verify` and `status`.
 
+Use fully local storage for both the extracted kit and the installation. A change to file metadata during a check can trigger a refusal even if the contents look identical. Preserve the affected folder. Keep all integrity checks enabled.
+
 - `REQUESTED 0/3` means the requested build is selected. `BEFORE 0/3` means the original is selected. The count always belongs to the active build.
 - `BLOCKED` means the selected build has reached three failed starts. `INTERRUPTED BEFORE` means the original remains selected with a complete switch pending. Check the count even on an interrupted switch.
 - `REFUSED` gives no conclusion. Both builds must be present and intact, the digests must differ and the lock must be available. Preserve the folder and investigate privately if any check fails.
+
+For example, consider rolling back a blocked build. A failure before the selection changes can leave `BLOCKED BEFORE 3/3`. A failure after the change can leave `REQUESTED 0/3` because the rollback itself resets the count. Reading either result preserves it.
 
 This identifies the selection visible now. It cannot prove the previous command completed cleanly or that a disk write survived a power loss. Investigate the original failure and run `verify` and `status` for the selected digest before considering another action.
 

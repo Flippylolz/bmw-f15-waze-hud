@@ -813,7 +813,16 @@ def switch_results(base, first, second):
         def deny(*args, **kwargs):
             raise AssertionError("switch-status tried to modify the installation")
 
-        for after in (False, True):
+        # A committed rollback resets the counter even when the final sync
+        # fails. Reading a result must never reset a blocked build itself.
+        for after, attempts, expected in ((False, 0, "BEFORE 0/3"),
+                                          (False, 3, "BLOCKED BEFORE 3/3"),
+                                          (True, 3, "REQUESTED 0/3")):
+            if attempts and not after:
+                for _ in range(attempts):
+                    abrupt_start(parent, b, "reserved")
+            assert selected.read_bytes() == CODE["selector"](b, attempts)
+
             def fault(fd):
                 if stat.S_ISDIR(os.fstat(fd).st_mode) == after:
                     raise OSError("simulated sync refusal")
@@ -821,14 +830,12 @@ def switch_results(base, first, second):
 
             with patch.dict(SCOPE, os=Shim(fsync=fault)):
                 check("rollback", parent, a)
-            assert selected.read_bytes() == CODE["selector"](a if after else b, 0)
+            assert selected.read_bytes() == CODE["selector"](a if after else b, 0 if after else attempts)
             before = metadata()
             with patch.dict(SCOPE, os=Shim(replace=deny, unlink=deny, fsync=deny, mkdir=deny),
                             write=deny):
-                check("switch-status", parent, b, a,
-                      expect="REQUESTED 0/3" if after else "BEFORE 0/3")
-            check("switch-status", parent, b, a,
-                  expect="REQUESTED 0/3" if after else "BEFORE 0/3", cli=True)
+                check("switch-status", parent, b, a, expect=expected)
+            check("switch-status", parent, b, a, expect=expected, cli=True)
             assert metadata() == before
 
         # Model a selection changing between the two inventory reads.
@@ -843,6 +850,22 @@ def switch_results(base, first, second):
         with patch.dict(SCOPE, versions=changed):
             check("switch-status", parent, b, a)
         assert len(reads) == 2 and metadata() == before
+
+        # Refuse even a byte-identical replacement between observations.
+        original = selected.read_bytes()
+        replacement = parent / "replacement"
+        replacement.write_bytes(original)
+        replacement.chmod(0o600)
+
+        def exchanged(*args, **kwargs):
+            row = versions(*args, **kwargs)
+            if replacement.exists():
+                replacement.replace(selected)
+            return row
+
+        with patch.dict(SCOPE, versions=exchanged):
+            check("switch-status", parent, b, a)
+        assert not replacement.exists() and selected.read_bytes() == original
         abrupt_start(parent, a, "reserved")
         before = metadata()
         check("switch-status", parent, b, a, expect="REQUESTED 1/3")
