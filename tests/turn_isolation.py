@@ -40,7 +40,7 @@ def inspect(archive, background=False):
         (undefined if fields[-2] == "U" else defined).add(name)
     unexpected = undefined - defined - EXTERNAL
     if background:
-        expected = {"f15_instruction_read", "f15_pilot_open"}
+        expected = {"f15_instruction_read", "f15_pilot_open", "f15_background_recheck"}
         expected.update(name.replace("owner", "background") for name in OWNER_CALLS)
         if defined != expected or unexpected != OWNER_CALLS:
             raise SystemExit(f"Unexpected background API or dependencies {sorted(defined)} {sorted(unexpected)}")

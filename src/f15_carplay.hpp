@@ -185,7 +185,7 @@ class CarPlay {
   bool running=true, started=false, claimed=false, owner=false;
   bool acquiring=true, confirmed=false, paused=false, key_asked=false;
   Delivery display_result=Delivery::Waiting;
-  uint32_t generation=0;
+  uint32_t generation=0, claim_flags=0;
   unsigned key_tries=0;
   uint64_t clock=0, opened=0, observed=0, watermark=0, last_picture=0, last_key=0, tried=0;
 
@@ -265,7 +265,7 @@ class CarPlay {
       if (ev.area!=CHS_AREA_MAP) continue;
       if (ev.type==CHS_EV_PREEMPTED) return Delivery::Yielded;
       if (ev.type==CHS_EV_OWNED || ev.type==CHS_EV_RESUMED) {
-        if (!claimed || !our_name(ev.app)) return Delivery::Yielded;
+        if (!claimed || (ev.detail & CHS_EVD_OVERLAY) || !our_name(ev.app)) return Delivery::Yielded;
         owner=true;
       }
       if (ev.type==CHS_EV_BITMAP_FREE) paused=false;
@@ -324,9 +324,12 @@ class CarPlay {
     if (r==CHS_E_PENDING && acquiring) return Delivery::Negotiating;
     if (r!=CHS_OK) return finish(Delivery::Rejected,F15_REASON_FAILURE);
     cfg=negotiate(caps,info,request,enabled);
-    if (cfg.state!=State::Ready || (started && generation!=caps.generation))
+    // Keep an ordinary, exclusive bitmap claim. Older services expect zero flags.
+    const uint32_t flags=(caps.features & CHS_FEAT_OVERLAY) ? CHS_CLAIM_NO_OVERLAY : 0;
+    if (cfg.state!=State::Ready || (started && (generation!=caps.generation || claim_flags!=flags)))
       return finish(Delivery::Yielded);
     if (started) return verify_plan();
+    claim_flags=flags;
     if (codec) {
       stage=F15_STAGE_DECODE;
       decoder=codec->open();
@@ -415,7 +418,7 @@ class CarPlay {
     if (!s.claimed) {
       // The service arbitrates fresh content. Waiting for OWNED before
       // sending the first card would deadlock an otherwise free area.
-      r=s.hud.claim(s.client,CHS_DISPLAY_HUD,CHS_AREA_MAP,CHS_KIND_BITMAP,0);
+      r=s.hud.claim(s.client,CHS_DISPLAY_HUD,CHS_AREA_MAP,CHS_KIND_BITMAP,s.claim_flags);
       s.claimed=r==CHS_OK;
       if (s.claimed && !s.display_ready()) return -1;
     }

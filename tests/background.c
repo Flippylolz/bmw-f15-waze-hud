@@ -237,6 +237,69 @@ static void pair(uint64_t ms, uint32_t direction, uint32_t metres) {
     assert(f15_background_pending(&session).revision == report.revision);
 }
 
+static void recheck_after_take(uint32_t source) {
+    open_feed(source);
+    pair(10, F15_MANEUVER_RIGHT, 40);
+    const f15_background_ticket staged = f15_background_pending(&session);
+    monitor(313);
+    assert(!f15_background_recheck(NULL, 313, &watch, staged));
+    assert(!f15_background_recheck(&session, 313, &watch, staged)); /* not taken */
+    const uint64_t deadline = take(315).display.expires_ms;
+    for (unsigned field = 0; field < 7; ++field) {
+        f15_background_ticket old = staged;
+        switch (field) {
+            case 0: old.revision = 0; break;
+            case 1: old.revision++; break;
+            case 2: old.binding++; break;
+            case 3: old.layout++; break;
+            case 4: old.session++; break;
+            case 5: old.generation++; break;
+            case 6: old.destination++; break;
+        }
+        /* A retired reply, even with no watch, cannot stop the successor. */
+        assert(!f15_background_recheck(&session, 9999, NULL, old));
+        monitor(320 + field);
+        assert(f15_background_recheck(&session, 320 + field, &watch, staged) == deadline);
+    }
+    observe(620, F15_MANEUVER_RIGHT, 40);
+    assert(!push(620).display.clear);
+    const f15_background_ticket newer = f15_background_pending(&session);
+    assert(newer.revision && newer.revision != staged.revision);
+    monitor(625);
+    assert(!f15_background_recheck(&session, 625, &watch, staged));
+    assert(!f15_background_recheck(&session, 625, &watch, newer)); /* previous expiry */
+    const uint64_t next = take(630).display.expires_ms;
+    assert(next > deadline);
+    monitor(next - 1);
+    assert(f15_background_recheck(&session, next - 1, &watch, newer) == next);
+    monitor(next);
+    assert(!f15_background_recheck(&session, next, &watch, newer));
+    monitor(next + 1);
+    assert(!f15_background_recheck(&session, next + 1, &watch, newer));
+    terminated(f15_background_stop(&session, F15_READ_END), F15_READ_END);
+    assert(!f15_background_recheck(&session, next + 2, NULL, newer));
+
+    for (unsigned fault = 0; fault < 6; ++fault) {
+        open_feed(source);
+        pair(10, F15_MANEUVER_RIGHT, 40);
+        const f15_background_ticket id = f15_background_pending(&session);
+        take(315);
+        monitor(330);
+        if (fault == 0) watch.bmw.speed = 0;
+        if (fault == 1) watch.bmw.signs = 0;
+        if (fault == 2) watch.bmw.regions.signs.top--;
+        if (fault == 3) watch.display.owner.priority = F15_MANEUVER_WARNING;
+        if (fault == 4) watch.display.step++;
+        assert(!f15_background_recheck(&session, 330, fault == 5 ? NULL : &watch, id));
+        assert(!memcmp(session.owner.consumer.surface, blank, F15_READ_BYTES));
+        monitor(340);
+        assert(!f15_background_recheck(&session, 340, &watch, id));
+        if (fault == 4)
+            terminated(f15_background_stop(&session, F15_READ_END), F15_READ_END);
+        else assert(!session.binding);
+    }
+}
+
 static void route(uint32_t source) {
     open_feed(source);
     /* Right 40 m, then a confirmed U-turn while the main screen is
@@ -530,6 +593,33 @@ static void priority_time(uint32_t source) {
     }
 }
 
+/* A warning may take the guidance space in the same display sample as
+   a new speed-limit sign. The newest phone sample can still be valid.
+   The pending and visible cues must both yield before the next write. */
+static void warning_transition(uint32_t source) {
+    for (unsigned before = 0; before < 2; ++before)
+        for (unsigned after = 0; after < 2; ++after)
+            for (unsigned point = 0; point < 3; ++point) {
+                open_feed(source);
+                watch.bmw.signs = before ? F15_BMW_VISIBLE : F15_BMW_SIGNS_RESERVED;
+                pair(10, F15_MANEUVER_RIGHT, 40);
+                take(315);
+                observe(350, F15_MANEUVER_RIGHT, 40);
+                assert(!push(350).display.clear);
+                const f15_background_ticket t = f15_background_pending(&session);
+                assert(t.revision && session.owner.consumer.queued_until);
+                observe(370, F15_MANEUVER_RIGHT, 40);
+                watch.display.owner.priority = F15_MANEUVER_WARNING;
+                watch.bmw.signs = after ? F15_BMW_VISIBLE : F15_BMW_SIGNS_RESERVED;
+                if (!point) terminated(push(370), F15_READ_YIELD);
+                if (point == 1) terminated(f15_background_tick(&session, 370, &watch), F15_READ_YIELD);
+                if (point == 2) terminated(f15_background_take(&session, 370, &watch, t), F15_READ_YIELD);
+                watch.display.owner.priority = F15_MANEUVER_AVAILABLE;
+                monitor(380);
+                terminated(f15_background_take(&session, 380, &watch, t), F15_READ_CLOSED);
+            }
+}
+
 static void delayed_take(uint32_t source) {
     open_feed(source);
     pair(10, F15_MANEUVER_RIGHT, 40);
@@ -699,6 +789,8 @@ static void rejection(void) {
 
 int main(void) {
     pilot();
+    recheck_after_take(F15_BG_MANEUVER);
+    recheck_after_take(F15_BG_INSTRUCTION);
     route(F15_BG_MANEUVER);
     route(F15_BG_INSTRUCTION);
     layout_changes(F15_BG_MANEUVER);
@@ -713,6 +805,8 @@ int main(void) {
     covered_digit();
     priority_time(F15_BG_MANEUVER);
     priority_time(F15_BG_INSTRUCTION);
+    warning_transition(F15_BG_MANEUVER);
+    warning_transition(F15_BG_INSTRUCTION);
     changing_distance(F15_BG_INSTRUCTION);
     changing_distance(F15_BG_MANEUVER);
     rejection();

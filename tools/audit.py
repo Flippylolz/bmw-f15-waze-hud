@@ -9,7 +9,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 VENDOR = ROOT / "vendor"
-PATCH = ROOT / "patches" / "clusterhud-v0.5.17-host.patch"
+PATCH = ROOT / "patches" / "clusterhud-v0.5.21-host.patch"
 PATCHES = {"clusterhud": PATCH, "ftojke": ROOT / "patches" / "ftojke-rc7-row-offset.patch"}
 # These imports require manual review. Keep them outside refresh.CHANNELS.
 MANUAL = ("f15", "ftojke")

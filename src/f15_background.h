@@ -61,7 +61,7 @@ typedef struct {
     uint32_t source, app, units;
     uint32_t width, height, dark;
     f15_background_target target;
-    f15_hud_protection bmw;   /* fresh with priority on push, tick and take */
+    f15_hud_protection bmw;   /* fresh on push, tick, take and recheck */
 } f15_background_watch;
 
 /* One original event at observed_ms. Preserve its strictly increasing
@@ -95,7 +95,8 @@ typedef struct {
 
 /* Keep the original value alongside each callback. Never recreate it
    from the latest readback. A zero revision means no eligible picture.
-   The ticket is single use. Discard it on a newer push, step change,
+   A ticket can be taken only once. Keep its identity with the submitted
+   picture for rechecks only. Discard it on a newer push, step change,
    its own expiry or stop. Taking a superseded ticket ends the subscription.
    A timer cannot make a picture ready. */
 typedef struct {
@@ -127,6 +128,15 @@ f15_provider_result f15_background_push(f15_background *, uint64_t now_ms,
    original expiry before display and erase independently by wake_ms. */
 f15_provider_result f15_background_take(f15_background *, uint64_t now_ms,
         const f15_background_watch *, f15_background_ticket);
+/* Recheck a submitted picture immediately before a delayed presentation
+   and on every display change. Supply its original ticket and a new watch.
+   The return value must equal the original nonzero expiry. Otherwise drop
+   this work and withdraw only its own picture, never a successor's.
+   No pixels, new permission or extra time are granted. A late callback
+   for a previous picture cannot update the new picture's monitor. Keep
+   ticking the active owner independently, even without callbacks. */
+uint64_t f15_background_recheck(f15_background *, uint64_t now_ms,
+        const f15_background_watch *, f15_background_ticket issued);
 f15_provider_result f15_background_tick(f15_background *, uint64_t now_ms,
         const f15_background_watch *);
 f15_provider_result f15_background_stop(f15_background *, uint32_t reason);

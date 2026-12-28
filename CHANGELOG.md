@@ -1,5 +1,14 @@
 # Change log
 
+## Display service update for the F15 simulator · 2026-12-28
+
+- Added `f15_background_recheck` to verify BMW speed and sign visibility again before a delayed picture appears. The simulated display leaves unrelated bars untouched through setup and removal. [256 handoff cases](docs/VERIFICATION.md) include late cancellation, priority changes and a sign area that moves. The test service also refuses conflicting saved bar, text and buffer assignments.
+- Ported the [F15 host patch](docs/UPSTREAMS.md#display-service-review) to clusterhud 0.5.21. The simulator checks the selected profile before interpreting a bitmap. Another profile can have the same size and format.
+- Yield to overlays and request an exclusive bitmap where supported. Preserve the F15's single-segment limit and check display ownership during late replies and withdrawal.
+- Cancel queued simulated switches on withdrawal. Require exact replies, expire the previous card during a stalled replacement, and stop using the test connection if a reply can no longer be attributed to one picture. Added dedicated regressions for handoff, claim changes and delayed responses.
+- Check 24 combinations of speed-limit sign changes and warning priority while an arrow is visible and its replacement is pending. Ending the warning cannot bring the old picture back.
+- Distribute the complete upstream contributor notice in the source checkout, cockpit and Mac bench kit. There is no vehicle transport or installation change in this update.
+
 ## Independent Instruction Card and BMW display protection · 2026-12-28
 
 - The [phone check](docs/INSTRUCTION_CARD.md) observed Waze Stop and restart behind Spotify in the simulator. The next turn changed. Current-turn progress within one trip is still unverified.

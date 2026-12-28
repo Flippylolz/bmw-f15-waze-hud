@@ -22,7 +22,7 @@ static int bmp_unanswered(struct most_ctx *c, struct most_term *t);
 static void bmp_clear_calls(struct most_ctx *c, struct most_term *t, uint8_t area);
 static uint8_t tone_colour(struct most_ctx *c, const struct chs_profile_display *pd, uint8_t tone)
 {
-  return chs_profile_tone(pd, tone, c->night);
+  return most_tone(c, pd, tone, c->night);
 }
 static uint8_t colour_of(struct most_ctx *c, const struct chs_profile_display *pd, const struct chs_draw_poly *p)
 {
@@ -61,6 +61,19 @@ static void switch_vis(struct most_ctx *c, struct most_term *t, uint16_t hide, u
   term_call(c, t, F_SWITCHVIS, d, 4, MOST_TX_TERM, 0);
 }
 
+/* Frame 3 shown or hidden. CHS_QUIRK_FRAME_SWITCH (Rolls-Royce NBT, clusterhud-service issue 4): the unit shows frame 3 only when
+ * frame 1 is switched to it (20E 0001 0003) and back (20E 0003 0001); SetVisibility on frame 3 alone shows nothing there. */
+static void frame3_vis(struct most_ctx *c, struct most_term *t, uint8_t on)
+{
+  if (c->prof && (c->prof->quirks & CHS_QUIRK_FRAME_SWITCH) && t->map.frame && t->names.frame3) {
+    if (on && !t->f3_switched) switch_vis(c, t, t->map.frame, t->names.frame3);
+    else if (!on && t->f3_switched) switch_vis(c, t, t->names.frame3, t->map.frame);
+    t->f3_switched = on;
+    return;
+  }
+  call_hb(c, t, F_SETVIS, t->names.frame3, on);
+}
+
 /* ---- texts --------------------------------------------------------------------------------------------------------------- */
 /* 1.3.9 (issue #26: Chinese street names showed as "?????" on a 6WB cluster and its HUD): which coding a 6WB text goes in when it
  * does not fit ISO-8859-15: UTF-16 first (the 6WA's and the MINI's own coding, which showed Cyrillic there), then UTF-8 if the
@@ -88,6 +101,15 @@ static uint32_t cluster_char(struct most_ctx *c, uint32_t ch, int dist)
   if (ch == 0x2018 || ch == 0x2019 || ch == 0x201a || ch == 0x2032) return '\'';
   if (ch == 0x201c || ch == 0x201d || ch == 0x201e || ch == 0xab || ch == 0xbb) return '"';
   if (ch == 0x2026) return '.';
+  if (c->set6wb) {
+    /* symbols the 6WB's font lacks (a '?' on the cluster and the HUD, seen in one F33 LCI) as ones it has: the beamed notes, the
+     * pointer, the bent arrows as plain ones. Shown as they are: middle dots (U+00B7, U+318D, U+2219, U+2022), notes U+2669 U+266A
+     * U+266C, triangles U+25B6 U+25B7, arrows U+2190..U+2197. */
+    if (ch == 0x266b) return 0x266c;
+    if (ch == 0x25ba) return 0x25b6;
+    if (ch == 0x21b0 || ch == 0x21b6) return 0x2190;
+    if (ch == 0x21b1) return 0x2192;
+  }
   return ch;
 }
 
@@ -96,7 +118,7 @@ static void set_text(struct most_ctx *c, struct most_term *t, uint16_t h, const 
 {
   const struct chs_profile_display *pd = most_pd(c, t);
   uint32_t cp[32], k = 0, i;
-  int latin = 1, hangul = 0, enc;
+  int latin = 1, hangul = 0, enc, rom;
   uint8_t d[2 + 1 + 32 * 3 + 2]; /* the most a text takes: 32 characters of three UTF-8 bytes */
   uint32_t n = 0;
   const uint8_t *q = (const uint8_t *)s;
@@ -122,10 +144,12 @@ static void set_text(struct most_ctx *c, struct most_term *t, uint16_t h, const 
     cp[k++] = ch;
   }
   /* which coding: Hangul is the one thing that is not Latin and is romanised (switch roman, or after a refusal), so with roman on it
-   * does not count against ISO-8859-15 */
+   * does not count against ISO-8859-15. The 6WB HUD's distance and unit cells show Hangul as '?' (its street cell shows it; seen in
+   * one F33 LCI): Hangul there is always romanised. */
+  rom = t->roman || (term_is_6wb_hud(c, t) && (h == t->map.dist || h == t->map.unit));
   for (i = 0; i < k; i++)
     if (is_hangul(cp[i])) hangul = 1;
-  if (t->roman && hangul) {
+  if (rom && hangul) {
     latin = 1;
     for (i = 0; i < k; i++)
       if (!is_hangul(cp[i]) && cp[i] > 0xff && cp[i] != 0x20ac) latin = 0;
@@ -163,7 +187,7 @@ static void set_text(struct most_ctx *c, struct most_term *t, uint16_t h, const 
       }
     }
     u8[m] = 0;
-    r = chs_text_encode2(u8, (uint8_t)(enc == ENC16 ? 0 : enc == ENC8 ? 2 : 1), t->roman ? CHS_TEXT_ROMAN : 0, tb, sizeof tb);
+    r = chs_text_encode2(u8, (uint8_t)(enc == ENC16 ? 0 : enc == ENC8 ? 2 : 1), rom ? CHS_TEXT_ROMAN : 0, tb, sizeof tb);
     while (r > 0 && o < (uint32_t)r) {
       uint32_t step = enc == ENC16 ? 2 : enc == ENC8 ? (tb[o] < 0x80 ? 1u : tb[o] < 0xe0 ? 2u : 3u) : 1u;
       if (chars == 32) break;
@@ -179,6 +203,16 @@ static void set_text(struct most_ctx *c, struct most_term *t, uint16_t h, const 
   d[n++] = 0;
   if (enc == ENC16) d[n++] = 0;
   if (pd && pd->text_coding == 1 && enc != ENCLAT) t->wide_ms = most_now(c) | 1u;
+  if (term_is_6wb_hud(c, t) && !t->c07_sent) {
+    /* The 6WB HUD's distance and unit showed shifted right, against the arrow, after every ignition, until a C07 00 26 00 17 02 and
+     * the texts written after it (the BMW speed camera warning sends the same C07; seen in one F33 LCI). So before this terminal's
+     * first text of the connection, and before the texts of a route's first picture (draw_full), that C07 goes first. Never during
+     * a warning: the display is BMW's then and nothing is sent (factory.c). */
+    static const uint8_t c07[5] = { 0x00, 0x26, 0x00, 0x17, 0x02 };
+    t->c07_sent = 1;
+    term_call(c, t, F_SCREEN, c07, 5, MOST_TX_TERM, 0);
+    most_log(c, 2, "most: 82/02 C07 00 26 00 17 02 before the texts (the 6WB HUD's text shift)");
+  }
   term_call(c, t, F_SETTEXT, d, n, MOST_TX_TERM, 0);
 }
 
@@ -395,14 +429,26 @@ static uint32_t key_of(struct most_ctx *c, const struct chs_profile_display *pd,
   return h;
 }
 
-/* one picture into buffer buf (emptied first), in the drawing's order; the fill colour as the BMW navigation sets it first */
-static void draw_picture(struct most_ctx *c, struct most_term *t, uint16_t buf, const struct chs_drawing *dr)
+/* the lane band (switch lane_cells): a polygon all of whose points lie at or below `band` goes to the lane cells, not the picture */
+static int in_band(const struct chs_drawing *dr, const struct chs_draw_poly *p, int band)
+{
+  unsigned j;
+  if (band < 0 || p->first + p->n > dr->n_pt) return 0;
+  for (j = 0; j < p->n; j++)
+    if (dr->pt[p->first + j].y < band) return 0;
+  return p->n > 0;
+}
+
+/* one picture into buffer buf (emptied first), in the drawing's order; the fill colour as the BMW navigation sets it first. With a
+ * lane band (band >= 0): lanes 0 draws the polygons above it, lanes 1 those in it, moved by (dx, dy) into the lane cell */
+static void draw_polys(struct most_ctx *c, struct most_term *t, uint16_t buf, const struct chs_drawing *dr, int band, int lanes,
+                       int dx, int dy)
 {
   const struct chs_profile_display *pd = most_pd(c, t);
   uint8_t cur = tone_colour(c, pd, CHS_TONE_ROUTE), lcur = 0xFF, lines = 0;
-  unsigned i, j, maxp = most_poly_points(c, t);
+  unsigned i, j, maxp = most_poly_points(c, t), idx = 0;
   for (i = 0; i < dr->n_poly; i++)
-    if (!(dr->poly[i].flags & CHS_DRAW_FILLED)) lines = 1;
+    if (!(dr->poly[i].flags & CHS_DRAW_FILLED) && in_band(dr, &dr->poly[i], band) == lanes) lines = 1;
   call_h(c, t, F_REMOVEALL, buf);
   call_hb(c, t, F_LINEWIDTH, buf, lines ? LINE_WIDTH : 0);
   call_hb(c, t, F_FILLCOLOR, buf, cur);
@@ -412,6 +458,7 @@ static void draw_picture(struct most_ctx *c, struct most_term *t, uint16_t buf, 
     unsigned k = p->n, first = p->first, line = !(p->flags & CHS_DRAW_FILLED), close;
     uint8_t col = colour_of(c, pd, p);
     if (k < 3 || k > 98 || first + k > dr->n_pt) continue;
+    if (in_band(dr, p, band) != lanes) continue;
     if (line && col != lcur && !(c->prof->quirks & CHS_QUIRK_KIND2_GREY)) { /* KIND2_GREY (6WB): kind 2 is always grey, the line
                                                                                * colour would change nothing: not sent (0.5.11) */
       lcur = col;
@@ -423,16 +470,62 @@ static void draw_picture(struct most_ctx *c, struct most_term *t, uint16_t buf, 
     /* a line is closed by its first point again (1.5.1's outlines), where that point still fits the unit's limit */
     close = line && k + 1 <= maxp ? 1u : 0u;
     be16(d, buf);
-    be16(d + 2, (uint16_t)i);
+    be16(d + 2, (uint16_t)(band < 0 ? i : idx));
+    idx++;
     d[4] = line ? KIND_LINE : KIND_FILLED;
     d[5] = (uint8_t)(k + close);
     for (j = 0; j < k + close; j++) {
       const struct chs_pt *q = &dr->pt[first + (j < k ? j : 0)];
-      be16(d + 6 + 4 * j, (uint16_t)q->x);
-      be16(d + 8 + 4 * j, (uint16_t)q->y);
+      be16(d + 6 + 4 * j, (uint16_t)(q->x + dx));
+      be16(d + 8 + 4 * j, (uint16_t)(q->y + dy));
     }
     term_call(c, t, F_POLYGON, d, 6 + 4 * (k + close), MOST_TX_TERM, 0);
   }
+}
+
+static void draw_picture(struct most_ctx *c, struct most_term *t, uint16_t buf, const struct chs_drawing *dr, int band)
+{
+  draw_polys(c, t, buf, dr, band, 0, 0, 0);
+}
+
+/* the lane band's polygons into the lane cell not shown, which is then shown and the other hidden and emptied; no lanes: the cell
+ * shown is hidden and emptied (switch lane_cells; the 6WB's 0x23 / 0x24, the MINI's 9 / 10) */
+static void draw_lanes(struct most_ctx *c, struct most_term *t, const struct chs_drawing *dr, int band)
+{
+  const struct chs_profile_display *pd = most_pd(c, t);
+  const struct chs_profile_area *pa = pd ? &pd->area[CHS_AREA_GUIDANCE] : 0;
+  unsigned i, n = 0;
+  uint16_t next, other;
+  if (band < 0 || !pa) return;
+  for (i = 0; i < dr->n_poly; i++)
+    if (in_band(dr, &dr->poly[i], band)) n++;
+  if (!n) {
+    if (t->lane_vis) {
+      call_hb(c, t, F_SETVIS, t->lane_vis, 0);
+      call_h(c, t, F_REMOVEALL, t->lane_vis);
+      t->lane_vis = 0;
+    }
+    t->lane_n = 0;
+    return;
+  }
+  next = t->lane_vis == pa->lane_cell[0] ? pa->lane_cell[1] : pa->lane_cell[0];
+  other = next == pa->lane_cell[0] ? pa->lane_cell[1] : pa->lane_cell[0];
+  draw_polys(c, t, next, dr, band, 1, pa->lane_dx, pa->lane_dy);
+  call_hb(c, t, F_SETVIS, next, 1);
+  call_hb(c, t, F_SETVIS, other, 0);
+  if (t->lane_vis) call_h(c, t, F_REMOVEALL, other);
+  t->lane_vis = next;
+  t->lane_n = (uint8_t)(n > 255 ? 255 : n);
+}
+
+/* the first row of the lane band in the area's coordinates, -1 without one */
+static int band_of(struct most_ctx *c, struct most_term *t)
+{
+  uint16_t w, h;
+  uint8_t src, lr = most_lane_rows(c, t);
+  if (!lr) return -1;
+  most_buffer(c, t, &w, &h, &src);
+  return (int)h - lr;
 }
 
 /* The buffer now shown: SwitchVisibility [hide][show], as the navigation does on every family. Up to 0.5.10 a 6WB also got
@@ -497,11 +590,27 @@ static void set_bar(struct most_ctx *c, struct most_term *t, const struct chs_dr
   }
   if (!bh) return;
   if (want) {
+    /* bmw-6wb (seen in one F33 LCI): PotentiometerSetRange 0x229 sets the bar's scale and it stays until set again; a speed camera
+     * warning sets its own on the HUD (its start, 500 or 200) and left our values on that scale after it. So the range 0..500 goes
+     * every time our bar appears (last_bar < 0: also after a forget, which follows every cover), and the value on that scale. The
+     * drawing's bar is the share of the step still ahead (0..254), so it goes as 0..500. */
+    int range = c->set6wb || (c->mini && c->mini_bar); /* mini_bar: the same range call before the bar (it was missing in our F54 test) */
+    uint32_t v = range ? ((uint32_t)in->bar * 500u + 127u) / 254u : in->bar;
+    if (range && t->last_bar < 0) {
+      uint8_t r[18];
+      memset(r, 0, sizeof r);
+      be16(r, bh);
+      r[10] = (uint8_t)(500 >> 8); /* min i32 0 [3..6], its byte [7]; max i32 500 [8..11], its byte [12]; i32 1 [13..16], its byte [17] */
+      r[11] = (uint8_t)500;
+      r[16] = 1;
+      term_call(c, t, F_BARRANGE, r, 18, MOST_TX_TERM, 0);
+    }
     if (t->last_bar != in->bar) {
       uint8_t d[7];
       be16(d, bh);
-      d[2] = d[3] = d[4] = 0;
-      d[5] = in->bar;
+      d[2] = d[3] = 0;
+      d[4] = (uint8_t)(v >> 8);
+      d[5] = (uint8_t)v;
       d[6] = 2;
       term_call(c, t, F_BARVALUE, d, 7, MOST_TX_TERM, 0);
     }
@@ -512,21 +621,44 @@ static void set_bar(struct most_ctx *c, struct most_term *t, const struct chs_dr
   }
 }
 
+/* The 6WB's street field (nbtevo-carplay-advanced 1.5.5, its issues #73 and #81; graphics-unit firmware 004.000.002 and 007.003.005,
+ * run in HMIEmu with the NBT navigation option set). With the NBT instance set the street handle 0x1A is eight text widgets: one full
+ * width and seven that leave room on the left for a road icon in the slots 0x18 / 0x19 (Road_Icon_11_1 / _2), the last of them
+ * right-aligned. The slots alone choose the widget: showing one picks the first widget that clears the picture, hiding one picks the
+ * full width, and every SetText goes into the widget picked last. A road icon the BMW navigation left shown put the street into the
+ * narrow right-aligned widget, which cut its beginning off. So both slots are hidden before every picture's street. Only on a 6WB
+ * whose street is 0x1A: another instance set's icons are not known. Never while a C05 picture of ours is up (draw_full calls it only
+ * without bmp_up): the strip's own pictures (strip-6wb) live in these slots, and covers_street empties the street for them. */
+static void road_icons_off(struct most_ctx *c, struct most_term *t)
+{
+  if (!c->set6wb || t->map.street != 0x1A) return;
+  call_hb(c, t, F_SETVIS, 0x18, 0);
+  call_hb(c, t, F_SETVIS, 0x19, 0);
+  if (!t->icons_said) {
+    t->icons_said = 1;
+    most_log(c, 1, "most: 82/%02x 6WB road icons 0x18 / 0x19 hidden before the street (the full-width street field)", t->inst);
+  }
+}
+
 /* A whole picture: into the hidden buffer, shown, the old one emptied, the texts, the frame (1.5.2 drawManeuver's order). */
 static void draw_full(struct most_ctx *c, struct most_term *t, const struct chs_drawing *fitted, const struct chs_drawing *in)
 {
   uint16_t hidden = other_buf(t, t->visible);
   unsigned i;
-  draw_picture(c, t, hidden, fitted);
+  int band = band_of(c, t);
+  draw_picture(c, t, hidden, fitted, band);
   show_buf(c, t, t->visible, hidden);
   call_h(c, t, F_REMOVEALL, t->visible);
   t->visible = hidden;
+  draw_lanes(c, t, fitted, band);
   if (t->fresh) {
     for (i = 0; i < 3; i++) call_hb(c, t, F_SETVIS, *text_handle(t, i), 1);
     t->fresh = 0;
+    t->c07_sent = 0; /* a route's first picture: the 6WB HUD's C07 again before its texts (set_text), which all go now */
   }
   /* the texts that changed (all of them after a clear, a forget or a redraw: last_text is emptied there). 1.5.2 set all three with
    * every new maneuver; a drawing that only changes its look (an app's fill or blink) leaves them alone */
+  if (!bmp_up(t)) road_icons_off(c, t);
   for (i = 0; i < 3; i++) {
     const char *s = text_of(in, (uint8_t)(CHS_TEXT_ROAD + i));
     if (bmp_up(t)) break; /* no text while a C05 picture is up or going out (0.5.14): they would queue between its pictures; sent when it goes */
@@ -547,7 +679,20 @@ static void draw_full(struct most_ctx *c, struct most_term *t, const struct chs_
  * when the map goes. */
 static int map_holds_frames(const struct most_ctx *c, const struct most_term *t)
 {
-  return c->prof && (c->prof->quirks & CHS_QUIRK_FRAMES_EXCL) && t->bmp_shown[CHS_AREA_MAP];
+  if (!c->prof) return 0;
+  if (c->prof->quirks & CHS_QUIRK_PIC_HIDES_GUIDANCE) /* MINI F5x HUD (0.5.19): any picture on 0x13 lies over the frame */
+    return t->bmp_shown[CHS_AREA_SIDE] || t->bmp_shown[CHS_AREA_MAP];
+  return (c->prof->quirks & CHS_QUIRK_FRAMES_EXCL) && t->bmp_shown[CHS_AREA_MAP];
+}
+
+/* A picture of this area hides the guidance frame while it is up: the map on MINI digital (its frames exclude each other), any picture
+ * on the MINI F5x HUD (its surface 0x13 lies over the frame; the frame's arrow and texts are not updated under it and showed, out
+ * of date, whenever the picture went for a moment). */
+static int pic_hides_guidance(const struct most_ctx *c, uint8_t area)
+{
+  if (!c->prof) return 0;
+  if (c->prof->quirks & CHS_QUIRK_PIC_HIDES_GUIDANCE) return area == CHS_AREA_SIDE || area == CHS_AREA_MAP;
+  return area == CHS_AREA_MAP && (c->prof->quirks & CHS_QUIRK_FRAMES_EXCL);
 }
 
 static void guidance_frame_off(struct most_ctx *c, struct most_term *t)
@@ -559,7 +704,7 @@ static void guidance_frame_off(struct most_ctx *c, struct most_term *t)
   t->last_key = 0xFFFFFFFFu;
   t->last_text[0][0] = t->last_text[1][0] = t->last_text[2][0] = 1;
   t->last_text[0][1] = t->last_text[1][1] = t->last_text[2][1] = 0;
-  most_log(c, 1, "most: 82/%02x guidance frame hidden: the map holds the cluster's top frame", t->inst);
+  most_log(c, 1, "most: 82/%02x guidance frame hidden while a picture is up", t->inst);
 }
 
 /* The kept GUIDANCE drawing onto the terminal: fitted again (the transmission type may have changed its limits), the whole picture
@@ -626,6 +771,11 @@ void draw_clear(struct most_ctx *c, struct most_term *t)
   set_text(c, t, t->map.unit, "");
   call_hb(c, t, F_SETVIS, t->map.street, 0);
   if (bh && t->last_bar != -1) call_hb(c, t, F_SETVIS, bh, 0);
+  if (t->lane_vis) {
+    call_hb(c, t, F_SETVIS, t->lane_vis, 0);
+    call_h(c, t, F_REMOVEALL, t->lane_vis);
+    t->lane_vis = 0;
+  }
   term_end_group(t);
   t->shown = 0;
   t->fresh = 1;
@@ -647,6 +797,7 @@ void draw_forget(struct most_ctx *c, struct most_term *t)
   t->last_key = 0xFFFFFFFFu;
   t->last_bar = -2; /* not known: what BMW's navigation left */
   t->bars_hid = 0;
+  t->lane_vis = 0;
   t->side_shown = 0;
   t->last_text[0][0] = t->last_text[1][0] = t->last_text[2][0] = 1; /* not known: sent with the next picture */
   t->last_text[0][1] = t->last_text[1][1] = t->last_text[2][1] = 0;
@@ -654,8 +805,16 @@ void draw_forget(struct most_ctx *c, struct most_term *t)
   t->layer_shown = 0;
   t->swap_up = 0;
   t->swap_texts = 0;
+  t->street_off = 0;
   t->dl_ok = 0;
   t->bs.active = 0;
+#ifdef CHS_F15_LAB
+  if (t->bs.f15) {
+    term_cancel_lab(t);
+    t->lab_frame = 0;
+    t->dirty = 0; /* lost authority cannot authorize a later clear */
+  }
+#endif
   term_drop_queue(t);
 }
 
@@ -665,7 +824,7 @@ static void side_send(struct most_ctx *c, struct most_term *t, const char *const
 {
   unsigned i;
   if (!t->side_shown) {
-    call_hb(c, t, F_SETVIS, t->names.frame3, 1);
+    frame3_vis(c, t, 1);
     for (i = 0; i < 2; i++) call_hb(c, t, F_SETVIS, t->names.side[i], 1);
   }
   for (i = 0; i < 2; i++) {
@@ -685,7 +844,7 @@ void draw_side_clear(struct most_ctx *c, struct most_term *t)
   if (!t->side_shown && !t->dirty) return;
   for (i = 0; i < 2; i++) set_text(c, t, t->names.side[i], "");
   for (i = 0; i < 2; i++) call_hb(c, t, F_SETVIS, t->names.side[i], 0);
-  if (!t->bmp_shown[CHS_AREA_SIDE] && !t->bmp_shown[CHS_AREA_MAP]) call_hb(c, t, F_SETVIS, t->names.frame3, 0);
+  if (!t->bmp_shown[CHS_AREA_SIDE] && !t->bmp_shown[CHS_AREA_MAP]) frame3_vis(c, t, 0);
   term_end_group(t);
   t->side_shown = 0;
   t->side_line[0][0] = t->side_line[1][0] = 0;
@@ -753,22 +912,70 @@ uint16_t draw_refresh_ms(struct most_ctx *c, struct most_term *t, uint8_t area)
 }
 
 #ifdef CHS_F15_LAB
+/* A learned control can alias a frame or picture even when the profile
+ * still names the expected pair. Check again before any delayed call. */
+static int f15_controls_separate(struct most_ctx *c, struct most_term *t)
+{
+  const struct most_map *m = &t->map;
+  const uint16_t controls[] = {m->street, m->dist, m->unit, m->bufA, m->bufB,
+                               m->bar ? m->bar : most_bar_handle(c, t)};
+  for (unsigned i = 0; i < sizeof controls / sizeof controls[0]; ++i) {
+    uint16_t h = controls[i];
+    if (h == 1 || h == 3 || h == 21 || h == 22) return 0;
+  }
+  return 1;
+}
+
 /* Revalidate the negotiated layout when the simulated reply arrives.
  * A display can change hands between staging and acknowledgement. */
-static int f15_layout(const struct most_ctx *c, const struct most_term *t, uint8_t area)
+static int f15_layout(struct most_ctx *c, struct most_term *t, uint8_t area)
 {
-  return c->prof && chs_seq(c->prof->family, "bmw-f15-6wa") &&
+  return f15_profile(c) &&
          t->disp == CHS_DISPLAY_HUD && t->inst == 0 && area == CHS_AREA_MAP &&
-         t->map.frame == 1 && t->names.jv[0] == 21 && t->names.jv[1] == 22 && t->names.frame3 == 3;
+         !c->prof->display[CHS_DISPLAY_HUD].area[CHS_AREA_MAP].bmp.surface &&
+         t->map.frame == 1 && t->names.jv[0] == 21 && t->names.jv[1] == 22 && t->names.frame3 == 3 &&
+         (!t->swap_up || t->swap_up == 21 || t->swap_up == 22) &&
+         f15_controls_separate(c, t);
+}
+
+static int bmp_surface_taken(struct most_ctx *, struct most_term *, uint8_t);
+
+int draw_lab_current(struct most_ctx *c, struct most_term *t)
+{
+  return f15_layout(c, t, t->bs.area) && ready(c, t) &&
+         c->link->attached && c->link->registry && c->link->self == t->lab_self &&
+         t->host == t->lab_peer && c->link->host_of[0] == t->lab_peer &&
+         !factory_of(c, t) && !t->cover_ms && !t->shown && !t->have_d && !t->side_shown &&
+         !bmp_surface_taken(c, t, CHS_AREA_MAP);
+}
+
+int draw_lab_expired(struct most_term *t, uint32_t now)
+{
+  return chs_since(now, t->bs.start_ms) >= 1200 ||
+         (t->lab_visible && chs_since(now, t->lab_visible_ms) >= 1200);
 }
 #endif
 
 /* every tick: redraws the terminal owes (a type change, learnt handles, a refused coding, factory output over, day / night), and the
  * drawing that waited for the previous one to go out */
+static void bmp_show(struct most_ctx *c, struct most_term *t);
+
 void draw_step(struct most_ctx *c, struct most_term *t)
 {
   uint32_t now = most_now(c);
   if (t->disp >= CHS_DISPLAYS) return;
+#ifdef CHS_F15_LAB
+  if (t->bs.f15 && t->bmp_shown[CHS_AREA_MAP]) {
+    if (!draw_lab_current(c, t)) {
+      draw_forget(c, t);
+      return;
+    }
+    if (draw_lab_expired(t, now)) {
+      draw_bitmap_clear(c, t, CHS_AREA_MAP);
+      return;
+    }
+  }
+#endif
   term_take_learnt(c, t);
   if (t->text_redo) { /* a wide text refused (1.3.9): the texts again in the next coding */
     t->text_redo = 0;
@@ -784,6 +991,13 @@ void draw_step(struct most_ctx *c, struct most_term *t)
       !t->shown && !factory_of(c, t) && t->tx_state != TXS_FAILED)
     measure_start(c, t);
   measure_step(c, t);
+  if (t->bs.active == 2 && t->bs.show_wait && term_idle(t) && !bmp_unanswered(c, t)) {
+    /* show_answered (the 6WB cluster's strip): a SetVisibility that reached the slot before its last segment was carried out left the
+     * picture hidden until the frame was drawn again for another reason (HMIEmu, units 004.000.002) */
+    t->bs.show_wait = 0;
+    if (t->bs.taken || !t->c05_each) bmp_show(c, t);
+    term_end_group(t);
+  }
   if (t->bs.active == 2 && term_idle(t) && !bmp_unanswered(c, t)) { /* the picture is out and answered: its figures for bitmap_probe */
     uint32_t sent = (uint32_t)t->bs.segs + (t->bs.tail ? 1u : 0u);
     t->bs.active = 0;
@@ -793,17 +1007,18 @@ void draw_step(struct most_ctx *c, struct most_term *t)
     if (t->bs.taken >= sent) t->c05_each = 1;
     if (!t->bs.taken && sent) t->c05_silent = 1; /* answered none: the next pictures' last segments do not wait */
 #ifdef CHS_F15_LAB
-    if (t->bs.fmt == 1) {
+    if (t->bs.f15) {
       /* A queued picture is not evidence that the unit accepted it. Only
          an exact, timely simulated reply permits the visibility change. */
       t->bmp_redo = t->bmp_redo_lost = 0;
       if (!t->bs.lost && sent == 1 && t->bs.taken == 1 && t->bs.flags == 2 &&
-          f15_layout(c, t, t->bs.area) && t->bmp_shown[CHS_AREA_MAP] && !t->bmp_clear_due &&
-          !factory_of(c, t) && ready(c, t) && chs_since(now, t->bs.start_ms) < 1200 &&
+          t->bmp_shown[CHS_AREA_MAP] && !t->bmp_clear_due &&
           t->bs.surf == (t->swap_up == 21 ? 22 : 21)) {
         /* No verified F15 side widgets. Never switch using the 6WA fallback. */
+        t->lab_scope = LAB_PAINT;
         switch_vis(c, t, t->swap_up ? t->swap_up : t->names.jv[1], t->bs.surf);
         if (!t->swap_up) switch_vis(c, t, t->map.frame, t->names.frame3);
+        t->lab_scope = 0;
         t->bs.calls += t->swap_up ? 1u : 2u;
         t->swap_up = t->bs.surf;
         term_end_group(t);
@@ -950,10 +1165,45 @@ static int bmp_swap_on(const struct most_ctx *c, const struct most_term *t, cons
 {
   if (!t->names.jv[0] || !t->names.jv[1] || (b && b->surface)) return 0;
 #ifdef CHS_F15_LAB
-  if (b && b->c05_format == 1) return 1; /* whole frames only for F15 */
+  if (f15_profile(c)) return 1; /* whole frames only for F15 */
 #endif
   if (c->pref_swap >= 0) return c->pref_swap;
   return c->prof && (c->prof->quirks & CHS_QUIRK_BMP_SWAP) != 0;
+}
+
+/* Another area's picture on the surface `area` clears (0.5.19): on the MINI F5x HUD the junction view (SIDE) and the map / badge (MAP)
+ * are both drawn on 0x13. When the arbiter gives the surface from MAP to SIDE, SIDE is drawn first (areas go in order) and MAP's clear,
+ * held until the unit answered SIDE's segments, then removed and hid SIDE's new picture, and its second clear 0.7 s later did again:
+ * the junction picture went and the guidance frame under it showed (an old arrow and distance). A clear leaves such a surface alone. */
+static int bmp_surface_taken(struct most_ctx *c, struct most_term *t, uint8_t area)
+{
+  const struct chs_profile_bitmap *b = bmp_of(c, t, area);
+  uint16_t surf = surface_of(t, b);
+  int swap = bmp_swap_on(c, t, b);
+  uint8_t a;
+  for (a = 0; a < CHS_AREAS; a++) {
+    const struct chs_profile_bitmap *o;
+    if (a == area || !(t->bmp_shown[a] || (t->bs.active && t->bs.area == a))) continue;
+    o = bmp_of(c, t, a);
+    if (!o || !o->supported) continue;
+    if (surface_of(t, o) == surf || (swap && bmp_swap_on(c, t, o))) return 1;
+  }
+  return 0;
+}
+
+/* covers_street (the 6WB cluster's road icon strip 0x18 / 0x19): the unit draws the GUIDANCE street over the picture (HMIEmu, units
+ * 004.000.002: right-aligned beside a shown picture, the width the strip's picture gives it), so the street is emptied once while a
+ * picture is up; the texts wait while a picture is up anyway (draw_one), and the marker in last_text writes it again after the clear. */
+static uint32_t street_off(struct most_ctx *c, struct most_term *t, uint8_t area)
+{
+  const struct chs_profile_bitmap *b = bmp_of(c, t, area);
+  uint16_t h = *text_handle(t, 0);
+  if (!b || !b->covers_street || !h || t->street_off) return 0;
+  set_text(c, t, h, "");
+  t->last_text[0][0] = 1;
+  t->last_text[0][1] = 0;
+  t->street_off = 1;
+  return 1;
 }
 
 /* The calls that show a picture just sent to `surf`, in the order of the car-proven sender (nbtevo-carplay-advanced issue 89, a fork's
@@ -979,7 +1229,7 @@ static uint32_t swap_show(struct most_ctx *c, struct most_term *t, uint16_t surf
       }
     t->swap_texts = 1;
   }
-  call_hb(c, t, F_SETVIS, t->names.frame3, 1);
+  frame3_vis(c, t, 1);
   n++;
   if (old && old != surf) {
     call_hb(c, t, F_SETVIS, old, 0);
@@ -1074,6 +1324,9 @@ int draw_bitmap(struct most_ctx *c, struct most_term *t, uint8_t area, const str
   int layer = 0, d16, swap, base = 0;
   struct chs_picture dp;
   if (!b || !b->supported) return CHS_E_UNSUPPORTED;
+#ifdef CHS_F15_LAB
+  if (f15_profile(c) && (t->lab_retired || !term_idle(t) || t->cover_ms || t->shown || t->have_d)) return CHS_E_BUSY;
+#endif
   if (t->bs.active) return CHS_E_BUSY;
   if (bmp_unanswered(c, t)) return CHS_E_BUSY;
   if (!p->w || !p->h || !p->argb) return CHS_E_ARG;
@@ -1105,16 +1358,21 @@ int draw_bitmap(struct most_ctx *c, struct most_term *t, uint8_t area, const str
   if (p->y + (int32_t)p->h > ymax) return limit(lim, CHS_LIM_HEIGHT, ymax - p->y, p->h);
   fmt = b->c05_format;
 #ifdef CHS_F15_LAB
-  if (fmt == 1) {
+  /* rr-nbt also uses 0x01. The test family has its own encoder and reply protocol. */
+  const int f15 = f15_profile(c);
+  if (f15) {
     /* Reject a co-opted terminal, a partial row, or a stale layout.
        A successful image-size request alone never selects this profile. */
-    if (!f15_layout(c, t, area)) return CHS_E_UNSUPPORTED;
+    if (fmt != 1 || !f15_layout(c, t, area)) return CHS_E_UNSUPPORTED;
     if (p->x || p->y || p->w != 286 || p->h != 150 || p->flags || p->slot || p->colours || most_bmp_colours(c, b, p))
       return CHS_E_ARG;
-    need = (uint32_t)p->w * p->h * 4u;
-  } else
+  } else if (fmt == 1 && !chs_seq(c->prof->family, "rr-nbt")) {
+    return CHS_E_UNSUPPORTED; /* an unknown layout cannot opt into either 0x01 path */
+  }
 #endif
-  need = (uint32_t)p->w * p->h * (fmt == 0x81 ? 4u : 2u);
+  if (fmt == 0x01 && b->nominal.w && (p->x != 0 || p->w != b->nominal.w)) /* 0x01: rows of the unit's own width, no size header */
+    return limit(lim, CHS_LIM_WIDTH, b->nominal.w, p->w);
+  need = (uint32_t)p->w * p->h * (fmt == 0x81 || fmt == 0x01 ? 4u : 2u);
   if (need > c->scratch_n) return limit(lim, CHS_LIM_BYTES, (int32_t)c->scratch_n, (int32_t)need);
   out = c->comp + (t->slot ? c->comp_n : 0);
   max = b->max_picture_bytes && b->max_picture_bytes < c->comp_n ? b->max_picture_bytes : c->comp_n;
@@ -1129,7 +1387,7 @@ int draw_bitmap(struct most_ctx *c, struct most_term *t, uint8_t area, const str
     layer = delta_layer16(c, t, p, area, out, max, &dp);
   }
 #ifdef CHS_F15_LAB
-  if (fmt == 1) {
+  if (f15) {
     /* One complete compressed frame, with its own padding and no size prefix.
        Never silently quantise, split or truncate text to make it fit. */
     if (max > seg) max = seg;
@@ -1148,7 +1406,7 @@ int draw_bitmap(struct most_ctx *c, struct most_term *t, uint8_t area, const str
     uint8_t col = most_bmp_colours(c, b, p), col0 = col;
     unsigned k = 0;
     for (;;) {
-      r = fmt == 0x81 ? chs_c05_rle32x(p, col, most_bmp_bits(c, b), out, max, c->scratch)
+      r = fmt == 0x81 || fmt == 0x01 ? chs_c05_rle32s(p, col, most_bmp_bits(c, b), most_bmp_smooth(c, b), out, max, c->scratch)
                       : chs_c05_rle16x(p, col, (uint8_t)((c->prof->quirks & CHS_QUIRK_C05_BGR) != 0), out, max, c->scratch);
       if (r >= 0) break;
       while (k < sizeof cuts && col && cuts[k] >= col) k++;
@@ -1161,6 +1419,15 @@ int draw_bitmap(struct most_ctx *c, struct most_term *t, uint8_t area, const str
   }
   if (r < 0) return limit(lim, CHS_LIM_BYTES, (int32_t)max, -r);
   if (r == 0) return CHS_E_ARG;
+#ifdef CHS_F15_LAB
+  if (!f15) /* chs_f15_rle32 already emits a complete headerless picture */
+#endif
+  if (fmt == 0x01 && !layer && r > 4) { /* format 0x01 (Rolls-Royce NBT): the 0x81 coding without its [width][height], padded to 8 again */
+    memmove(out, out + 4, (uint32_t)r - 4);
+    r -= 4;
+    while (r & 7)
+      out[r++] = 0;
+  }
   segs = chs_udiv((uint32_t)r + seg - 1, seg);
   if (segs > 255) return limit(lim, CHS_LIM_BYTES, (int32_t)(255 * seg), r); /* the segment count is one byte */
   memset(&t->bs, 0, sizeof t->bs);
@@ -1168,6 +1435,11 @@ int draw_bitmap(struct most_ctx *c, struct most_term *t, uint8_t area, const str
   t->bs.other = t->bs.surf == t->names.jv[0] ? t->names.jv[1] : t->names.jv[0];
   t->bs.area = area;
   t->bs.fmt = fmt ? fmt : 0x83;
+#ifdef CHS_F15_LAB
+  t->bs.f15 = (uint8_t)f15;
+  t->lab_peer = t->host;
+  t->lab_self = c->link->self;
+#endif
   t->bs.segs = (uint8_t)segs;
   t->bs.tx = tx;
   t->bs.show = (uint8_t)!t->bmp_shown[area];
@@ -1247,19 +1519,25 @@ int draw_bitmap(struct most_ctx *c, struct most_term *t, uint8_t area, const str
   t->bs.buf = out;
   t->bs.start_ms = most_now(c);
   t->bs.active = 1;
-  if (area == CHS_AREA_MAP && c->prof && (c->prof->quirks & CHS_QUIRK_FRAMES_EXCL)) guidance_frame_off(c, t);
-  bar_off(c, t); /* one call when a C05 starts (none when hidden already); kept hidden while a bitmap is up */
 #ifdef CHS_F15_LAB
-  if (fmt == 1) {
-    /* Stage only the hidden surface. All calls terminate in link_fake.c. */
+  if (f15) {
+    /* The simulated MAP owns only frame 3 and its picture pair. Leave
+     * both bars alone and never mark unrelated GUIDANCE controls dirty. */
+    t->lab_scope = LAB_PAINT;
     if (!t->swap_up) call_hb(c, t, F_SETVIS, t->names.frame3, 0);
     call_hb(c, t, F_SETVIS, t->bs.surf, 0);
     call_hb(c, t, F_SETVIS, t->bs.other, 1);
     call_h(c, t, F_REMOVEALL, t->bs.surf);
-    if (!t->swap_up) call_hb(c, t, F_SETVIS, 20, 0); /* junction bar */
-    t->bs.calls = t->swap_up ? 3 : 5;
-  } else
+    t->bs.calls = t->swap_up ? 3 : 4;
+    t->bmp_shown[area] = 1;
+    draw_bitmap_feed(c, t);
+    t->lab_scope = 0;
+    term_pump(c, t);
+    return CHS_OK;
+  }
 #endif
+  if (pic_hides_guidance(c, area)) guidance_frame_off(c, t);
+  bar_off(c, t); /* one call when a C05 starts (none when hidden already); kept hidden while a bitmap is up */
   if (swap || ((c->pref_noclear || t->bs.flags || base) && t->bmp_shown[area])) {
     t->bs.calls = 0;  /* bmp_noclear, bmp_swap: the C05 replaces the slot's picture by itself (a clear before it blanked the 6WB HUD 0.4 s) */
   } else {
@@ -1283,7 +1561,7 @@ void draw_bitmap_again(struct most_ctx *c, struct most_term *t, uint8_t area)
   uint8_t tx, d[2];
   if (!b || !b->supported || !t->bs.len || !t->bs.buf) return;
 #ifdef CHS_F15_LAB
-  if (b->c05_format == 1) return; /* never replay an old turn on a type change */
+  if (t->bs.f15 || f15_profile(c)) return; /* never replay an old turn on a type change */
 #endif
   seg = bmp_seg_bytes(c, t, b, &tx);
   if (!seg) { /* type 2 does not carry pictures here: not again as type 0 */
@@ -1364,6 +1642,24 @@ static int bmp_gate(struct most_ctx *c, struct most_term *t)
   return 1;
 }
 
+/* The calls that show the picture just sent (after its last segment, or after that segment's answer with show_answered) */
+static void bmp_show(struct most_ctx *c, struct most_term *t)
+{
+  struct most_bmpstream *s = &t->bs;
+  s->calls += street_off(c, t, s->area);
+  if (s->flags == 2) {
+    s->calls += swap_show(c, t, s->surf);
+  } else if (s->show && s->flags) { /* DEV layer: shown next to the first surface, which is not hidden */
+    call_hb(c, t, F_SETVIS, s->surf, 1);
+    s->calls += 1;
+  } else if (s->show) {
+    frame3_vis(c, t, 1);
+    call_hb(c, t, F_SETVIS, s->surf, 1);
+    switch_vis(c, t, s->other, s->surf);
+    s->calls += 3;
+  }
+}
+
 /* the next C05 calls of the picture going out, a few at a time (the queue holds one picture's calls, not a whole 222-call MINI one) */
 void draw_bitmap_feed(struct most_ctx *c, struct most_term *t)
 {
@@ -1396,7 +1692,7 @@ void draw_bitmap_feed(struct most_ctx *c, struct most_term *t)
       h[8] = s->segs;
       h[9] = 0;
 #ifdef CHS_F15_LAB
-      if (s->fmt == 1) h[9] = 1; /* F15 reference image ID */
+      if (s->f15) h[9] = 1; /* F15 reference image ID */
 #endif
       if (term_call_ext(c, t, F_BITMAP, h, 10, s->buf + off, n, s->tx, flags)) return;
     }
@@ -1405,22 +1701,16 @@ void draw_bitmap_feed(struct most_ctx *c, struct most_term *t)
     if (t->bmp_out < 255) t->bmp_out++;
     t->bmp_out_ms = most_now(c);
     if (last) {
+      const struct chs_profile_bitmap *b = bmp_of(c, t, s->area);
 #ifdef CHS_F15_LAB
-      if (s->fmt == 1) {
+      if (s->f15) {
         /* draw_step decides after the simulated bitmap result. */
       } else
 #endif
-      if (s->flags == 2) {
-        s->calls += swap_show(c, t, s->surf);
-      } else if (s->show && s->flags) { /* DEV layer: shown next to the first surface, which is not hidden */
-        call_hb(c, t, F_SETVIS, s->surf, 1);
-        s->calls += 1;
-      } else if (s->show) {
-        call_hb(c, t, F_SETVIS, t->names.frame3, 1);
-        call_hb(c, t, F_SETVIS, s->surf, 1);
-        switch_vis(c, t, s->other, s->surf);
-        s->calls += 3;
-      }
+      if (b && b->show_answered && (s->flags == 2 || s->show))
+        s->show_wait = 1; /* shown once the unit has answered the last segment (draw_step) */
+      else
+        bmp_show(c, t);
       term_end_group(t);
       s->active = 2;
     }
@@ -1434,6 +1724,12 @@ static void bmp_clear_calls(struct most_ctx *c, struct most_term *t, uint8_t are
 {
   const struct chs_profile_bitmap *b = bmp_of(c, t, area);
   uint16_t surf = surface_of(t, b);
+  if (bmp_surface_taken(c, t, area)) return; /* another area's picture is on it now */
+#ifdef CHS_F15_LAB
+  if (t->bs.f15 || f15_profile(c)) return; /* no delayed F15 cleanup */
+#endif
+  t->bmp_clear_ms = most_now(c) | 1u;
+  t->street_off = 0;
   if (bmp_swap_on(c, t, b)) { /* both surfaces: either may hold the picture shown */
     unsigned i;
     for (i = 0; i < 2; i++) {
@@ -1445,7 +1741,7 @@ static void bmp_clear_calls(struct most_ctx *c, struct most_term *t, uint8_t are
     call_h(c, t, F_REMOVEALL, surf);
     call_hb(c, t, F_SETVIS, surf, 0);
   }
-  if (!t->side_shown) call_hb(c, t, F_SETVIS, t->names.frame3, 0);
+  if (!t->side_shown) frame3_vis(c, t, 0);
   term_end_group(t);
 }
 
@@ -1453,6 +1749,31 @@ void draw_bitmap_clear(struct most_ctx *c, struct most_term *t, uint8_t area)
 {
   const struct chs_profile_bitmap *b = bmp_of(c, t, area);
   uint16_t surf = surface_of(t, b);
+#ifdef CHS_F15_LAB
+  /* The F15 test owns only MAP. Staging is always on the hidden slot.
+   * Hand back the visible frame immediately, even when the replacement
+   * has no reply. No delayed second clear can follow an ownership change. */
+  if (t->bs.f15 || f15_profile(c)) {
+    if (area != CHS_AREA_MAP || !t->bmp_shown[area]) return;
+    term_cancel_lab(t);
+    t->bmp_shown[area] = t->dl_ok = 0;
+    if (t->bs.f15 && draw_lab_current(c, t)) {
+      t->lab_scope = LAB_ERASE;
+      t->lab_release_ms = most_now(c);
+      if (t->lab_frame) switch_vis(c, t, t->names.frame3, t->map.frame);
+      for (unsigned i = 0; i < 2; ++i) {
+        call_h(c, t, F_REMOVEALL, t->names.jv[i]);
+        call_hb(c, t, F_SETVIS, t->names.jv[i], 0);
+      }
+      frame3_vis(c, t, 0);
+      term_end_group(t);
+      t->lab_scope = 0;
+    }
+    t->lab_frame = 0;
+    t->swap_up = 0;
+    return;
+  }
+#endif
   if (!t->bmp_shown[area] && !t->dirty) return;
   if (t->bs.active && t->bs.area == area) {
     t->bs.active = 0;
@@ -1463,16 +1784,12 @@ void draw_bitmap_clear(struct most_ctx *c, struct most_term *t, uint8_t area)
     return;
   }
   t->bmp_clear_due = 0;
-#ifdef CHS_F15_LAB
-  if ((b && b->c05_format == 1) || t->bs.fmt == 1) {
-    if (factory_of(c, t) || !f15_layout(c, t, area)) {
-      /* Discard our bookkeeping without clearing another owner's display. */
-      t->bmp_clear_again = t->bmp_shown[area] = t->swap_up = t->dl_ok = 0;
-      return;
-    }
-    if (t->swap_up) switch_vis(c, t, t->names.frame3, t->map.frame);
+  if (bmp_surface_taken(c, t, area)) { /* another area's picture is on the surface: only this area's state goes */
+    t->bmp_shown[area] = 0;
+    most_log(c, 1, "most: 82/%02x picture of area %u cleared: the surface holds another area's picture now, left as it is", t->inst,
+             (unsigned)area);
+    return;
   }
-#endif
   if (bmp_swap_on(c, t, b)) { /* bmp_swap: both surfaces, either may hold the picture shown */
     unsigned i;
     for (i = 0; i < 2; i++) {
@@ -1485,16 +1802,17 @@ void draw_bitmap_clear(struct most_ctx *c, struct most_term *t, uint8_t area)
     call_hb(c, t, F_SETVIS, surf, 0);
   }
   t->bmp_clear_again = (uint8_t)(area + 1);
-  t->bmp_clear_ms = most_now(c);
+  t->bmp_clear_ms = most_now(c) | 1u;
   if (t->layer_shown) {
     call_h(c, t, F_REMOVEALL, t->names.jv[1]);
     call_hb(c, t, F_SETVIS, t->names.jv[1], 0);
     t->layer_shown = 0;
   }
-  if (!t->side_shown) call_hb(c, t, F_SETVIS, t->names.frame3, 0);
+  if (!t->side_shown) frame3_vis(c, t, 0);
   term_end_group(t);
   t->bmp_shown[area] = 0;
   t->dl_ok = 0;
-  if (area == CHS_AREA_MAP && c->prof && (c->prof->quirks & CHS_QUIRK_FRAMES_EXCL) && t->have_d) t->redraw_due = 1; /* the arrow back */
+  t->street_off = 0; /* the street goes again with the drawing (last_text marker) */
+  if (pic_hides_guidance(c, area) && t->have_d && !bmp_up(t)) t->redraw_due = 1; /* the arrow back */
   else if (t->have_d && t->shown && !bmp_up(t)) t->draw_due = 1; /* the bar back, if the drawing has one */
 }

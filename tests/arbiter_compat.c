@@ -19,6 +19,7 @@ static struct chs client;
 static struct chs_event event;
 static struct arb_env environment;
 static struct arb_claim claims[2];
+static uint8_t overlay_feature, visible_overlays;
 static struct arb_result result;
 static const struct chs_profile_display* profile=&chs_profile_bmw_f15_6wa.display[HUD];
 static f15_cp_host host=F15_CP_INIT;
@@ -78,6 +79,8 @@ static int capabilities(chs_t* c,struct chs_caps* info) {
   CHECK(c==&client && c->id);
   info->size=sizeof *info;
   info->generation=1;
+  info->features=overlay_feature;
+  hud->area[MAP].overlays=visible_overlays;
   memcpy(info->family,chs_profile_bmw_f15_6wa.family,sizeof info->family);
   hud->allowed=hud->installed=hud->available=1;
   hud->factory=environment.display[HUD].factory;
@@ -115,7 +118,8 @@ static int probe(chs_t* c,uint8_t d,uint8_t a,struct chs_bitmap_info* p) {
   return CHS_OK;
 }
 static int claim(chs_t* c,uint8_t d,uint8_t a,uint8_t kinds,uint32_t flags) {
-  CHECK(c==&client && d==HUD && a==MAP && kinds==CHS_KIND_BITMAP && !flags);
+  CHECK(c==&client && d==HUD && a==MAP && kinds==CHS_KIND_BITMAP);
+  CHECK(flags==(overlay_feature ? CHS_CLAIM_NO_OVERLAY : 0));
   ++claims_sent;
   claims[0]=(struct arb_claim){.session=c->id,.app="carplay-video",.display=d,.area=a,.kinds=kinds};
   decide();
@@ -270,6 +274,19 @@ int main(void) {
   start(2500);
   CHECK(send_frame(2520)==F15_CP_SENT && shown==4 && map().session==client.id);
   CHECK(f15_cp_step(&host,2540,F15_CP_INACTIVE,NULL)==F15_CP_ENDED);
+  finish();
+  /* An overlay never owns an area, even with fresh content. A displayed
+   * overlay still causes the client to yield without submitting or clearing. */
+  claims[1]=(struct arb_claim){.session=99,.app="badge",.display=HUD,.area=MAP,
+                               .kinds=CHS_KIND_BITMAP,.fresh=CHS_KIND_BITMAP,.overlay=1};
+  overlay_feature=CHS_FEAT_OVERLAY;
+  decide();
+  CHECK(!map().session && map().level==255);
+  start(2560);
+  CHECK(send_frame(2580)==F15_CP_SENT && shown==5 && map().session==client.id);
+  visible_overlays=1;
+  unsigned before=releases;
+  CHECK(send_frame(2600)==F15_CP_YIELDED && queued==7 && shown==5 && releases==before);
   finish();
   printf("F15 ownership: %u checks, fresh claims, factory and shared-area priority, handback and expiry.\n",checks);
   return 0;

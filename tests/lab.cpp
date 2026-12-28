@@ -426,6 +426,10 @@ static void adapter_tests(const struct chs_caps& caps,const struct chs_bitmap_in
     area->owner[0]='X';
     refused();
     area->owner[0]=0;
+    area->overlays=1;
+    REQUIRE(negotiate(current,probe,Request::WazeNormal,true).state==State::Occupied);
+    refused();
+    area->overlays=0;
   }
   side.owner_level=1;
   refused();
@@ -546,9 +550,7 @@ static bool matches_turn(const Image& preview,const Image& reference) {
   return true;
 }
 
-// Present only a newly confirmed, unexpired card on our simulated display.
-// Check the source glyph before submission and the encoded pixels afterward.
-static unsigned present_turn(const f15_provider_result& result,uint64_t now,const Image& reference) {
+static Image turn_pixels(const f15_provider_result& result,uint64_t now) {
   const auto& d=result.display;
   REQUIRE(d.event==F15_READ_BITMAP && d.bgra && now<d.expires_ms && !d.clear);
   REQUIRE(result.wake_ms==d.expires_ms && !result.output && !result.length);
@@ -557,6 +559,13 @@ static unsigned present_turn(const f15_provider_result& result,uint64_t now,cons
     const auto* p=d.bgra+4*i;
     preview[i]=p[0] | (uint32_t(p[1])<<8) | (uint32_t(p[2])<<16) | (uint32_t(p[3])<<24);
   }
+  return preview;
+}
+
+// Present only a newly confirmed, unexpired card on our simulated display.
+// Check the source glyph before submission and the encoded pixels afterward.
+static unsigned present_turn(const f15_provider_result& result,uint64_t now,const Image& reference) {
+  const auto preview=turn_pixels(result,now);
   REQUIRE(matches_turn(preview,reference));
   struct chs_bitmap bitmap{};
   bitmap.format=CHS_PIX_ARGB8888;
@@ -600,11 +609,17 @@ static f15_hud_protection simulated_factory(uint64_t now) {
           F15_BMW_VISIBLE,F15_BMW_VISIBLE};
 }
 
+struct SubmittedCue {
+  f15_background_watch watch;
+  f15_background_ticket issued;
+};
+
 // Independent simulated subscriptions share an expected picture, never a
 // ticket. Recheck the selected profile before every push and final take.
 static f15_provider_result subscribe_turn(f15_background& feed, uint32_t source,
         const struct chs_caps& caps, const struct chs_bitmap_info& bi, unsigned step,
-        unsigned direction, unsigned metres, uint64_t start, bool centered=false) {
+        unsigned direction, unsigned metres, uint64_t start, bool centered=false,
+        SubmittedCue *submitted=nullptr) {
   static uint8_t card[F15_INSTRUCTION_HEIGHT*F15_INSTRUCTION_WIDTH];
   const uint64_t binding=27+source+unsigned(centered), layout=91;
   f15_background_watch w{};
@@ -652,7 +667,70 @@ static f15_provider_result subscribe_turn(f15_background& feed, uint32_t source,
   const auto taken=f15_background_take(&feed,start+321,&w,pending);
   REQUIRE(taken.display.event==F15_READ_BITMAP && taken.display.bgra && taken.wake_ms==start+1500);
   REQUIRE(!f15_background_pending(&feed).revision);
+  if (submitted) *submitted={w,pending};
   return taken;
+}
+
+// Test the handoff all the way through the simulated acknowledgement.
+// An upload must never turn a stale BMW observation into permission.
+static void delayed_visibility(struct chs_caps caps,const struct chs_bitmap_info& bi) {
+  static f15_background feed;
+  unsigned accepted=0, withdrawn=0;
+  caps.generation=4;
+  for (auto source:{F15_BG_MANEUVER,F15_BG_INSTRUCTION})
+    for (auto stage:{LAB_UPLOAD,LAB_SURFACE,LAB_VISIBLE,LAB_REPLACEMENT})
+      for (int remap:{0,1})
+        for (unsigned scenario=0;scenario<16;scenario++) {
+          REQUIRE(lab_new_link()==0);
+          SubmittedCue submitted{};
+          const uint64_t start=6000;
+          const auto result=subscribe_turn(feed,source,caps,bi,1,F15_MANEUVER_RIGHT,
+                                          40,start,source==F15_BG_INSTRUCTION,&submitted);
+          auto pixels=turn_pixels(result,start+321);
+          int rc=lab_stage_picture(pixels.data(),stage,remap);
+          if (rc) std::fprintf(stderr,"stage %d, remap %d failed at %d\n",stage,remap,rc);
+          REQUIRE(!rc);
+          const uint64_t now=scenario==10 ? result.wake_ms : start+521;
+          auto& w=submitted.watch;
+          w.display.owner.route_ms=now-1;
+          w.display.owner.priority_ms=now;
+          auto refreshed=caps;
+          auto bitmap=bi;
+          uint64_t epoch=91;
+          w.bmw=simulated_factory(now);
+          switch (scenario) {
+            case 0: break; // sign present
+            case 1: w.bmw.signs=F15_BMW_SIGNS_RESERVED; break; // legitimate absence
+            case 2: w.bmw.speed=0; break;
+            case 3: w.bmw.signs=0; break;
+            case 4: w.bmw.regions.signs.left=19; break;
+            case 5: w.bmw.regions.speed.left--; break; // changed, still disjoint
+            case 6: w.bmw.observed_ms--; break;
+            case 7: w.display.owner.priority=F15_MANEUVER_WARNING; break;
+            case 8: w.display.owner.priority=F15_MANEUVER_BMW; break;
+            case 9: REQUIRE(f15_background_stop(&feed,F15_READ_END).display.clear); break;
+            case 10: break; // deadline measured from the input, never from submission
+            case 11: w.display.step++; break;
+            case 12: ++epoch; break;
+            case 13: ++refreshed.generation; break;
+            case 14: refreshed.display[CHS_DISPLAY_HUD].area[CHS_AREA_GUIDANCE].overlays=1; break;
+            case 15: ++bitmap.nominal.x; break;
+          }
+          w.target=background_target(refreshed,bitmap,4,epoch,Request::WazeNormal);
+          const auto deadline=f15_background_recheck(&feed,now,&w,submitted.issued);
+          const bool keep=deadline && deadline==result.wake_ms;
+          REQUIRE(keep==(scenario<2));
+          rc=lab_finish_picture(stage,keep);
+          if (rc) std::fprintf(stderr,"finish %d, remap %d, scenario %u failed at %d\n",
+                               stage,remap,scenario,rc);
+          REQUIRE(!rc);
+          if (keep) ++accepted;
+          else ++withdrawn;
+          REQUIRE(f15_background_stop(&feed,F15_READ_END).display.clear);
+        }
+  REQUIRE(accepted==32 && withdrawn==224);
+  std::printf("Delayed BMW display checks. %u controls, %u withdrawals. Guidance area only.\n",
+              accepted,withdrawn);
 }
 
 // Exercise every admitted direction and whole-metre label through the same
@@ -808,20 +886,53 @@ int main(int argc,char** argv){
   independent_turns(caps,bi);
   stream_tests(config,first,read_frame(input+"/near.bgra"),read_frame(input+"/empty.bgra"));
   REQUIRE(lab_negative_cases()==0);
-  for(unsigned scenario=0;scenario<25;scenario++) {
+  for(unsigned scenario=0;scenario<56;scenario++) {
     int code=lab_race_case(scenario);
     if(code) std::fprintf(stderr,"state change %u failed at %d\n",scenario,code);
     REQUIRE(code==0);
   }
-  for(unsigned scenario=0;scenario<11;scenario++) {
-    if(scenario==9) continue;  // cancellation belongs last
+  lab_close();
+  delayed_visibility(caps,bi);
+  for(unsigned scenario=0;scenario<120;scenario++) {
+    REQUIRE(lab_new_link()==0);
+    int code=lab_mapping_conflict(scenario);
+    if(code) std::fprintf(stderr,"mapping conflict %u failed at %d\n",scenario,code);
+    REQUIRE(code==0);
+  }
+  std::puts("120 conflicts with learned bar, text and buffer handles blocked at five stages");
+  REQUIRE(lab_saved_mappings()==0);
+  std::puts("Saved mappings. 19 conflicting layouts blocked without writes, 6 disjoint remaps passed");
+  for(unsigned scenario=0;scenario<13;scenario++) {
+    REQUIRE(lab_new_link()==0);
     int code=lab_ack_case(scenario);
+    lab_close();
     if(code) std::fprintf(stderr,"reply scenario %u failed at %d\n",scenario,code);
     REQUIRE(code==0);
   }
-  REQUIRE(lab_ack_case(9)==0);
-  std::puts("Eleven reply and cancellation cases and 25 display state checks passed");
-  lab_close();
+  for(unsigned scenario=0;scenario<12;scenario++) {
+    REQUIRE(lab_new_link()==0);
+    int code=lab_guard_case(scenario);
+    lab_close();
+    if(code) std::fprintf(stderr,"delayed display scenario %u failed at %d\n",scenario,code);
+    REQUIRE(code==0);
+  }
+  for(unsigned scenario=0;scenario<18;scenario++) {
+    REQUIRE(lab_new_link()==0);
+    int code=lab_identity_case(scenario);
+    lab_close();
+    if(code) std::fprintf(stderr,"reply identity scenario %u failed at %d\n",scenario,code);
+    REQUIRE(code==0);
+  }
+  for(unsigned scenario=0;scenario<14;scenario++) {
+    REQUIRE(lab_new_link()==0);
+    int code=lab_disconnect_case(scenario);
+    lab_close();
+    if(code) std::fprintf(stderr,"disconnect scenario %u failed at %d\n",scenario,code);
+    REQUIRE(code==0);
+  }
+  REQUIRE(lab_close_pending()==0);
+  std::puts("13 replies, 12 delayed displays, 18 identity, 56 state, 14 link and 1 close check passed");
+  REQUIRE(lab_rr_nbt()==0);
   std::printf("Cross-check: %u/%u images pixel-identical, %u byte-identical to reference\n",tested_images,tested_images,equal_bytes);
   std::printf("F15 lab: %u checks, 0 failed. %u images captured at the fake link.\n",checks,verified_frames);
   return 0;
