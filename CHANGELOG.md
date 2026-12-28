@@ -4,6 +4,7 @@
 
 - Require separate, current measurements of both picture areas on the simulated F15 windshield. An absent, resized, replaced or duplicated area withdraws the optional turn. The speed and traffic sign reservations remain independently required.
 - Added 512 initial combinations, 72 changes on receipt, timer or handoff, and 192 delayed presentation cases. [Recent reports](docs/UPSTREAMS.md#follow-up-on-28-december) concern different cars.
+- Corrected the simulated host's response to a rejected display update. It now cancels local work without sending a cleanup command to a potentially reassigned area. The 416 denied cases check for subsequent writes through shutdown.
 - Rebuild portable clients with the matching header and library. This changes their in-memory layout. There is no vehicle connection or automatic fallback.
 
 ## Read-only Mac recovery check · 2026-12-28

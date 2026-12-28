@@ -748,6 +748,8 @@ static void delayed_visibility(struct chs_caps caps,const struct chs_bitmap_info
   REQUIRE(accepted==32 && withdrawn==416);
   std::printf("Delayed BMW display checks. %u controls, %u withdrawals. Guidance area only.\n",
               accepted,withdrawn);
+  std::printf("No display writes after denial in %u cases through late replies and close.\n",
+              withdrawn);
 }
 
 // Exercise every admitted direction and whole-metre label through the same

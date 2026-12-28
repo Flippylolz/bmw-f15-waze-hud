@@ -331,7 +331,12 @@ static void finish_delayed_reply(enum lab_stage point)
 int lab_finish_picture(enum lab_stage point,int keep)
 {
   struct most_term *t=most_term_of_display(C,CHS_DISPLAY_HUD);
-  if (!keep) B->clear(C,CHS_DISPLAY_HUD,CHS_AREA_MAP);
+  /* The link belongs only to this submission. A failed check can mean
+     that its slots have changed owners. Cancel local work without even
+     a cleanup write, including during a late reply, timeout or close.
+     Physical retirement belongs to an independent display owner. */
+  const int at_recheck=scope_changes;
+  if (!keep) B->forget(C,CHS_DISPLAY_HUD);
   finish_delayed_reply(point);
   if (keep) {
     if (!t->lab_visible || t->swap_up!=(point==LAB_REPLACEMENT ? 22 : 21) ||
@@ -343,10 +348,13 @@ int lab_finish_picture(enum lab_stage point,int keep)
   run(1800);
   if (promoted() || count("c05:") || t->swap_up || t->lab_frame ||
       t->lab_visible || t->bmp_shown[CHS_AREA_MAP] || t->qn) return 3;
-  if (!count("220:0015") || !count("220:0016")) return 4;
-  if (count("20e:00030001")!=(keep || point==LAB_VISIBLE || point==LAB_REPLACEMENT)) return 5;
+  if (keep) {
+    if (!count("220:0015") || !count("220:0016")) return 4;
+    if (count("20e:00030001")!=1) return 5;
+  } else if (wrote_display()) return 7;
   lab_close();
   inspect_scope=0;
+  if (!keep && scope_changes!=at_recheck) return 8;
   return outside_scope ? 6 : 0;
 }
 

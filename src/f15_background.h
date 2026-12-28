@@ -140,7 +140,9 @@ f15_provider_result f15_background_take(f15_background *, uint64_t now_ms,
 /* Recheck a submitted picture immediately before a delayed presentation
    and on every display change. Supply its original ticket and a new watch.
    The return value must equal the original nonzero expiry. Otherwise drop
-   this work and withdraw only its own picture, never a successor's.
+   this work locally. A failed recheck does not authorize even a clear.
+   The independent display owner must retire only the original picture,
+   never a successor's. Do not reset a shared or reassigned display.
    No pixels, new permission or extra time are granted. A late callback
    for a previous picture cannot update the new picture's monitor. Keep
    ticking the active owner independently, even without callbacks. */
