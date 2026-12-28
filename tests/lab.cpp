@@ -812,20 +812,42 @@ int main(int argc,char** argv){
   independent_turns(caps,bi);
   stream_tests(config,first,read_frame(input+"/near.bgra"),read_frame(input+"/empty.bgra"));
   REQUIRE(lab_negative_cases()==0);
-  for(unsigned scenario=0;scenario<33;scenario++) {
+  for(unsigned scenario=0;scenario<48;scenario++) {
     int code=lab_race_case(scenario);
     if(code) std::fprintf(stderr,"state change %u failed at %d\n",scenario,code);
     REQUIRE(code==0);
   }
-  for(unsigned scenario=0;scenario<11;scenario++) {
-    if(scenario==9) continue;  // cancellation belongs last
+  lab_close();
+  for(unsigned scenario=0;scenario<13;scenario++) {
+    REQUIRE(lab_new_link()==0);
     int code=lab_ack_case(scenario);
+    lab_close();
     if(code) std::fprintf(stderr,"reply scenario %u failed at %d\n",scenario,code);
     REQUIRE(code==0);
   }
-  REQUIRE(lab_ack_case(9)==0);
-  std::puts("Eleven reply and cancellation cases and 33 display state checks passed");
-  lab_close();
+  for(unsigned scenario=0;scenario<12;scenario++) {
+    REQUIRE(lab_new_link()==0);
+    int code=lab_guard_case(scenario);
+    lab_close();
+    if(code) std::fprintf(stderr,"delayed display scenario %u failed at %d\n",scenario,code);
+    REQUIRE(code==0);
+  }
+  for(unsigned scenario=0;scenario<18;scenario++) {
+    REQUIRE(lab_new_link()==0);
+    int code=lab_identity_case(scenario);
+    lab_close();
+    if(code) std::fprintf(stderr,"reply identity scenario %u failed at %d\n",scenario,code);
+    REQUIRE(code==0);
+  }
+  for(unsigned scenario=0;scenario<14;scenario++) {
+    REQUIRE(lab_new_link()==0);
+    int code=lab_disconnect_case(scenario);
+    lab_close();
+    if(code) std::fprintf(stderr,"disconnect scenario %u failed at %d\n",scenario,code);
+    REQUIRE(code==0);
+  }
+  REQUIRE(lab_close_pending()==0);
+  std::puts("13 replies, 12 delayed displays, 18 identity, 48 state, 14 link and 1 close check passed");
   REQUIRE(lab_rr_nbt()==0);
   std::printf("Cross-check: %u/%u images pixel-identical, %u byte-identical to reference\n",tested_images,tested_images,equal_bytes);
   std::printf("F15 lab: %u checks, 0 failed. %u images captured at the fake link.\n",checks,verified_frames);

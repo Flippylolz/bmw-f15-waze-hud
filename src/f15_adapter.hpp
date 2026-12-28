@@ -15,6 +15,7 @@ struct Selection {
 
 // Callers identify the session and family separately. A verified owner can
 // account for its own claim before negotiation. Any other claim blocks us.
+// Overlay claims have no owner level. A composited picture is occupied too.
 inline Selection negotiate(const struct chs_caps& caps,
                            const struct chs_bitmap_info& bitmap,
                            Request mode, bool selected) {
@@ -24,7 +25,6 @@ inline Selection negotiate(const struct chs_caps& caps,
   const auto& hud = caps.display[CHS_DISPLAY_HUD];
   const auto& map = hud.area[CHS_AREA_MAP];
   const auto& arrow = hud.area[CHS_AREA_GUIDANCE];
-  // Overlay claims have no owner level. A composited picture is occupied too.
   if (hud.factory || map.owner_level != 255 || arrow.owner_level != 255 ||
       map.overlays || arrow.overlays || hud.area[CHS_AREA_SIDE].overlays) {
     result.state=State::Occupied;

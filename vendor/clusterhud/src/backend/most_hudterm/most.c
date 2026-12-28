@@ -592,6 +592,11 @@ static void most_close(void *ctx)
   struct most_ctx *c = (struct most_ctx *)ctx;
   uint32_t t0 = most_now(c);
   unsigned i, k;
+#ifdef CHS_F15_LAB
+  /* Never complete a pending F15 promotion while closing the fake link. */
+  for (i = 0; i < 2; i++)
+    if (c->term[i].bs.f15) draw_bitmap_clear(c, &c->term[i], CHS_AREA_MAP);
+#endif
   /* a brief flush of what is queued (the core's last clear()), at most 300 ms */
   for (k = 0; k < 60 && chs_since(most_now(c), t0) < 300; k++) {
     struct most_rx rx;

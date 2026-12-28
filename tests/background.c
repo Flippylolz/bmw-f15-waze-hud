@@ -530,6 +530,33 @@ static void priority_time(uint32_t source) {
     }
 }
 
+/* A warning may take the guidance space in the same display sample as
+   a new speed-limit sign. The newest phone sample can still be valid.
+   The pending and visible cues must both yield before the next write. */
+static void warning_transition(uint32_t source) {
+    for (unsigned before = 0; before < 2; ++before)
+        for (unsigned after = 0; after < 2; ++after)
+            for (unsigned point = 0; point < 3; ++point) {
+                open_feed(source);
+                watch.bmw.signs = before ? F15_BMW_VISIBLE : F15_BMW_SIGNS_RESERVED;
+                pair(10, F15_MANEUVER_RIGHT, 40);
+                take(315);
+                observe(350, F15_MANEUVER_RIGHT, 40);
+                assert(!push(350).display.clear);
+                const f15_background_ticket t = f15_background_pending(&session);
+                assert(t.revision && session.owner.consumer.queued_until);
+                observe(370, F15_MANEUVER_RIGHT, 40);
+                watch.display.owner.priority = F15_MANEUVER_WARNING;
+                watch.bmw.signs = after ? F15_BMW_VISIBLE : F15_BMW_SIGNS_RESERVED;
+                if (!point) terminated(push(370), F15_READ_YIELD);
+                if (point == 1) terminated(f15_background_tick(&session, 370, &watch), F15_READ_YIELD);
+                if (point == 2) terminated(f15_background_take(&session, 370, &watch, t), F15_READ_YIELD);
+                watch.display.owner.priority = F15_MANEUVER_AVAILABLE;
+                monitor(380);
+                terminated(f15_background_take(&session, 380, &watch, t), F15_READ_CLOSED);
+            }
+}
+
 static void delayed_take(uint32_t source) {
     open_feed(source);
     pair(10, F15_MANEUVER_RIGHT, 40);
@@ -713,6 +740,8 @@ int main(void) {
     covered_digit();
     priority_time(F15_BG_MANEUVER);
     priority_time(F15_BG_INSTRUCTION);
+    warning_transition(F15_BG_MANEUVER);
+    warning_transition(F15_BG_INSTRUCTION);
     changing_distance(F15_BG_INSTRUCTION);
     changing_distance(F15_BG_MANEUVER);
     rejection();

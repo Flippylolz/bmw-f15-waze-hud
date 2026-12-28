@@ -312,6 +312,10 @@ int term_call_ext(struct most_ctx *c, struct most_term *t, uint16_t fkt, const u
   k->n = (uint16_t)n;
   k->tx = tx;
   k->flags = flags;
+#ifdef CHS_F15_LAB
+  k->reserved = t->lab_scope;
+  if (t->lab_scope) k->flags |= CALL_SINGLE;
+#endif
   k->area = 0;
   k->ext = ext;
   k->ext_n = ext_n;
@@ -339,6 +343,32 @@ void term_drop_queue(struct most_term *t)
   t->qn = (uint16_t)keep;
 }
 
+#ifdef CHS_F15_LAB
+/* A reply cannot be recalled. Cancel every queued command owned by this
+ * picture, including any pending retry. A missing reply has no sequence
+ * number, so never rearm an ambiguous endpoint, even across forget(). */
+void term_cancel_lab(struct most_term *t)
+{
+  unsigned i, keep = 0;
+  for (i = 0; i < t->qn; ++i) {
+    struct most_call *k = q_at(t, i);
+    if (k->reserved) {
+      if (!i && t->inf.kind == INF_SINGLE) {
+        if (!t->inf.answered) t->lab_retired = 1;
+        t->inf.kind = INF_NONE;
+      }
+    } else {
+      if (i != keep) memcpy(q_at(t, keep), k, sizeof *k);
+      ++keep;
+    }
+  }
+  t->qn = (uint16_t)keep;
+  if (t->lab_wait) t->lab_retired = 1;
+  t->lab_wait = t->lab_visible = t->bs.active = t->bmp_out = 0;
+  t->bmp_clear_again = t->bmp_clear_due = t->bmp_redo = 0;
+}
+#endif
+
 /* the picture's C05 calls still queued (not the one on the wire): bmp_gate starts the picture again; returns how many went */
 unsigned term_drop_bitmaps(struct most_term *t)
 {
@@ -364,8 +394,9 @@ void term_bmp_answer(struct most_term *t, const struct most_rx *rx)
   if (!t->bs.active) return;
 #ifdef CHS_F15_LAB
   if (t->bs.f15 && rx->op == MOST_OP_RESULTACK &&
-      (rx->src != t->host || rx->n != 4 || rx->d[0] != (uint8_t)(t->bs.surf >> 8) ||
+      (rx->n != 4 || rx->d[0] != (uint8_t)(t->bs.surf >> 8) ||
        rx->d[1] != (uint8_t)t->bs.surf || rx->d[2] != 0 || rx->d[3] != 1)) {
+    t->lab_retired = 1; /* an unexpected result cannot disambiguate a later reply */
     t->bs.lost = 1;
     return;
   }
@@ -711,6 +742,11 @@ void term_pump(struct most_ctx *c, struct most_term *t)
   unsigned budget = 64;
   uint32_t now = most_now(c);
   uint16_t pace = c->pref_wait ? c->pref_wait : t->pace_ms ? t->pace_ms : MOST_PACE_MS;
+#ifdef CHS_F15_LAB
+  /* A brief loss during withdrawal also ends the lease. A later connection
+   * can reuse both addresses before the old operation times out. */
+  if (t->bs.f15 && (!t->host || !c->link->registered)) draw_forget(c, t);
+#endif
   if (!t->host || !c->link->registered) return;
   if (tx4_async(c, t)) {
     /* type 4 on probation over DSI (issue #46 branch, txSwitch): a picture call taken decides it; 3 refused as not available (0x41)
@@ -727,6 +763,37 @@ void term_pump(struct most_ctx *c, struct most_term *t)
   }
   while (budget--) {
     struct most_inflight *f = &t->inf;
+#ifdef CHS_F15_LAB
+    /* Acknowledgement and actual presentation can be separated by other
+     * queued work. Recheck here, including before a delayed clear or retry. */
+    if (t->qn && q_at(t, 0)->reserved) {
+      if (!draw_lab_current(c, t) ||
+          (q_at(t, 0)->reserved == LAB_ERASE && chs_since(now, t->lab_release_ms) >= 1200)) {
+        draw_forget(c, t);
+        return;
+      }
+      if (q_at(t, 0)->reserved == LAB_PAINT) {
+        if (draw_lab_expired(t, now) || (f->kind == INF_SINGLE && f->answered && (f->err || f->busy))) {
+          t->lab_retired = 1;
+          draw_bitmap_clear(c, t, CHS_AREA_MAP);
+          continue;
+        }
+        if (f->kind == INF_SINGLE && f->fkt == F_SWITCHVIS && f->answered) {
+          t->lab_visible = 1;
+          t->lab_visible_ms = t->bs.start_ms;
+        }
+      }
+      /* No pacing timeout or automatic retry can confirm a lab call.
+       * Withdrawals have their own bounded lifetime above. */
+      if (f->kind == INF_SINGLE) {
+        if (!f->answered) return;
+        if (f->err || f->busy) t->lab_retired = 1;
+        f->kind = INF_NONE;
+        pop(t);
+        continue;
+      }
+    }
+#endif
     if (f->kind == INF_SINGLE) {
       if (f->answered && f->busy && f->retries < 5 && !c->pref_wait) { /* call_wait: an answer may be the previous call's */
         /* 0x40 busy: the same call again, up to 5 times 10 ms apart (altscreen-showui "#pace ack") */
@@ -837,6 +904,10 @@ void term_pump(struct most_ctx *c, struct most_term *t)
       f->refused = 0;
       f->c05_probe = 0;
       f->sent_ms = now;
+#ifdef CHS_F15_LAB
+      if (k->reserved == LAB_PAINT && k->fkt == F_BITMAP) t->lab_wait = 1;
+      if (k->reserved == LAB_PAINT && k->fkt == F_SWITCHVIS && k->d[3] == t->names.frame3) t->lab_frame = 1;
+#endif
       if (send_single(c, t, k, &f->tx) == MOST_SEND_REFUSED) { /* a picture that cannot go: never as type 0 */
         c05_drop(c, t);
         return;
@@ -868,6 +939,14 @@ static void on_answer(struct most_ctx *c, struct most_term *t, const struct most
     else if (err && code == 0x41) t->tx4_na++;
   }
   if (f->kind == INF_SINGLE && rx->fkt == f->fkt && !f->answered) {
+#ifdef CHS_F15_LAB
+    /* Each simulated setup, switch and release echoes its entire request.
+     * The bitmap result has its own handle and segment format. */
+    if (t->bs.f15 && !err && rx->fkt != F_BITMAP) {
+      const struct most_call *sent = q_at(t, 0);
+      if (sent->reserved && (rx->n != sent->n || memcmp(rx->d, sent->d, sent->n))) return;
+    }
+#endif
     f->answered = 1;
     f->ans_ms = most_now(c);
     f->busy = (uint8_t)(err && code == MOST_ERR_BUSY);
@@ -937,7 +1016,22 @@ static void observe(struct most_ctx *c, const struct most_rx *rx, int direct)
   if (rx->fb != MOST_FB_HUD) return;
   t = term_of_inst(c, rx->inst);
   if (!t) return;
+#ifdef CHS_F15_LAB
+  /* The F15 fake display sends single calls. A send-status notification,
+   * embedded batch response or truncated message cannot acknowledge one. */
+  if (t->bs.f15 && direct && rx->dst == self) {
+    if (rx->fkt == F_BATCH) return;
+    if ((rx->op == MOST_OP_RESULTACK || rx->op == MOST_OP_ERRORACK || rx->op == MOST_OP_ERROR) &&
+        (!rx->normal || rx->src != t->lab_peer || rx->n != rx->full)) return;
+  }
+#endif
   if (direct && rx->fkt == F_BITMAP && rx->src != self && (rx->op == MOST_OP_RESULTACK || rx->op == MOST_OP_ERRORACK || rx->op == MOST_OP_ERROR)) {
+#ifdef CHS_F15_LAB
+    if (t->bs.f15) {
+      if (!t->lab_wait || rx->dst != self) return;
+      t->lab_wait = 0;
+    }
+#endif
     if (t->bmp_out) t->bmp_out--; /* the answer to one C05 call */
     term_bmp_answer(t, rx);
   }

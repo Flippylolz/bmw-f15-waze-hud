@@ -808,6 +808,13 @@ void draw_forget(struct most_ctx *c, struct most_term *t)
   t->street_off = 0;
   t->dl_ok = 0;
   t->bs.active = 0;
+#ifdef CHS_F15_LAB
+  if (t->bs.f15) {
+    term_cancel_lab(t);
+    t->lab_frame = 0;
+    t->dirty = 0; /* lost authority cannot authorize a later clear */
+  }
+#endif
   term_drop_queue(t);
 }
 
@@ -913,6 +920,22 @@ static int f15_layout(const struct most_ctx *c, const struct most_term *t, uint8
          t->disp == CHS_DISPLAY_HUD && t->inst == 0 && area == CHS_AREA_MAP &&
          t->map.frame == 1 && t->names.jv[0] == 21 && t->names.jv[1] == 22 && t->names.frame3 == 3;
 }
+
+static int bmp_surface_taken(struct most_ctx *, struct most_term *, uint8_t);
+
+int draw_lab_current(struct most_ctx *c, struct most_term *t)
+{
+  return f15_layout(c, t, t->bs.area) && ready(c, t) &&
+         c->link->attached && c->link->registry && c->link->self == t->lab_self &&
+         t->host == t->lab_peer && c->link->host_of[0] == t->lab_peer &&
+         !factory_of(c, t) && !t->cover_ms && !t->side_shown && !bmp_surface_taken(c, t, CHS_AREA_MAP);
+}
+
+int draw_lab_expired(struct most_term *t, uint32_t now)
+{
+  return chs_since(now, t->bs.start_ms) >= 1200 ||
+         (t->lab_visible && chs_since(now, t->lab_visible_ms) >= 1200);
+}
 #endif
 
 /* every tick: redraws the terminal owes (a type change, learnt handles, a refused coding, factory output over, day / night), and the
@@ -923,6 +946,18 @@ void draw_step(struct most_ctx *c, struct most_term *t)
 {
   uint32_t now = most_now(c);
   if (t->disp >= CHS_DISPLAYS) return;
+#ifdef CHS_F15_LAB
+  if (t->bs.f15 && t->bmp_shown[CHS_AREA_MAP]) {
+    if (!draw_lab_current(c, t)) {
+      draw_forget(c, t);
+      return;
+    }
+    if (draw_lab_expired(t, now)) {
+      draw_bitmap_clear(c, t, CHS_AREA_MAP);
+      return;
+    }
+  }
+#endif
   term_take_learnt(c, t);
   if (t->text_redo) { /* a wide text refused (1.3.9): the texts again in the next coding */
     t->text_redo = 0;
@@ -959,12 +994,13 @@ void draw_step(struct most_ctx *c, struct most_term *t)
          an exact, timely simulated reply permits the visibility change. */
       t->bmp_redo = t->bmp_redo_lost = 0;
       if (!t->bs.lost && sent == 1 && t->bs.taken == 1 && t->bs.flags == 2 &&
-          f15_layout(c, t, t->bs.area) && t->bmp_shown[CHS_AREA_MAP] && !t->bmp_clear_due &&
-          !factory_of(c, t) && ready(c, t) && chs_since(now, t->bs.start_ms) < 1200 &&
+          t->bmp_shown[CHS_AREA_MAP] && !t->bmp_clear_due &&
           t->bs.surf == (t->swap_up == 21 ? 22 : 21)) {
         /* No verified F15 side widgets. Never switch using the 6WA fallback. */
+        t->lab_scope = LAB_PAINT;
         switch_vis(c, t, t->swap_up ? t->swap_up : t->names.jv[1], t->bs.surf);
         if (!t->swap_up) switch_vis(c, t, t->map.frame, t->names.frame3);
+        t->lab_scope = 0;
         t->bs.calls += t->swap_up ? 1u : 2u;
         t->swap_up = t->bs.surf;
         term_end_group(t);
@@ -1270,6 +1306,9 @@ int draw_bitmap(struct most_ctx *c, struct most_term *t, uint8_t area, const str
   int layer = 0, d16, swap, base = 0;
   struct chs_picture dp;
   if (!b || !b->supported) return CHS_E_UNSUPPORTED;
+#ifdef CHS_F15_LAB
+  if (f15_profile(c) && (t->lab_retired || !term_idle(t) || t->cover_ms)) return CHS_E_BUSY;
+#endif
   if (t->bs.active) return CHS_E_BUSY;
   if (bmp_unanswered(c, t)) return CHS_E_BUSY;
   if (!p->w || !p->h || !p->argb) return CHS_E_ARG;
@@ -1380,6 +1419,8 @@ int draw_bitmap(struct most_ctx *c, struct most_term *t, uint8_t area, const str
   t->bs.fmt = fmt ? fmt : 0x83;
 #ifdef CHS_F15_LAB
   t->bs.f15 = (uint8_t)f15;
+  t->lab_peer = t->host;
+  t->lab_self = c->link->self;
 #endif
   t->bs.segs = (uint8_t)segs;
   t->bs.tx = tx;
@@ -1460,6 +1501,9 @@ int draw_bitmap(struct most_ctx *c, struct most_term *t, uint8_t area, const str
   t->bs.buf = out;
   t->bs.start_ms = most_now(c);
   t->bs.active = 1;
+#ifdef CHS_F15_LAB
+  if (f15) t->lab_scope = LAB_PAINT;
+#endif
   if (pic_hides_guidance(c, area)) guidance_frame_off(c, t);
   bar_off(c, t); /* one call when a C05 starts (none when hidden already); kept hidden while a bitmap is up */
 #ifdef CHS_F15_LAB
@@ -1483,6 +1527,9 @@ int draw_bitmap(struct most_ctx *c, struct most_term *t, uint8_t area, const str
   t->bmp_shown[area] = 1;
   t->dirty = 1;
   draw_bitmap_feed(c, t);
+#ifdef CHS_F15_LAB
+  t->lab_scope = 0;
+#endif
   term_pump(c, t);
   return CHS_OK;
 }
@@ -1661,8 +1708,7 @@ static void bmp_clear_calls(struct most_ctx *c, struct most_term *t, uint8_t are
   uint16_t surf = surface_of(t, b);
   if (bmp_surface_taken(c, t, area)) return; /* another area's picture is on it now */
 #ifdef CHS_F15_LAB
-  if (t->bs.f15 != f15_profile(c)) return; /* delayed clear after a family change */
-  if (t->bs.f15 && !f15_layout(c, t, area)) return;
+  if (t->bs.f15 || f15_profile(c)) return; /* no delayed F15 cleanup */
 #endif
   t->bmp_clear_ms = most_now(c) | 1u;
   t->street_off = 0;
@@ -1685,6 +1731,31 @@ void draw_bitmap_clear(struct most_ctx *c, struct most_term *t, uint8_t area)
 {
   const struct chs_profile_bitmap *b = bmp_of(c, t, area);
   uint16_t surf = surface_of(t, b);
+#ifdef CHS_F15_LAB
+  /* The F15 test owns only MAP. Staging is always on the hidden slot.
+   * Hand back the visible frame immediately, even when the replacement
+   * has no reply. No delayed second clear can follow an ownership change. */
+  if (t->bs.f15 || f15_profile(c)) {
+    if (area != CHS_AREA_MAP || !t->bmp_shown[area]) return;
+    term_cancel_lab(t);
+    t->bmp_shown[area] = t->dl_ok = 0;
+    if (t->bs.f15 && draw_lab_current(c, t)) {
+      t->lab_scope = LAB_ERASE;
+      t->lab_release_ms = most_now(c);
+      if (t->lab_frame) switch_vis(c, t, t->names.frame3, t->map.frame);
+      for (unsigned i = 0; i < 2; ++i) {
+        call_h(c, t, F_REMOVEALL, t->names.jv[i]);
+        call_hb(c, t, F_SETVIS, t->names.jv[i], 0);
+      }
+      frame3_vis(c, t, 0);
+      term_end_group(t);
+      t->lab_scope = 0;
+    }
+    t->lab_frame = 0;
+    t->swap_up = 0;
+    return;
+  }
+#endif
   if (!t->bmp_shown[area] && !t->dirty) return;
   if (t->bs.active && t->bs.area == area) {
     t->bs.active = 0;
@@ -1701,16 +1772,6 @@ void draw_bitmap_clear(struct most_ctx *c, struct most_term *t, uint8_t area)
              (unsigned)area);
     return;
   }
-#ifdef CHS_F15_LAB
-  if (f15_profile(c) || t->bs.f15) {
-    if (!t->bs.f15 || factory_of(c, t) || !f15_layout(c, t, area)) {
-      /* Discard our bookkeeping without clearing another owner's display. */
-      t->bmp_clear_again = t->bmp_shown[area] = t->swap_up = t->dl_ok = 0;
-      return;
-    }
-    if (t->swap_up) switch_vis(c, t, t->names.frame3, t->map.frame);
-  }
-#endif
   if (bmp_swap_on(c, t, b)) { /* bmp_swap: both surfaces, either may hold the picture shown */
     unsigned i;
     for (i = 0; i < 2; i++) {

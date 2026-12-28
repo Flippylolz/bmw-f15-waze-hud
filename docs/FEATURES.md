@@ -107,6 +107,12 @@ The [independent encoder](../vendor/clusterhud/src/render/f15_6wa.c) takes an al
 
 The [host patch](../patches/clusterhud-v0.5.21-host.patch) stages a whole card on the hidden surface. The first accepted card selects surface 21 and switches the frame. Later cards alternate 22 and 21. A matching simulated bitmap reply must arrive before the swap. At that moment the backend checks the selected family, display, geometry, expected hidden surface, factory priority and pending clears again. If the factory takes over or the selected layout is lost, the backend drops its F15 state without clearing the new owner’s image. Refused, expired, malformed or unanswered image submissions cannot promote the pending card. There is no automatic replay of a stale F15 image on a type change. Withdrawal removes both images and switches back to the guidance frame if a card was visible. The test only checks bitmap replies and simulated ordering. It cannot establish physical visibility or the actual vehicle’s response format.
 
+### When a simulated display changes hands
+
+The F15 test tags picture calls separately from withdrawal calls. A withdrawal cancels any queued promotion first. Immediately before each send, the fake display checks the selected profile, both endpoints, surface ownership and BMW activity again. Each setup and switch needs a reply that echoes the complete request. Even if both addresses return, a lost connection cancels the previous release. Closing the backend cancels an outstanding promotion before flushing the queue. A local send status, a batch or a reply for a different picture cannot authorize it.
+
+The first of the visible and pending picture deadlines wins. Staging a replacement cannot extend a visible picture past 1,200 ms from its submission. A clear has a separate 1,200 ms ceiling and no second pass. Once the fake link can no longer distinguish a delayed answer from a new answer, the caller must open a new endpoint. These are simulation deadlines. They do not measure vehicle latency or replace independent monitoring of speed, road signs and warnings.
+
 ## 7. Make changes reproducible
 
 The [cockpit](COCKPIT.md) runs the native turn mask, packet size check, [control choices](CONTROLS.md) and [engine report workflow](FAULTS.md) compiled into a standalone WebAssembly module. The [host adapter](IDRIVE.md) routes iDrive events to the same controllers via the [dispatcher](../src/f15_suite.hpp). See the [C interface](NATIVE_HOST.md) for integration with an authorised host.

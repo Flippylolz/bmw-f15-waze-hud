@@ -155,6 +155,10 @@ void most_names_of(const struct most_map *m, const struct chs_profile_handles *h
 #define CALL_END 0x01    /* last call of a picture: a type 4 batch ends here */
 #define CALL_SINGLE 0x02 /* never in a batch (explicit transmission type) */
 #define CALL_BMP 0x04    /* a C05 segment of the bitmap stream */
+#ifdef CHS_F15_LAB
+/* Only the mock F15 bitmap client sets a scope on a queued call. */
+enum { LAB_PAINT = 1, LAB_ERASE = 2 };
+#endif
 
 struct most_call {
   uint16_t fkt, n;      /* n: bytes in d */
@@ -295,6 +299,11 @@ struct most_term {
 
   /* bitmaps */
   struct most_bmpstream bs;
+#ifdef CHS_F15_LAB
+  uint16_t lab_peer, lab_self;
+  uint8_t lab_scope, lab_wait, lab_retired, lab_visible, lab_frame;
+  uint32_t lab_visible_ms, lab_release_ms;
+#endif
   uint8_t bmp_out;                  /* C05 calls sent and not answered yet (0.5.14): the unit stalled for ~18 s when a second picture came before the first one's answer */
   uint32_t bmp_out_ms;
   uint8_t bmp_clear_due;            /* area + 1 of a clear held back until the unit has answered the pictures sent (0.5.14) */
@@ -446,6 +455,11 @@ int term_call_ext(struct most_ctx *c, struct most_term *t, uint16_t fkt, const u
                   uint32_t ext_n, uint8_t tx, uint8_t flags);
 void term_end_group(struct most_term *t);
 void term_drop_queue(struct most_term *t);
+#ifdef CHS_F15_LAB
+void term_cancel_lab(struct most_term *t);
+int draw_lab_current(struct most_ctx *c, struct most_term *t);
+int draw_lab_expired(struct most_term *t, uint32_t now);
+#endif
 unsigned term_drop_bitmaps(struct most_term *t);
 void term_bmp_answer(struct most_term *t, const struct most_rx *rx);
 void term_pump(struct most_ctx *c, struct most_term *t);
