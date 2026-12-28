@@ -1,5 +1,11 @@
 # Change log
 
+## BMW media and guidance handoff · 2026-12-28
+
+- Added the factory steering-wheel media list to the offline windshield and instrument cluster checks. The [worksheet](docs/parked.html) covers 693,360 combinations. Missing speed, signs or list evidence prevents a positive comparison.
+- Verified 12 new [simulated handoffs](docs/TARGET_READINESS.md#factory-media-and-long-idle) after another BMW display owner takes priority. A warning or missing factory visibility still withdraws guidance when the same cue returns after a long idle.
+- Reviewed [two F15 reports](docs/UPSTREAMS.md#f15-display-reports), the HUD Plus 6WB trial and the original NBT prerelease. No change to the vehicle, installed audio or upstream channel.
+
 ## Damaged arrows and overlapping distances · 2026-12-28
 
 - Fixed an offline reader error that could turn a partly hidden U-turn into an ordinary turn in the opposite direction. Both arrowhead wings must extend past the shaft and tip.

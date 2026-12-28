@@ -10,7 +10,7 @@ The page starts in **Parked**. You can try every feature without an account, a c
 
 ## Compare Waze behind Spotify
 
-Select [Save parked Waze worksheet](https://flippylolz.github.io/bmw-f15-waze-hud/#parked) below the controls. Open `BMW-F15-Parked.html` in your browser. The empty worksheet is built into both the online preview and the offline HTML. It separates the simulator's Instruction Card and Navigation panel from the BMW windshield and instrument cluster. It sends nothing and clears your selections on reload. See the [stationary test](INSTRUCTION_CARD.md) for what to observe.
+Select [Save parked Waze worksheet](https://flippylolz.github.io/bmw-f15-waze-hud/#parked) below the controls. Open `BMW-F15-Parked.html` in your browser. The empty worksheet is built into both the online preview and the offline HTML. It separates the simulator's Instruction Card and Navigation panel from the BMW windshield and instrument cluster. The two factory outputs also have separate results for BMW speed, road signs and the steering-wheel media list. Keep the audio source unchanged within a comparison. The page sends nothing and clears your selections on reload. See the [stationary test](INSTRUCTION_CARD.md) for what to observe.
 
 ## Rehearse a Waze route
 

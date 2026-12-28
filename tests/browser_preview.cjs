@@ -156,6 +156,7 @@ async function checkParked(c,folder) {
         const get = id=>document.getElementById(id);
         const controls = ['hud','cluster','panel','card'];
         const record = get('record');
+        const media = get('media');
         const fits = () => document.documentElement.scrollWidth<=innerWidth+1 &&
           [...document.querySelectorAll('header,h1,.status,.guide,summary,button,label,select,textarea')].every(el=>{
             if (!el.clientWidth) return true;
@@ -165,8 +166,9 @@ async function checkParked(c,folder) {
           });
         const select = id=>{
           get(id).click();
+          const factory = id==='hud'||id==='cluster';
           return controls.every(key=>get(key).getAttribute('aria-pressed')===String(key===id)) &&
-            get('factoryRows').hidden===(id==='panel'||id==='card') &&
+            get('factoryRows').hidden!==factory && (media.clientHeight>0)===factory &&
             get('panelGuide').hidden===(id!=='panel') && get('cardGuide').hidden===(id!=='card') && fits();
         };
         const choose = (id,value)=>{
@@ -183,14 +185,28 @@ async function checkParked(c,folder) {
         if (location.protocol!=='file:' || navigator.onLine || !window.worksheetPrivate ||
             document.querySelector('form,a,iframe,input,[download],[contenteditable]') ||
             !record.readOnly || !record.hidden || !fresh() || get('hud').getAttribute('aria-pressed')!=='true' ||
-            record.value.split(' — Unchecked').length!==23) return 'initial state';
+            record.value.split(' — Unchecked').length!==25) return 'initial state';
+        if (!media || [...media.options].map(option=>option.textContent).join('|')!==
+            'Unchecked|Worked as before|No list at baseline|Missing or changed') return 'media choices';
         const [factory,simulator] = [...document.querySelectorAll('.outputs [role=group]')].map(el=>el.getBoundingClientRect());
         if (innerWidth<=730 ? simulator.top<factory.bottom : simulator.left<factory.right) return 'output groups';
         if (!select('hud') || !choose('bmw','Turn shown and cleared') || !choose('speed','Visible and working') ||
-            !choose('signs','No sign at baseline') || !complete() || !finding('check','BMW content unverified') ||
+            !choose('media','Worked as before') || !choose('signs','No sign at baseline') ||
+            !complete() || !finding('check','BMW content unverified') ||
             !choose('signs','Visible and working') || !finding('seen','Change and hidden Stop observed'))
           return 'windshield';
-        if (!select('cluster') || !fresh() || !choose('speed','Hidden or replaced') ||
+        if (!choose('speed','Hidden or replaced') || !finding('hold','Stop the test') ||
+            !choose('speed','Visible and working') || !choose('signs','Hidden or replaced') ||
+            !finding('hold','Stop the test') || !choose('signs','Visible and working') ||
+            !finding('seen','Change and hidden Stop observed')) return 'windshield priority';
+        if (!choose('media','Unchecked') || !finding('check','BMW content unverified') ||
+            !choose('media','No list at baseline') || !finding('check','BMW content unverified') ||
+            !choose('media','Missing or changed') || !finding('hold','Stop the test') ||
+            !choose('media','Worked as before') || !finding('seen','Change and hidden Stop observed'))
+          return 'windshield media';
+        if (!select('cluster') || !fresh() || !choose('media','Missing or changed') ||
+            !finding('hold','Stop the test') || !choose('media','No list at baseline') ||
+            !choose('speed','Hidden or replaced') ||
             !finding('hold','Stop the test') || !choose('speed','Visible and working') ||
             !choose('signs','Hidden or replaced') || !finding('hold','Stop the test')) return 'cluster';
         if (!select('panel') || !fresh() || !choose('hidden','Change seen only on return') ||
@@ -207,17 +223,26 @@ async function checkParked(c,folder) {
         const sections = record.value.split('\n\n');
         if (record.hidden || !record.clientHeight || get('notes').getAttribute('aria-expanded')!=='true' ||
             !fits() || sections.length!==5 || !sections[1].includes('BMW road signs — Visible and working') ||
+            !sections[1].includes('BMW media list — Worked as before') ||
             !sections[2].includes('BMW road signs — Hidden or replaced') ||
+            !sections[2].includes('BMW media list — No list at baseline') ||
             !sections[3].includes('Waze behind Spotify — Change seen only on return') ||
             !sections[4].includes('Waze behind Spotify — Current cue changed, verified') ||
-            sections.slice(3).some(text=>text.includes('BMW speed readout'))) return 'local summary';
+            sections.slice(3).some(text=>/BMW (speed readout|road signs|media list)/.test(text))) return 'local summary';
         get('reset').click();
         const reset = record.value.split('\n\n');
         if (!fresh() || reset[4].split(' — Unchecked').length!==5 ||
             sections.slice(0,4).some((text,i)=>text!==reset[i]) ||
             !select('panel') || get('hidden').value!=='Change seen only on return' ||
-            !select('cluster') || !finding('hold','Stop the test') ||
-            !select('hud') || !finding('seen','Change and hidden Stop observed')) return 'display isolation';
+            !select('cluster') || media.value!=='No list at baseline' || !finding('hold','Stop the test') ||
+            !select('hud') || media.value!=='Worked as before' ||
+            !finding('seen','Change and hidden Stop observed')) return 'display isolation';
+        get('reset').click();
+        const factoryReset = record.value.split('\n\n');
+        if (!fresh() || !factoryReset[1].includes('BMW media list — Unchecked') ||
+            reset.some((text,i)=>i!==1 && text!==factoryReset[i]) ||
+            !select('cluster') || media.value!=='No list at baseline' || !finding('hold','Stop the test'))
+          return 'factory reset';
         get('notes').click();
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
         return record.hidden && get('notes').getAttribute('aria-expanded')==='false' &&

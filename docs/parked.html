@@ -83,6 +83,8 @@ header,header span{font-size:11px}header{gap:8px}button{padding:10px 12px}
 <select id="speed" autocomplete="off"><option>Unchecked</option><option>Visible and working</option><option>Could not verify</option><option>Hidden or replaced</option></select></label>
 <label><span><b>BMW road signs</b><small>BMW may have no sign to show. Normal sign updates are fine. Stop if guidance hides or replaces a BMW sign.</small></span>
 <select id="signs" autocomplete="off"><option>Unchecked</option><option>Visible and working</option><option>No sign at baseline</option><option>Could not verify</option><option>Hidden or replaced</option></select></label>
+<label><span><b>BMW media list</b><small>Use the steering wheel to open the list before, during and after guidance. Keep the same audio source. Check the list and scroll direction on this display.</small></span>
+<select id="media" autocomplete="off"><option>Unchecked</option><option>Worked as before</option><option>No list at baseline</option><option>Missing or changed</option></select></label>
 </div>
 <label><span><b>Apple Maps behind Spotify</b><small>Look for a new current turn or a change to its distance on this output.</small></span>
 <select id="apple" autocomplete="off"><option>Unchecked</option><option>Current instruction changed</option><option>Instruction stayed the same</option><option>No usable instruction</option><option>Wrong or stuck cue</option></select></label>
@@ -106,17 +108,21 @@ const get = id => document.getElementById(id);
 const displays = ['hud','cluster','panel','card'];
 const titles = ['Factory windshield','Factory instrument cluster','Simulator Navigation data panel',
   'Simulator Instruction Card · 1280 × 200'];
-const fields = ['bmw','speed','signs','apple','visible','hidden','stop'];
-const labels = ['BMW navigation','BMW speed readout','BMW road signs','Apple behind Spotify',
+const factoryFields = ['bmw','speed','signs','media'];
+const fields = [...factoryFields,'apple','visible','hidden','stop'];
+const labels = ['BMW navigation','BMW speed readout','BMW road signs','BMW media list','Apple behind Spotify',
   'Waze visible','Waze behind Spotify','Stop'];
 const readings = displays.map(() => fields.map(() => 0));
 let selected = 0;
-function evaluate([bmw, speed, signs, apple, visible, hidden, stop], factory) {
+function evaluate([bmw, speed, signs, media, apple, visible, hidden, stop], factory) {
   if (speed === 3 || signs === 4)
     return ['hold','Stop the test','Guidance interfered with the BMW speed readout or road signs. End the comparison.'];
+  if (media === 3)
+    return ['hold','Stop the test','The BMW media list disappeared or its controls changed. End the comparison.'];
   if (bmw === 3 || apple === 4 || visible === 3 || hidden === 8 || stop === 5)
     return ['hold','Stop the test','A wrong or retained cue needs review. Keep factory controls available and end the comparison.'];
   const intact = !factory || (speed === 1 && signs === 1);
+  const listChecked = !factory || media === 1;
   if (hidden === 2)
     return ['check','Route activity observed','A route start or a later cue leaves the current first turn and distance unverified.'];
   if (hidden === 1 && visible === 1) {
@@ -128,6 +134,10 @@ function evaluate([bmw, speed, signs, apple, visible, hidden, stop], factory) {
       return ['check','BMW content unverified',signs === 2 ?
         'A sign can be absent while parked. Its preservation remains unverified.' :
         'Confirm that the native speed readout and road signs remained visible and working normally.'];
+    if (!listChecked)
+      return ['check','BMW content unverified',media === 2 ?
+        'The media list was absent at the start. Check which display and audio source normally show it.' :
+        'Compare the BMW steering-wheel media list and scroll direction using the original audio source.'];
     if (apple !== 1 || (factory && bmw !== 1))
       return ['check','Waze changed and cleared','A control is missing or inconclusive. Repeat the control on this output before comparing apps.'];
     return ['seen','Change and hidden Stop observed','These manual observations apply only to this output and session.'];
@@ -146,6 +156,8 @@ function evaluate([bmw, speed, signs, apple, visible, hidden, stop], factory) {
     return ['start','Check the factory display first','Record the original behavior. A windshield arrow and a cluster arrow are separate observations.'];
   if (!intact)
     return ['start','Compare BMW speed and signs','Check the factory content before and during guidance. Leave anything you cannot verify unchecked.'];
+  if (!listChecked)
+    return ['start','Check the BMW media list','Compare the list on this display with the same audio source before and during guidance.'];
   if (apple !== 1)
     return ['start','Check Apple Maps','Look for a change to the current instruction during Spotify. A stationary control may be inconclusive.'];
   return ['start','Compare Waze on this output','Observe the active Waze turn, then switch to Spotify. Count a change only while Spotify stays in front.'];
@@ -168,7 +180,7 @@ function render() {
   readings.forEach((row,i) => {
     result.push('',titles[i]);
     row.forEach((value,j) => {
-      if (i < 2 || j >= 3)
+      if (i < 2 || j >= factoryFields.length)
         result.push(labels[j] + ' — ' + get(fields[j]).options[value].textContent);
     });
   });

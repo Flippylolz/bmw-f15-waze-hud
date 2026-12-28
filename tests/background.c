@@ -704,6 +704,62 @@ static void warning_transition(uint32_t source) {
             }
 }
 
+/* A native owner such as a steering-wheel list claims the display.
+   After a long idle, the same turn and revision can belong to a new route. */
+static void media_handoff(uint32_t source) {
+    const uint64_t back = 12 * 60 * 60 * 1000;
+    for (unsigned delayed = 0; delayed < 2; ++delayed)
+        for (unsigned fault = 0; fault < 3; ++fault) {
+            open_feed(source);
+            pair(10, F15_MANEUVER_RIGHT, 40);
+            const f15_background_ticket old = f15_background_pending(&session);
+            take(315);
+            if (!delayed) {
+                observe(350, F15_MANEUVER_RIGHT, 40);
+                assert(!push(350).display.clear && session.ready);
+            }
+            monitor(370);
+            watch.display.owner.priority = F15_MANEUVER_OCCUPIED;
+            if (delayed) assert(!f15_background_recheck(&session, 370, &watch, old));
+            else terminated(f15_background_take(&session, 370, &watch,
+                            f15_background_pending(&session)), F15_READ_YIELD);
+
+            watch.display.owner.priority = F15_MANEUVER_AVAILABLE;
+            watch.display.owner.waze_guiding = 0;
+            watch.bmw.signs = F15_BMW_SIGNS_RESERVED;
+            monitor(380);
+            terminated(f15_background_tick(&session, 380, &watch), F15_READ_CLOSED);
+            monitor(back);
+            terminated(f15_background_tick(&session, back, &watch), F15_READ_CLOSED);
+
+            watch.display.owner.waze_guiding = 1;
+            ++watch.display.owner.generation;
+            ++watch.binding;
+            assert(f15_background_open(&session, back, watch.display.owner.session,
+                watch.display.owner.generation, watch.display.destination, watch.binding,
+                watch.target.epoch, source));
+            observe(back + 10, F15_MANEUVER_RIGHT, 40);
+            report.revision = old.revision - 1;
+            assert(push(back + 10).display.clear && !session.ready);
+            observe(back + 310, F15_MANEUVER_RIGHT, 40);
+            report.revision = old.revision;
+            assert(!push(back + 310).display.clear);
+            const f15_background_ticket fresh = f15_background_pending(&session);
+            const uint64_t deadline = take(back + 315).display.expires_ms;
+            watch.bmw.signs = F15_BMW_VISIBLE;
+            monitor(back + 320);
+            assert(!f15_background_recheck(&session, back + 320, &watch, old));
+            assert(f15_background_recheck(&session, back + 320, &watch, fresh) == deadline);
+
+            /* A valid phone update cannot override the display monitor. */
+            observe(back + 330, F15_MANEUVER_RIGHT, 40);
+            if (!fault) watch.display.owner.priority = F15_MANEUVER_WARNING;
+            if (fault == 1) watch.bmw.speed = 0;
+            if (fault == 2) watch.bmw.signs = 0;
+            terminated(push(back + 330), fault ? F15_READ_REVOKED : F15_READ_YIELD);
+        }
+}
+
 static void delayed_take(uint32_t source) {
     open_feed(source);
     pair(10, F15_MANEUVER_RIGHT, 40);
@@ -892,6 +948,8 @@ int main(void) {
     priority_time(F15_BG_INSTRUCTION);
     warning_transition(F15_BG_MANEUVER);
     warning_transition(F15_BG_INSTRUCTION);
+    media_handoff(F15_BG_MANEUVER);
+    media_handoff(F15_BG_INSTRUCTION);
     changing_distance(F15_BG_INSTRUCTION);
     changing_distance(F15_BG_MANEUVER);
     rejection();
