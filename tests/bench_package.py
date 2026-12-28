@@ -1,6 +1,7 @@
 """Verify the ZIP, test a real disposable install and consume the installed SDK."""
 from contextlib import redirect_stdout
 from hashlib import sha256
+from html import escape
 from io import BytesIO, StringIO
 import json
 import os
@@ -883,6 +884,11 @@ def check_install(archive, *, stream):
                     anchors = {re.sub(r"[^\w -]", "", t.lower()).replace(" ", "-") for t in titles}
                     assert anchor in anchors, (guide.name, dest)
         assert (home / "cockpit.html").read_bytes() == (ROOT / "docs" / "cockpit.html").read_bytes()
+        clusterhud = ROOT / "vendor" / "clusterhud"
+        credits = (clusterhud / "LICENSE").read_bytes() + b"\n" + (clusterhud / "NOTICE").read_bytes()
+        assert (home / "CLUSTERHUD-LICENSE").read_bytes() == credits
+        assert (home / "SOURCES.md").read_text().count("](CLUSTERHUD-LICENSE)") == 2
+        assert escape(credits.decode(), quote=False) in (home / "cockpit.html").read_text()
         receiver = home / "f15-receiver"
         runpy.run_path(str(ROOT / "tests" / "run.py"))["check_imports"](receiver)
         version = subprocess.check_output([str(receiver), "--version"], cwd=work, timeout=10)

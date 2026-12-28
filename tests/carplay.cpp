@@ -685,6 +685,21 @@ void deadline() {
 }
 
 void priority() {
+  for (auto event:{CHS_EV_OWNED,CHS_EV_RESUMED}) {
+    auto p=open();
+    EXPECT(p->step(0,true)==Delivery::Ready);
+    EXPECT(push(*p,first,1)==Delivery::Sent);
+    s.event(event,"carplay-video",CHS_DISPLAY_HUD,CHS_AREA_MAP,CHS_EVD_OVERLAY|CHS_OVL_SHOWN_OVER);
+    s.owner();
+    EXPECT(p->step(21,true)==Delivery::Yielded);
+    EXPECT(s.ends==1 && s.closes==1 && !s.releases && s.sends==1);
+  }
+  {
+    auto p=open();
+    EXPECT(p->step(0,true)==Delivery::Ready);
+    s.caps.features=CHS_FEAT_OVERLAY;
+    EXPECT(push(*p,first,1)==Delivery::Yielded && !s.claims && !s.sends);
+  }
   for(unsigned i=0;i<12;i++) {
     auto p=open();
     EXPECT(p->step(0,true)==Delivery::Ready);

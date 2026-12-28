@@ -27,7 +27,7 @@ def render(build, check):
               "TURN": base64.b64encode((DOCS / "assets/f15-waze-turn.png").read_bytes()).decode("ascii"),
               "BUILD": runpy.run_path(str(ROOT / "tools/build_id.py"))["build_id"]()}
     credits = [(ROOT / "vendor" / rel).read_text(encoding="utf-8")
-               for rel in ("carplay/NOTICE", "carplay/LICENSE", "clusterhud/LICENSE",
+               for rel in ("carplay/NOTICE", "carplay/LICENSE", "clusterhud/LICENSE", "clusterhud/NOTICE",
                            "f15/NOTICE", "f15/LICENSE", "ftojke/NOTICE", "ftojke/LICENSE",
                            "ftojke/FONT-LICENSE")]
     values["NOTICES"] = escape("\n".join(credits), quote=False)

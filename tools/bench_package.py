@@ -41,7 +41,7 @@ def inputs():
         for name in names:
             where[name] = ROOT / folder / name
     for dependency in ("carplay", "clusterhud", "hudplus", "f15"):
-        for name in (("LICENSE",) if dependency == "clusterhud" else ("LICENSE", "NOTICE")):
+        for name in ("LICENSE", "NOTICE"):
             where[dependency.upper() + "-" + name] = ROOT / "vendor" / dependency / name
     for name in ("LICENSE", "FONT-LICENSE", "NOTICE"):
         where["WAZE-" + name] = ROOT / "vendor" / "ftojke" / name
@@ -78,6 +78,9 @@ def assemble():
     files = inputs()
     data = {name: read(path) for name, path in files.items()}
     by_path = {path.relative_to(ROOT).as_posix(): name for name, path in files.items()}
+    # Keep both texts verbatim in the existing format-6 license file.
+    data["CLUSTERHUD-LICENSE"] += b"\n" + data.pop("CLUSTERHUD-NOTICE")
+    by_path["vendor/clusterhud/NOTICE"] = "CLUSTERHUD-LICENSE"
     for doc, path in files.items():
         if doc.endswith(".md"):
             data[doc] = package_guide(ROOT, path, data[doc], by_path, require)

@@ -6,7 +6,7 @@ This independent repository combines observations from several projects. It incl
 
 | Upstream | Revision | Included material | Terms supplied upstream |
 | --- | --- | --- | --- |
-| [st1ng/clusterhud-service](https://github.com/st1ng/clusterhud-service/tree/8612291355d261c68046d39f2ff68f2c89c2790c) | `v0.5.17` | Selected profiles, backend, renderer, public structures, test harness and fake link with the [local patch](patches/clusterhud-v0.5.17-host.patch) applied | [MIT](vendor/clusterhud/LICENSE) |
+| [st1ng/clusterhud-service](https://github.com/st1ng/clusterhud-service/tree/a6d981583e57cee558a0fb5e39ec9899650bedac) | `v0.5.21` | Selected profiles, backend, renderer, public structures, test harness and fake link with the [local patch](patches/clusterhud-v0.5.21-host.patch) applied | [MIT](vendor/clusterhud/LICENSE) · [Notice](vendor/clusterhud/NOTICE) |
 | [LeongKY/HUD-Plus](https://github.com/LeongKY/HUD-Plus/tree/0942d2ad5787daa278d60866c8defa640c8a78e6) | `v1.1.0` | Three headers and [the reference encoder excerpt](vendor/hudplus/src/reference.c), used only for tests | [MIT](vendor/hudplus/LICENSE) · [Notice](vendor/hudplus/NOTICE) |
 | [st1ng/nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced/tree/094338778e2d0bcee9fd284a1f85e08f4aaf34d6) | `v2.0.0-beta.19` | Software colour conversion, cover mapping, Waze mask and two player interfaces | [PolyForm Noncommercial 1.0.0](vendor/carplay/LICENSE) · [Notice](vendor/carplay/NOTICE) |
 | [sukhk527/F15-X5-CarPlay-Plus](https://github.com/sukhk527/F15-X5-CarPlay-Plus/tree/62ffe77f1c44b0669f6fb11582586ff6560a8575) | `v1.1.0-beta.7` | Maneuver geometry and drawing primitives | [PolyForm Noncommercial 1.0.0](vendor/f15/LICENSE) · [Notice](vendor/f15/NOTICE) · [Mapbox ISC notice](vendor/f15/src/hudglyphs.h) |
@@ -27,7 +27,7 @@ The [three automatic refresh channels](docs/UPSTREAMS.md) cover clusterhud, HUD 
 
 The [HUD Plus 1.1.0 update](https://github.com/LeongKY/HUD-Plus/compare/v1.0.9...v1.1.0) preserves the three headers, encoder excerpt and MIT license byte for byte. Its [new attribution](vendor/hudplus/NOTICE) covers G30 trial components under PolyForm Noncommercial 1.0.0. This repository excludes those components.
 
-The [clusterhud 0.5.21 review](docs/UPSTREAMS.md#display-service-review) found conflicts with the F15 host patch. That release and its [new contributor notice](https://github.com/st1ng/clusterhud-service/blob/a6d981583e57cee558a0fb5e39ec9899650bedac/NOTICE) were reviewed separately. The source and Mac kit still use the 0.5.17 files and their original MIT license.
+The [clusterhud 0.5.21 port](docs/UPSTREAMS.md#display-service-review) keeps the F15 simulator’s profile and headerless encoder separate from the [Rolls-Royce profile](vendor/clusterhud/src/profile/rr_nbt.c) in the tagged source. The offline cockpit and Mac kit retain the MIT license and contributor notice. The kit stores both in `CLUSTERHUD-LICENSE`.
 
 ### Drawing and recognition sources
 
@@ -41,7 +41,7 @@ The template header identifies `Inter-Bold.otf` as its input. The [upstream gene
 
 ### Initial extracts and additions
 
-- The unmodified [clusterhud ownership policy](vendor/clusterhud/src/svc/arbiter.c) and [input declarations](vendor/clusterhud/src/svc/arbiter.h) are part of the clusterhud revision listed above. The [Mac test display](src/f15_bench_hud.hpp) supplies local claims and the F15 surface data. [Independent policy tests](tests/arbiter_compat.c) model ownership events. The package includes the MIT license. The program opens no service connection.
+- The unmodified [clusterhud ownership policy](vendor/clusterhud/src/svc/arbiter.c) and [input declarations](vendor/clusterhud/src/svc/arbiter.h) are part of the clusterhud revision listed above. The [Mac test display](src/f15_bench_hud.hpp) supplies local claims and the F15 surface data. [Independent policy tests](tests/arbiter_compat.c) model ownership events. The program opens no service connection.
 
 - The [HUD Plus pixel packer and encoder](https://github.com/LeongKY/HUD-Plus/blob/cc92d8056082a1caf7ed0d6ff03faed25cff5be3/src/bitmap.c#L109-L240) are a comparison point for the [new encoder](vendor/clusterhud/src/render/f15_6wa.c). The test reconstructs the [published marker](https://github.com/LeongKY/HUD-Plus/blob/cc92d8056082a1caf7ed0d6ff03faed25cff5be3/src/hudplus.c#L3658-L3677).
 - [`secondary.hpp`](vendor/carplay/secondary.hpp) wraps the [division helper](https://github.com/st1ng/nbtevo-carplay-advanced/blob/be41194b9c37528fece43731f709b28ddc2d90f8/src/hudvideo.h#L44-L57) and [software colour and crop methods](https://github.com/st1ng/nbtevo-carplay-advanced/blob/be41194b9c37528fece43731f709b28ddc2d90f8/src/hudvideo.h#L640-L690). [`bar_crop.hpp`](vendor/carplay/bar_crop.hpp) wraps the [three Waze masking methods](https://github.com/st1ng/nbtevo-carplay-advanced/blob/be41194b9c37528fece43731f709b28ddc2d90f8/src/hudvideo.h#L706-L743). The wrapper fixes the input and output geometry. The lab tests a decoded frame after the point where a phone stream would have been received.
@@ -56,7 +56,7 @@ The template header identifies `Inter-Bold.otf` as its input. The [upstream gene
 
 [LeongKY’s merged F15 change](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/pull/326) describes an independent [6WA F15 guidance layout](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/blob/d5abb7094c1b168982da9db64632d0d36b8ee5d1/milestone-7/src/cluster/hud6wa_profile.hpp#L105-L127) for Android Auto. We use its geometry as reference data. Our sample text remains in the CarPlay image, bypassing native font and text layout assumptions.
 
-The released [generic 6WA profile](https://github.com/st1ng/clusterhud-service/blob/v0.5.17/src/profile/bmw_6wa.c#L43-L74) describes different drawing buffers and lacks this HUD bitmap area. [st1ng also explains](https://github.com/st1ng/clusterhud-service/issues/6#issuecomment-7715767484) why an image-size reply alone is insufficient to identify a visible HUD. That is why the lab requires an explicit family choice.
+The released [generic 6WA profile](https://github.com/st1ng/clusterhud-service/blob/v0.5.21/src/profile/bmw_6wa.c#L43-L74) describes different drawing buffers and lacks this HUD bitmap area. [st1ng also explains](https://github.com/st1ng/clusterhud-service/issues/6#issuecomment-7715767484) why an image-size reply alone is insufficient to identify a visible HUD. That is why the lab requires an explicit family choice.
 
 ### Wraith evidence
 

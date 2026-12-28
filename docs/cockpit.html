@@ -2188,6 +2188,20 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+clusterhud is under the MIT License (LICENSE). It uses findings and drawing rules others shared, used with permission:
+
+- BMW 6WB and HUD findings and drawing rules: PirouetteFlip (github.com/PirouetteFlip/bmw-evo-id6-carplay-advanced-6wb), used with permission.
+  Written here from their car findings in a BMW F33 LCI (6WB cluster and windscreen HUD): the HUD text shift (C07), the end of a
+  speed camera warning, the HUD button, the HUD picture cell, the lane cells 0x23 / 0x24, the distance bar's range, the colour
+  table seen, the symbols the font lacks and the Hangul the HUD's distance and unit cells do not show (src/backend/most_hudterm,
+  src/profile/bmw_6wb.c, docs/FAMILIES.md).
+- shinjy0720 (github.com/shinjy0720/MINI-Custom-App-Installer), MINI fixes, used with permission.
+  Written here from their MINI car findings: the lane cells 9 / 10 under the HUD's picture, the distance bar 0x16 with its range,
+  and the cluster's late copy of the answer to one of our texts (src/backend/most_hudterm, src/profile/mini_f5x_hud.c,
+  docs/FAMILIES.md).
+
+No pictures (pixel art) of either project are used.
+
 nbtevo-carplay-advanced (CarPlay Advanced Settings)
 Required Notice: Copyright 2026 nbtevo-carplay-advanced contributors
 
@@ -2556,7 +2570,7 @@ const byId = id => document.getElementById(id);
 // The recovery screen never calls the simulator. The first unexpected failure
 // stops the session, even if cleanup or browser storage also fails.
 const reportKey = 'f15.cockpit.recovery.v1';
-const build = 'ebd4701b5a4a112f';
+const build = '109d44c9c19dc1c7';
 const screens = ['hud','controls','diagnostics','home','startup'];
 const sources = ['startup','event','window','promise'];
 const kinds = ['wasm-unavailable','wasm-load','wasm-trap','type','range','syntax','unexpected'];

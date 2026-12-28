@@ -426,6 +426,10 @@ static void adapter_tests(const struct chs_caps& caps,const struct chs_bitmap_in
     area->owner[0]='X';
     refused();
     area->owner[0]=0;
+    area->overlays=1;
+    REQUIRE(negotiate(current,probe,Request::WazeNormal,true).state==State::Occupied);
+    refused();
+    area->overlays=0;
   }
   side.owner_level=1;
   refused();
@@ -808,7 +812,7 @@ int main(int argc,char** argv){
   independent_turns(caps,bi);
   stream_tests(config,first,read_frame(input+"/near.bgra"),read_frame(input+"/empty.bgra"));
   REQUIRE(lab_negative_cases()==0);
-  for(unsigned scenario=0;scenario<25;scenario++) {
+  for(unsigned scenario=0;scenario<33;scenario++) {
     int code=lab_race_case(scenario);
     if(code) std::fprintf(stderr,"state change %u failed at %d\n",scenario,code);
     REQUIRE(code==0);
@@ -820,8 +824,9 @@ int main(int argc,char** argv){
     REQUIRE(code==0);
   }
   REQUIRE(lab_ack_case(9)==0);
-  std::puts("Eleven reply and cancellation cases and 25 display state checks passed");
+  std::puts("Eleven reply and cancellation cases and 33 display state checks passed");
   lab_close();
+  REQUIRE(lab_rr_nbt()==0);
   std::printf("Cross-check: %u/%u images pixel-identical, %u byte-identical to reference\n",tested_images,tested_images,equal_bytes);
   std::printf("F15 lab: %u checks, 0 failed. %u images captured at the fake link.\n",checks,verified_frames);
   return 0;

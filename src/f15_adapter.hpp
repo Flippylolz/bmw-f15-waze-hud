@@ -24,7 +24,9 @@ inline Selection negotiate(const struct chs_caps& caps,
   const auto& hud = caps.display[CHS_DISPLAY_HUD];
   const auto& map = hud.area[CHS_AREA_MAP];
   const auto& arrow = hud.area[CHS_AREA_GUIDANCE];
-  if (hud.factory || map.owner_level != 255 || arrow.owner_level != 255) {
+  // Overlay claims have no owner level. A composited picture is occupied too.
+  if (hud.factory || map.owner_level != 255 || arrow.owner_level != 255 ||
+      map.overlays || arrow.overlays || hud.area[CHS_AREA_SIDE].overlays) {
     result.state=State::Occupied;
     return result;
   }

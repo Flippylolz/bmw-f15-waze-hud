@@ -125,6 +125,8 @@ The [ftojke banner reader](https://github.com/ftojke/BMW-iDrive6-CarPlay-HUD/tre
 
 [LeongKY’s F15 report](https://github.com/LeongKY/HUD-Plus/blob/v1.0.8/docs/F15-Wide-HUD-Field-Guide.md) describes two 286 × 150 image surfaces. [st1ng’s Wraith test](https://github.com/st1ng/clusterhud-service/issues/4#issuecomment-7803169005) showed how to ask the phone for 288 × 150 and preserve the middle 286 columns. We combined those observations in a separate `bmw-f15-6wa` profile and an offline adapter. The upstream `bmw-6wa` profile is unchanged.
 
+The [clusterhud 0.5.21 host port](docs/UPSTREAMS.md#display-service-review) treats existing overlays as occupied and checks the exact profile before accepting a bitmap. It preserves the upstream license and notice. CarPlay Advanced remains on the beta channel.
+
 **What the tests establish** — the crop, turn-card mask, compression, surface changes and clearing work with the included synthetic images and a simulated display. All 6,059 encodings match the HUD Plus reference byte for byte, including four banner examples and the 6,000 independent maneuver cases.
 
 **What remains open** — a real Waze secondary stream, the particular car’s display configuration and physical transport still need independent validation. The F15 report used transmission type 3. The simulated service uses type 2. A pass here cannot establish that the real windshield will show a readable card.

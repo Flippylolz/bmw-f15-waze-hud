@@ -188,7 +188,7 @@ int lab_race_case(unsigned scenario)
   t->swap_up=0;
   t->bmp_shown[area]=1;
   memset(&t->bs,0,sizeof t->bs);
-  t->bs.fmt=1; t->bs.flags=2; t->bs.area=area;
+  t->bs.f15=1; t->bs.fmt=1; t->bs.flags=2; t->bs.area=area;
   t->bs.segs=t->bs.taken=1;
   t->bs.start_ms=most_now(&ctx);
   t->bs.surf=21;
@@ -217,18 +217,41 @@ int lab_race_case(unsigned scenario)
       if (scenario==19) ctx.pref_seg_max=64;
       if (draw_bitmap(&ctx,t,area,&p,NULL)!=(scenario==19?CHS_E_TOO_BIG:CHS_E_ARG)) return 2;
       return (t->qn || t->bs.active) ? 3 : 0;
-    case 20:
+    case 20: case 25:
+      if (scenario==25) t->bs.f15=0; /* a different picture cannot replay on F15 */
       t->bs.len=128; t->bs.buf=(uint8_t *)pixels;
       draw_bitmap_again(&ctx,t,area);
       return (t->qn || t->bs.active) ? 4 : 0;
-    case 21: case 22: case 23: case 24:
+    case 21: case 22: case 23: case 24: case 30:
       t->swap_up=21;
       if (scenario==21) t->factory_last=1;
       if (scenario==22) t->map.frame=0;
       if (scenario==23) ctx.prof=NULL; /* selection disappeared during cleanup */
-      if (scenario==24) { ctx.prof=NULL; t->bs.fmt=0; t->swap_up=0; } /* generic cleanup */
+      if (scenario==24) { ctx.prof=NULL; t->bs.f15=0; t->bs.fmt=0; t->swap_up=0; } /* generic cleanup */
+      if (scenario==30) t->bs.f15=0; /* a previous family's picture does not belong to F15 */
       draw_bitmap_clear(&ctx,t,area);
       if (t->swap_up || t->bmp_shown[area] || (scenario!=24 && t->qn)) return 5;
+      break;
+    case 26: case 31:
+      if (scenario==26) ctx.gen.display[CHS_DISPLAY_HUD].area[area].bmp.c05_format=0x81;
+      if (scenario==31) ctx.gen.family[0]='x'; /* neither reviewed 0x01 profile */
+      if (draw_bitmap(&ctx,t,area,&p,NULL)!=CHS_E_UNSUPPORTED) return 9;
+      break;
+    case 27: /* a different family now has identical size, format and surface handles */
+      ctx.prof=chs_profile_find("rr-nbt");
+      t->bs.active=2;
+      draw_step(&ctx,t);
+      if (t->bs.active || t->swap_up || t->qn) return 10;
+      break;
+    case 28: case 29: case 32:
+      t->bmp_shown[area]=0;
+      t->bmp_clear_again=(uint8_t)(area+1);
+      t->bmp_clear_ms=most_now(&ctx)-701;
+      if (scenario==28) ctx.prof=chs_profile_find("rr-nbt");
+      if (scenario==29) t->names.jv[0]=23;
+      if (scenario==32) t->bs.f15=0;
+      draw_step(&ctx,t);
+      if (t->bmp_clear_again || t->qn) return 11;
       break;
     default: return 6;
   }
@@ -242,6 +265,36 @@ int lab_race_case(unsigned scenario)
   return 0;
 }
 void lab_close(void){close_be();}
+
+/* Exercise unmodified upstream 0x01 handling separately, after the F15 session.
+   RR uses the row-based encoder, a single size-header removal and image ID 0. */
+int lab_rr_nbt(void)
+{
+  static uint32_t pixels[N];
+  static uint8_t expected[24576];
+  struct chs_picture p={0};
+  struct observed got;
+  int n,ok;
+  pixels[0]=0xff122334u;
+  pixels[W-1]=pixels[W]=0xffab5c2du;
+  p.argb=pixels; p.w=W; p.h=H;
+  n=chs_c05_rle32(&p,expected,sizeof expected,NULL);
+  if (n<=4 || (n&7) || expected[0]!=1 || expected[1]!=30 || expected[2] || expected[3]!=150) return 1;
+  g_np=0;
+  set_pref("family","rr-nbt");
+  cluster(0x0101,0);
+  F->link.send=capture;
+  if (open_be()!=CHS_OK) return 2;
+  run(500);
+  ok=lab_present(pixels,W-1,H,0,0,&got)==CHS_E_TOO_BIG && !got.uploads &&
+     lab_present(pixels,W,H,0,0,&got)==CHS_OK && got.uploads==1 &&
+     !got.bad_geometry && !got.bad_destination && got.surface==21 &&
+     got.encoding==1 && got.image_id==0 && got.nfragments==1 &&
+     got.bytes==(unsigned)n && !memcmp(got.payload,expected+4,n-4) &&
+     !memcmp(got.payload+n-4,"\0\0\0\0",4);
+  close_be();
+  return ok ? 0 : 3;
+}
 int lab_reference(const uint32_t *pixels,uint8_t *out,int bytes)
 {
   static struct bmp b;
