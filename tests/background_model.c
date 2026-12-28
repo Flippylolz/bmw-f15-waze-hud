@@ -41,7 +41,9 @@ static void start(model *m, unsigned source) {
         .display = {.owner = {script, script+10, 0, 0, 1, 1, F15_MANEUVER_AVAILABLE},
                     .destination = script+20, .step = 1},
         .binding = script+30, .source = source, .app = F15_RX_WAZE, .units = F15_CARD_METRIC,
-        .target = {script+40, F15_BG_6WA_HUD, 286, 150, 0, 0}
+        .target = {script+40, F15_BG_6WA_HUD, 286, 150, 0, 0},
+        .bmw = {script+20, script+40, 0, {{0,0,20,20}, {25,0,40,20}, {0,-20,20,-5}},
+                F15_BMW_VISIBLE, F15_BMW_VISIBLE}
     };
     if (source == F15_BG_INSTRUCTION) {
         watch.width = 1280;
@@ -51,6 +53,8 @@ static void start(model *m, unsigned source) {
 }
 
 static void monitor(const model *m) {
+    watch.bmw.observed_ms = m->now;
+    watch.bmw.signs = (m->now & 1) ? F15_BMW_VISIBLE : F15_BMW_SIGNS_RESERVED;
     watch.display.owner.route_ms = m->now - 1;
     watch.display.owner.priority_ms = m->now;
     watch.display.step = m->step;
@@ -189,6 +193,59 @@ static void veto(model *m) {
     assert(f15_background_stop(&session, F15_READ_END).display.event == F15_READ_CLOSED);
 }
 
+/* Independent 64-bit intersection lengths, including the two limits
+   of the signed coordinate type. A zero length means touching only. */
+static int intersects(f15_hud_box a, f15_hud_box b) {
+    const int64_t x = a.left > b.left ? a.left : b.left;
+    const int64_t y = a.top > b.top ? a.top : b.top;
+    return (a.right < b.right ? a.right : b.right) - x > 0 &&
+           (a.bottom < b.bottom ? a.bottom : b.bottom) - y > 0;
+}
+
+static void protection_model(void) {
+    static const int32_t edges[] = {INT32_MIN,-3,-2,-1,0,1,2,3,INT32_MAX};
+    enum { count = sizeof edges / sizeof edges[0] };
+    unsigned accepted = 0, rejected = 0, factory_conflicts = 0;
+    for (unsigned path = 0; path < 2; ++path)
+    for (unsigned reserved = 0; reserved < 2; ++reserved)
+    for (unsigned area = 0; area < 3; ++area)
+    for (unsigned k = 0; k < count*count*count*count; ++k) {
+        model m;
+        ++script;
+        start(&m, path ? F15_BG_INSTRUCTION : F15_BG_MANEUVER);
+        m.now += reserved ? 2 : 1;
+        monitor(&m);
+        f15_hud_regions r = {{-1,-1,1,1}, {-3,-1,-1,1}, {1,-1,3,1}};
+        f15_hud_box *boxes[] = {&r.guidance, &r.speed, &r.signs};
+        const f15_hud_box b = {
+            edges[k%count], edges[k/count%count],
+            edges[k/count/count%count], edges[k/count/count/count]
+        };
+        *boxes[area] = b;
+        watch.bmw.regions = r;
+        int ok = intersects(b,b) && !intersects(r.guidance,r.speed) &&
+                 !intersects(r.guidance,r.signs);
+        if (ok && intersects(r.speed,r.signs)) {
+            ++factory_conflicts;
+            ok = 0;
+        }
+        const f15_provider_result t = f15_background_tick(&session, m.now, &watch);
+        assert(!t.display.bgra && !t.wake_ms && !f15_background_pending(&session).revision);
+        if (ok) {
+            assert(t.display.event == F15_READ_NONE && !t.display.clear);
+            assert(f15_background_stop(&session, F15_READ_END).display.clear);
+            ++accepted;
+        } else {
+            assert(t.display.event == F15_READ_REVOKED && t.display.clear);
+            assert(f15_background_stop(&session, F15_READ_END).display.event == F15_READ_CLOSED);
+            ++rejected;
+        }
+    }
+    assert(accepted == 7008 && rejected == 71724 && factory_conflicts == 960);
+    printf("BMW protection. %u layouts, %u accepted, %u rejected including %u speed/sign overlaps.\n",
+           accepted+rejected, accepted, rejected, factory_conflicts);
+}
+
 int main(void) {
     model m;
     for (unsigned i = 1; i < labels; ++i)
@@ -201,5 +258,6 @@ int main(void) {
     assert(pictures && overlaps);
     printf("Background model. %u operations, %u handoffs, %u overlapping expiries, %u vetoes.\n",
            scripts * actions, pictures, overlaps, scripts);
+    protection_model();
     return 0;
 }

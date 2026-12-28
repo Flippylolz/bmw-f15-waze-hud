@@ -8,6 +8,10 @@ The hosted page offers a fresh copy. It never includes your current settings, im
 
 The page starts in **Parked**. You can try every feature without an account, a cable or a running vehicle. This is a desktop and mobile demonstration of the menu logic. Every setting and clear request goes to an in-memory simulator. Closing or resetting the page discards the simulation state. A separate local error report can survive a reload if the simulator stops unexpectedly.
 
+## Compare Waze behind Spotify
+
+Select [Save parked Waze worksheet](https://flippylolz.github.io/bmw-f15-waze-hud/#parked) below the controls. Open `BMW-F15-Parked.html` in your browser. The empty worksheet is built into both the online preview and the offline HTML. It separates the simulator's Instruction Card and Navigation panel from the BMW windshield and instrument cluster. It sends nothing and clears your selections on reload. See the [stationary test](INSTRUCTION_CARD.md) for what to observe.
+
 ## Rehearse a Waze route
 
 Open [the route rehearsal](cockpit.html#rehearsal) or choose **Waze HUD → Rehearse a Waze route** below the five route buttons. Select **Next** or drag the slider. With the slider focused, the arrow keys move one step and **Home** or **End** jumps to either end. **Restart** returns to the first step. The clock moves only when you change steps.
@@ -99,7 +103,7 @@ The shortcuts use the built-in route. Leaving the Waze screen discards a private
 ## BMW menu and factory navigation
 
 - Select **Menu**, move to page two and open **Navigation**. Browsing the map or checking vehicle status keeps the active Waze demo turn.
-- **Start BMW guidance** ends the Waze route. **Stop BMW guidance** leaves the windshield clear until you choose a new turn.
+- **Start BMW guidance** ends the Waze route. **Stop BMW guidance** leaves the turn area clear until you choose a new turn.
 - Select the **Apple CarPlay** icon by the clock or open **Communication → Apple CarPlay** to return to the Waze view. While BMW guidance is active, the Waze turn buttons stay disabled.
 
 **In the car**, press **MENU** by the controller or select the BMW icon on CarPlay Home if present. No login is needed to return to the standard interface. Depending on the iDrive version, look under **My Vehicle** or **Vehicle Info** for **Vehicle status**. Use **Navigation** to browse the BMW map. Starting BMW route guidance can end your CarPlay route. The simulator cannot switch a real display or load your BMW map data.
@@ -129,22 +133,24 @@ Choose **Options**, select a **Key** and choose a **Favorite**. Repeat to edit s
 
 [![Sample Waze turn on the windshield above an illustrated X5 dashboard](assets/driver.png)](https://flippylolz.github.io/bmw-f15-waze-hud/#waze)
 
-1. Step through **450 m**, **250 m**, **50 m**, **180 m** and **Clear**. The map shows an invented route. The windshield keeps just the turn card. Switch on **Factory navigation** to end Waze guidance and discard any imported image. Turn it off again. The old turn stays cleared until you choose a fresh step or image.
-2. Select **Compare** to separate the simulated windshield from the CarPlay input. Select **Driver view** to put the turn above the gauges again. On a narrow screen, the source moves below the route buttons. Switching views preserves the current frame and navigation priority.
+**Driver view** shows two sample BMW indicators to the left of the turn. The speed readout follows the illustrated needle at **60 km/h** in Moving and **0 km/h** in the other scenarios. The speed limit sign stays at **70 km/h**. The simulator supplies both independently of Waze and imported images. They remain visible when the turn clears or BMW takes priority. This illustration cannot verify the placement or visibility of factory information in a vehicle.
+
+1. Step through **450 m**, **250 m**, **50 m**, **180 m** and **Clear**. The map shows an invented route. Switch on **Factory navigation** to end Waze guidance and discard any imported image. Turn it off again. The old turn stays cleared until you choose a fresh step or image.
+2. Select **Compare** to see the 286 × 150 turn image alongside the CarPlay input. The sample BMW indicators disappear because they are outside the bitmap. Select **Driver view** to put the turn above the gauges again. On a narrow screen, the source moves below the route buttons. Switching views preserves the current frame and navigation priority.
 3. Select **Open file** and **Choose PNG** to load the [included sample](assets/approach-input.png) or your own decoded **288 × 150** secondary frame. Input must be a single PNG of the right size. An iPhone screenshot or a full-width iDrive screen normally has different geometry. Resizing a screenshot would change the banner layout.
 4. The compiled [frame processor](../src/f15_cockpit_frame.hpp) crops the two outer columns, applies the Waze mask and checks the compressed size. A missing, ambiguous or oversized card produces no overlay. The app cannot determine which phone app produced a file or confirm a route from those pixels alone.
 
 ## Review a clip
 
 1. In **Waze HUD**, choose **Open file** and **Try demo clip**. Five synthetic grayscale frames exercise the same I420 converter as a local file. Use **Previous**, **Next**, the slider or the left and right arrow keys to inspect the sequence.
-2. Select **Discard clip**. Open the dialog again, tick **Label frames before revealing the HUD** and choose a clip. The windshield stays hidden. Look at the original image, then select **Expect turn** or **Expect clear**. Each choice advances to the first unlabeled frame. Go back to correct any choice.
+2. Select **Discard clip**. Open the dialog again, tick **Label frames before revealing the HUD** and choose a clip. The turn stays hidden. Look at the original image, then select **Expect turn** or **Expect clear**. Each choice advances to the first unlabeled frame. Go back to correct any choice.
 3. Once every frame is labeled, select **See results**. The viewer opens the first disagreement, or frame one if all match. **Next difference** cycles through disagreements. **Save labels** exports the choices you made in the original order, one digit per line. Supply this file and the matching clip to the [route checker](ROUTE_CHECK.md).
 
 ![An eight-frame synthetic clip reviewed offline with four turns and four empty frames](assets/review.png)
 
 **For private material**, first download the standalone page and work offline. Select **Choose I420** for an existing, authorized 288 × 150 raw secondary sequence. It must contain 1–600 complete frames, each 64,800 bytes of packed full-range BT.601 I420. The maximum is 38,880,000 bytes. A file extension or matching byte count cannot prove the format. A screen recording, MP4, H.264 access unit or head-unit backup cannot be used directly.
 
-The viewer reads just the selected slice. Each seek clears the old canvases before the new read. Unreadable pictures and cards that exceed the encoder limit leave the HUD empty. Revisit any failed frame to complete the comparison. A newer seek, factory takeover, screen change or page exit invalidates pending reads. Losing the page, resetting the scenario or leaving Waze discards unsaved work. Browser-owned file buffers and downloads remain under browser or operating system control.
+The viewer reads just the selected slice. Each seek clears the old canvases before the new read. Unreadable pictures and cards that exceed the encoder limit leave the turn area empty. Revisit any failed frame to complete the comparison. A newer seek, factory takeover, screen change or page exit invalidates pending reads. Losing the page, resetting the scenario or leaving Waze discards unsaved work. Browser-owned file buffers and downloads remain under browser or operating system control.
 
 **What a match means.** The [frame converter](CLIP_ABI.md) starts fresh on each seek. The result only compares visibility against the reviewer’s choices. A wrong arrow may still count as visible. Use [independently reviewed masks](ROUTE_CHECK.md#check-the-shape-of-the-arrow-and-text) to compare shapes, [stream replay](REPLAY.md) for consecutive frames and the [CarPlay adapter](CARPLAY.md) for lifecycle and real H.264 codec tests.
 

@@ -1,6 +1,6 @@
 # Waze on an F15 windshield
 
-**Vehicle installation remains blocked.** The Mac libraries test the middle of a proposed connection. No supported adapter for the installed CarPlay owner, NBT Evo application package or verified windshield driver is included. See the [27 December 2026 phone test and backup review](WAZE_SESSION.md) for what the visible card, the separate Navigation panel and the saved files established.
+**Vehicle installation remains blocked.** The Mac libraries test the middle of a proposed connection. No supported adapter for the installed CarPlay owner, NBT Evo application package or verified windshield driver is included. See the [28 December Instruction Card check](INSTRUCTION_CARD.md) and [27 December phone test and backup review](WAZE_SESSION.md).
 
 ## Which part can work while Waze is hidden?
 
@@ -11,7 +11,7 @@
 | Candidate source | Required evidence | Present capability |
 | --- | --- | --- |
 | Maneuvers from the authorized session owner | Original active Waze state, step, exact turn and distance, timestamps, route changes, cancellation and display priority | The [Mac SDK](WAZE_F15.md#check-a-maneuver-without-a-visible-banner) accepts two independent agreeing reports without a foreground picture. It handles ordinary turns and U-turns with an explicit side. All examples are generated. No verified producer exists here. |
-| [Independent instruction card](BACKGROUND.md) | Original, authorized Waze turn card during other apps, independent current turn and distance, active route and step status, freshness and display priority | The [source kit](BACKGROUND_KIT.md) accepts an independently identified 1280 × 200 dark luma view. Tests use synthetic layouts. No verified source on this phone or head unit. |
+| [Independent instruction card](BACKGROUND.md) | Original, authorized Waze turn card during other apps, independent current turn and distance, active route and step status, freshness and display priority | The simulator displayed an instruction, a hidden clear and a new route. The [source kit](BACKGROUND_KIT.md) has only received generated 1280 × 200 dark luma views. A continuous phone feed to the reader and vehicle delivery remain unverified. |
 | Independent CarPlay navigation screen | Actual 288 × 150 top-aligned view, verified app, route, timing, pixel format and ownership even behind other apps | The [paired Mac receiver](RECEIVER.md#paired-secondary-pictures) requires identical output crops from two new captures and renewed evidence. Direct callbacks and older diagnostic modes can forward one picture. Pixel agreement alone cannot establish the maneuver or its source. |
 | Visible center card | Authorized native 1440 × 540 BGRX pictures and independent route, visibility and priority events | The [banner provider](BANNER_PROVIDER.md) requires route evidence from this stream and two fresh agreeing pictures. It cannot cover a hidden card. |
 | [Mac window review](WINDOW_REVIEW.md) | Explicitly selected simulator window | Local visual check only. Map shape, ETA and the aged reminder cannot confirm a maneuver. No path from this app to vehicle output. |
@@ -44,6 +44,18 @@ A [2014 F15 report](https://github.com/Metsavend/nbt-aacp/issues/2#issuecomment-
 The [Mac adapter](../src/f15_background_hud.hpp) cross-checks the pinned public capability and bitmap records. It rejects a probe from another capability generation, incorrect nominal coverage, a mismatched sharing rule, disabled output, inconsistent flags or owner records, side area conflicts, out-of-range origins and occupied slots. It checks the fixed simulated profile. A missing area still needs an explicit unowned status from the service. It issues no service requests. The [portable guard](../src/f15_background.c) requires a separately authorized layout identity and checks the monitored profile and nominal box at every push, tick and take. The [simulated display test](../tests/lab.cpp) exercises refreshed day and night capabilities with the same authorized layout. A new monitor epoch always ends the subscription, even if the dimensions have stayed the same.
 
 The host must bind each destination identity to one confirmed display and layout. If that evidence changes, becomes ambiguous or disappears, revoke permission immediately. Verify that only our drawing clears, the queued update cannot reappear, and factory guidance, warnings and speed indicators remain intact. Never guess a replacement layout. Resume only after fresh confirmation with new identities and new observations. A monitor that repeats an obsolete identity, profile and dimensions can still hide a change. See the [paired owner tests](VERIFICATION.md#late-display-changes). Without a reliable monitor and independent physical clearing, installation stays blocked.
+
+### Protect BMW speed and road signs
+
+The extension must leave the BMW speed readout, traffic signs, warnings and controls under BMW ownership. Retain the entire sign reservation even when no sign is due. BMW may change the indicated speed or sign normally. Never infer, adjust or replicate them from the phone. The only optional output is the guidance picture. If the display service cannot remove just that picture while preserving the BMW content, stop before drawing.
+
+The host must provide both `watch.target` and an independent `watch.bmw` observation. Bitmap dimensions alone cannot certify the windshield. At every push, tick and final take require all of the following.
+
+1. A current display observation timestamp equal to `now_ms`, the same destination and layout, and BMW speed marked `F15_BMW_VISIBLE`. For signs require the same status or `F15_BMW_SIGNS_RESERVED` when their absence is independently confirmed as normal. A missing or unreadable observation is unknown.
+2. Three nonempty, pairwise disjoint rectangles in one independently surveyed windshield coordinate system. The guidance footprint includes the full effects of scaling, margins and removal. Use half-open edges. Adjacent edges are allowed only after accounting for the margins. No coordinate is derived from the simulator, a guessed profile or the CarPlay picture.
+3. Unchanged reservations throughout this layout. A sign may come or go within its area. If geometry, identity or trust changes, discard the optional picture and all pending work. A timer or a restored status alone cannot bring the picture back.
+
+On a matching bench compare the unmodified windshield **and** cluster with the optional component disabled, active, stalled, stopped and removed. Exercise changing speed and sign values, sign absence and return, BMW navigation, an approved warning simulation, late startup changes, day and night, sleep and wake, and a delayed update arriving after cancellation. Check that the **native** values still change independently and remain legible on every display where they normally appear. Stop on any loss, masking, duplication, freeze or delayed warning. A missing baseline sign is inconclusive. The [parked worksheet](parked.html) records observations separately. A simulated monitor cannot prove real visibility.
 
 ## Target build and recovery
 

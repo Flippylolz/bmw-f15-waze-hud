@@ -1,7 +1,7 @@
 #include "f15_instruction_reader.h"
 
-/* There are two placements of the same top line. Ignore the rest of the
-   view, including the street, subsequent instructions and progress bar. */
+/* Inspect the first instruction only. The lower text, progress bar and
+   any following maneuver are not inputs to recognition. */
 typedef struct {
     const uint8_t *y;
     uint32_t stride;
@@ -23,18 +23,36 @@ static int ink(plane p, int x, int y) {
     return sample(p, x, y) >= 136;
 }
 
+typedef struct {
+    int baseline, first_x;
+    int icon_top_min, icon_top_max, icon_end;
+    int dark_min, dark_max;
+} placement;
+
+/* The black card centers the icon beside two lines of text. Select by
+   icon alone. Retrying another placement after a failed digit would
+   make the combined first-digit window wide enough to hide a numeral. */
+static const placement regular = {92, 100, 47, 60, 115, 23, 64};
+static const placement compact = {60, 100, 15, 28,  83, 23, 64};
+static const placement centered = {60, 92, 40, 46, 98, 0, 24};
+
+static const placement *locate(plane p) {
+    int x, y;
+    for (y = 12; y <= centered.icon_top_max; ++y)
+        for (x = 30; x < 88; ++x)
+            if (ink(p, x, y))
+                return y >= centered.icon_top_min ? &centered : &compact;
+    return &regular;
+}
+
 /* Find disjoint spans of columns, retaining every mark. In particular,
    never skip over a speck that might be a punctuation mark or another
    letter of a unit. The icon is taller than the text. */
-static int split(plane p, box items[6], int *baseline) {
-    int x, y, n = 0, in_span = 0, compact = 0, unusual = 0;
+static int split(plane p, box items[6], const placement *row) {
+    int x, y, n = 0, in_span = 0, unusual = 0;
     uint8_t midtone[F15_INSTRUCTION_HEIGHT] = {0};
-    for (y = 12; y < 46; ++y)
-        for (x = 30; x < 88; ++x)
-            compact |= ink(p, x, y);
-    *baseline = compact ? 60 : 92;
     for (x = 0; x < 300; ++x) {
-        int bottom = *baseline + (x < 90 ? 23 : 6);
+        int bottom = x < 90 ? row->icon_end : row->baseline + 6;
         int first = bottom, last = -1, depth = 0;
         for (y = 0; y < bottom; ++y) {
             int value = sample(p, x, y);
@@ -46,7 +64,7 @@ static int split(plane p, box items[6], int *baseline) {
             if (value >= 136) {
                 if (y < first) first = y;
                 last = y;
-            } else if (!within(value, 23, 64)) ++unusual;
+            } else if (!within(value, row->dark_min, row->dark_max)) ++unusual;
         }
         if (last == -1) {
             in_span = 0;
@@ -69,8 +87,7 @@ static int split(plane p, box items[6], int *baseline) {
             if (last >= b->y + b->h) b->h = last - b->y + 1;
         }
     }
-    /* Leave room for antialiasing and small compression errors on a
-       charcoal background, including full and video-range luma. */
+    /* Allow thin antialiasing and small compression errors. */
     return unusual <= 750 ? n : 0;
 }
 
@@ -125,7 +142,7 @@ static int lower_wing(plane p, box b, int flip) {
     return count >= 3;
 }
 
-static int symbol(plane p, box b, int baseline) {
+static int symbol(plane p, box b, const placement *row) {
     static const probe bend[] = {
         /* Front point, two wings, horizontal arm and vertical stem. */
         {0,10,14,42,10,100}, {20,52,0,16,6,100}, {15,52,28,58,8,100},
@@ -143,8 +160,10 @@ static int symbol(plane p, box b, int baseline) {
         {48,68,31,50,0,9}, {0,13,86,100,0,8}, {0,0,0,0,0,0}
     };
     int flip, matches = 0, candidate = 0;
-    if (!within(b.x, 30, 43) || !within(b.y - baseline, -45, -32) ||
+    if (!within(b.x, 30, 43) || !within(b.y, row->icon_top_min, row->icon_top_max) ||
         !within(b.w, 34, 50) || !within(b.h, 40, 56) || topology(p, b) != 4) return 0;
+    if (row == &centered && (!within(b.h, 45, 52) || !within(b.y + b.h, 87, 96)))
+        return 0;
     for (flip = 0; flip < 2; ++flip) {
         if (pattern(p, b, flip, bend) && lower_wing(p, b, flip)) {
             candidate = flip ? F15_MANEUVER_RIGHT : F15_MANEUVER_LEFT;
@@ -261,22 +280,24 @@ int f15_instruction_read(const uint8_t *luma, size_t size, uint32_t stride,
                          uint32_t *direction, uint32_t *distance_m) {
     plane p = {luma, stride};
     box items[6];
-    int i, n, base, turn, end, value = 0;
+    const placement *row;
+    int i, n, turn, end, value = 0;
     if (direction) *direction = 0;
     if (distance_m) *distance_m = 0;
     if (!direction || !distance_m || direction == distance_m || !luma ||
         !size || size != f15_instruction_size(stride)) return 0;
-    n = split(p, items, &base);
+    row = locate(p);
+    n = split(p, items, row);
     if (n < 3) return 0;
-    turn = symbol(p, items[0], base);
+    turn = symbol(p, items[0], row);
     /* A full numeral must not fit in the slack of any accepted row.
        An 11 px numeral and a separating column move the first glyph
        at least 12 px. A missing middle one leaves >=13 px between
        digits. A missing last one leaves >=18 px before the unit.
        This only covers erasure from a supported, fixed layout. */
-    if (!turn || !within(items[1].x, 100, items[1].w <= 13 ? 111 : 109)) return 0;
+    if (!turn || !within(items[1].x - row->first_x, 0, items[1].w <= 13 ? 11 : 9)) return 0;
     end = items[1].y + items[1].h;
-    if (!within(end - base, -4, 5)) return 0;
+    if (!within(end - row->baseline, -4, 5)) return 0;
     for (i = 1; i < n; ++i) {
         box b = items[i];
         int gap = b.x - items[i-1].x - items[i-1].w;

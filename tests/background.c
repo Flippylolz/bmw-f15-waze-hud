@@ -148,6 +148,12 @@ static void open_feed(uint32_t source) {
     memset(&watch, 0, sizeof watch);
     watch.binding = FEED;
     watch.target = (f15_background_target){LAYOUT, F15_BG_6WA_HUD, 286, 150, 0, 0};
+    /* Invented common coordinates, unrelated to the 286 x 150 plane.
+       Two edges touch guidance. A one-unit overlap must fail. */
+    watch.bmw = (f15_hud_protection){
+        23, LAYOUT, 0, {{0, 0, 40, 30}, {-30, 0, 0, 20}, {0, 30, 30, 50}},
+        F15_BMW_VISIBLE, F15_BMW_VISIBLE
+    };
     watch.app = F15_RX_WAZE;
     watch.units = F15_CARD_METRIC;
     watch.source = source;
@@ -166,6 +172,7 @@ static void open_feed(uint32_t source) {
 }
 
 static void monitor(uint64_t ms) {
+    watch.bmw.observed_ms = ms;
     watch.display.owner.route_ms = ms - 1;
     watch.display.owner.priority_ms = ms;
 }
@@ -178,7 +185,7 @@ static void observe(uint64_t ms, uint32_t direction, uint32_t metres) {
     report.owner.priority_ms = ms - 1;
     report.observed_ms = ms - 2;
     report.step = watch.display.step;
-    report.binding = FEED;
+    report.binding = watch.binding;
     report.revision = ms + 100;
     report.kind = watch.source;
     report.direction = direction;
@@ -341,6 +348,70 @@ static void independent_card(void) {
     terminated(f15_background_stop(&session, F15_READ_END), F15_READ_END);
 }
 
+static void black_report(uint64_t ms, uint32_t next) {
+    /* A synthetic second row is deliberately outside the current turn.
+       Even a perfectly recognized picture needs independent facts. */
+    instruction_pen later = {plane, STRIDE, 1190, 142, 1};
+    observe(ms, F15_MANEUVER_RIGHT, 40);
+    instruction_black(plane, STRIDE, report.direction, report.distance_m, 42, 97, 35);
+    instruction_symbol(later, next);
+}
+
+static void hidden_restart(void) {
+    open_feed(F15_BG_INSTRUCTION);
+    black_report(10, F15_MANEUVER_RIGHT);
+    assert(push(10).display.clear && !session.ready);
+    black_report(310, F15_MANEUVER_RIGHT);
+    assert(!push(310).display.clear);
+    memcpy(baseline, take(315).display.bgra, sizeof baseline);
+    black_report(330, F15_MANEUVER_RIGHT);
+    assert(!push(330).display.clear);
+    const f15_background_ticket old = f15_background_pending(&session);
+    assert(old.revision);
+    terminated(f15_background_stop(&session, F15_READ_END), F15_READ_END);
+    terminated(f15_background_take(&session, 340, &watch, old), F15_READ_CLOSED);
+
+    /* The main screen does not appear anywhere in this trace. The new
+       route has the same current instruction and a different later one.
+       It cannot reuse the previous ticket or the previous agreement. */
+    ++watch.display.owner.generation;
+    ++watch.binding;
+    assert(f15_background_open(&session, 400, 21, 23, 23, watch.binding, LAYOUT, F15_BG_INSTRUCTION));
+    black_report(410, F15_MANEUVER_LEFT);
+    assert(push(410).display.clear && !session.ready);
+    black_report(710, F15_MANEUVER_LEFT);
+    assert(!push(710).display.clear);
+    assert(!memcmp(baseline, take(715).display.bgra, sizeof baseline));
+    black_report(740, F15_MANEUVER_LEFT);
+    assert(!push(740).display.clear && session.ready);
+    monitor(745);
+    terminated(f15_background_take(&session, 745, &watch, old), F15_READ_REVOKED);
+}
+
+static void covered_digit(void) {
+    /* A bright vertical mark can close a loop and change 15 to 16 or
+       19 to 18. Repeated mismatches never qualify as a new distance. */
+    for (unsigned n = 0; n < 2; ++n) {
+        open_feed(F15_BG_INSTRUCTION);
+        const uint32_t distance = n ? 19 : 15;
+        pair(10, F15_MANEUVER_LEFT, distance);
+        take(315);
+        observe(330, F15_MANEUVER_LEFT, distance);
+        assert(!push(330).display.clear && session.ready);
+        for (uint64_t t = 350; t <= 650; t += 300) {
+            observe(t, F15_MANEUVER_LEFT, distance);
+            instruction_black(plane, STRIDE, report.direction, distance, 42, 97, 35);
+            for (unsigned y = 35; y < 53+2*n; ++y)
+                memset(plane + y*STRIDE + 121, 247, n+1);
+            assert(push(t).display.clear && !session.ready);
+            assert(!memcmp(session.owner.consumer.surface, blank, sizeof blank));
+        }
+        pair(700, F15_MANEUVER_LEFT, distance);
+        take(1005);
+        terminated(f15_background_stop(&session, F15_READ_END), F15_READ_END);
+    }
+}
+
 static void changing_distance(uint32_t source) {
     open_feed(source);
     /* Incoming values can be fresh, correct and still change too fast
@@ -357,15 +428,19 @@ static void layout_changes(uint32_t source) {
     /* A real display monitor can report a cold-start or wake layout
        change without changing the route, priority or destination. */
     for (unsigned point = 0; point < 3; ++point) {
-        for (unsigned fault = 0; fault < 7; ++fault) {
+        for (unsigned fault = 0; fault < 31; ++fault) {
             open_feed(source);
             pair(10, F15_MANEUVER_RIGHT, 40);
+            watch.bmw.signs = F15_BMW_SIGNS_RESERVED;
             take(315);
+            watch.bmw.signs = F15_BMW_VISIBLE;
             observe(350, F15_MANEUVER_RIGHT, 40);
             assert(!push(350).display.clear);
             const f15_background_ticket t = f15_background_pending(&session);
             assert(t.layout == LAYOUT && t.revision);
             observe(390, F15_MANEUVER_RIGHT, 40);
+            f15_hud_protection *p = &watch.bmw;
+            f15_hud_regions *r = &p->regions;
             switch (fault) {
                 case 0: watch.target.epoch = 0; break;
                 case 1: watch.target.epoch++; break;
@@ -374,6 +449,32 @@ static void layout_changes(uint32_t source) {
                 case 4: watch.target.height = 148; break;
                 case 5: watch.target.x = -1; break;
                 case 6: watch.target.y = 1; break;
+                /* The nominal bitmap can be right while the actual
+                   projection obscures factory information. */
+                case 7: *p = (f15_hud_protection){0}; break;
+                case 8: --p->observed_ms; break;
+                case 9: ++p->observed_ms; break;
+                case 10: ++p->destination; break;
+                case 11: ++p->layout; break;
+                case 12: p->speed = 0; break;
+                case 13: p->speed = F15_BMW_SIGNS_RESERVED; break;
+                case 14: p->signs = 0; break;
+                case 15: p->signs = 3; break;
+                case 16: r->guidance.right = 0; break;
+                case 17: r->speed.bottom = -1; break;
+                case 18: r->signs.top = 50; break;
+                case 19: r->speed.right = 1; break;
+                case 20: r->signs.top = 29; break;
+                case 21: r->signs.top = 29; p->signs = F15_BMW_SIGNS_RESERVED; break;
+                case 22: r->guidance.left = 1; break;
+                case 23: r->guidance.right--; break;
+                case 24: r->guidance.top++; break;
+                case 25: r->guidance.bottom--; break;
+                case 26: r->speed.left--; break;
+                case 27: r->signs.bottom++; break;
+                case 28: r->guidance = (f15_hud_box){INT32_MIN, INT32_MIN, INT32_MAX, INT32_MAX}; break;
+                case 29: r->signs = r->speed; break;
+                case 30: r->signs = r->speed; p->signs = F15_BMW_SIGNS_RESERVED; break;
             }
             if (point == 0) terminated(push(390), F15_READ_REVOKED);
             if (point == 1) terminated(f15_background_tick(&session, 390, &watch), F15_READ_REVOKED);
@@ -383,11 +484,50 @@ static void layout_changes(uint32_t source) {
         }
     }
     open_feed(source);
+    watch.bmw.regions.speed = (f15_hud_box){40, 0, INT32_MAX, 15};
+    watch.bmw.regions.signs = (f15_hud_box){0, INT32_MIN, 30, 0};
     pair(10, F15_MANEUVER_RIGHT, 40);
     f15_background_ticket stale = f15_background_pending(&session);
     ++stale.layout;
     monitor(315);
     terminated(f15_background_take(&session, 315, &watch, stale), F15_READ_REVOKED);
+    /* Reject unknown protection before interpreting the first report. */
+    open_feed(source);
+    observe(10, F15_MANEUVER_RIGHT, 40);
+    watch.bmw.signs = 0;
+    report.luma = NULL;
+    terminated(push(10), F15_READ_REVOKED);
+
+    /* Contradictory factory reservations fail even on the first read. */
+    for (unsigned i = 0; i < 2; ++i) {
+        open_feed(source);
+        observe(10, F15_MANEUVER_RIGHT, 40);
+        watch.bmw.regions.signs = (f15_hud_box){-50, 19, -29, 50};
+        if (i) watch.bmw.signs = F15_BMW_SIGNS_RESERVED;
+        terminated(push(10), F15_READ_REVOKED);
+    }
+}
+
+static void priority_time(uint32_t source) {
+    for (unsigned i = 0; i < 6; ++i) {
+        open_feed(source);
+        pair(10, F15_MANEUVER_RIGHT, 40);
+        take(315);
+        observe(350, F15_MANEUVER_RIGHT, 40);
+        assert(!push(350).display.clear && session.ready);
+        observe(1400, F15_MANEUVER_RIGHT, 40);
+        report.owner.priority = i & 1 ? F15_MANEUVER_WARNING : F15_MANEUVER_BMW;
+        if (i < 2) report.owner.priority_ms = 1500;
+        if (i == 2) report.owner.route_ms = 345;
+        if (i == 3) {
+            report.owner.route_ms = 360;
+            report.observed_ms = 361;
+            report.owner.priority_ms = 362;
+            monitor(1600);
+        }
+        terminated(push(i == 3 ? 1600 : 1400), i < 4 ? F15_READ_REVOKED :
+                   (i == 4 ? F15_READ_FACTORY : F15_READ_YIELD));
+    }
 }
 
 static void delayed_take(uint32_t source) {
@@ -502,6 +642,18 @@ static void rejection(void) {
     report.owner.route_ms = 100;
     terminated(push(1300), F15_READ_REVOKED);
 
+    /* A fresh report can still have an unrepresentable expiration.
+       Accept the last possible deadline, then retire even queued work
+       if the paired turn owner refuses the following revision. */
+    const uint64_t edge = UINT64_MAX - F15_RX_MAX_AGE_MS + 4;
+    for (unsigned source = F15_BG_MANEUVER; source <= F15_BG_INSTRUCTION; ++source) {
+        open_feed(source);
+        pair(edge - 300, F15_MANEUVER_RIGHT, 40);
+        assert(session.owner.consumer.queued_until == UINT64_MAX);
+        observe(edge + 10, F15_MANEUVER_RIGHT, 40);
+        terminated(push(edge + 10), F15_READ_INVALID);
+    }
+
     for (unsigned i = 0; i < 12; ++i) {
         open_feed(F15_BG_MANEUVER);
         pair(100, F15_MANEUVER_RIGHT, 40);
@@ -557,6 +709,10 @@ int main(void) {
     no_turn();
     transition();
     independent_card();
+    hidden_restart();
+    covered_digit();
+    priority_time(F15_BG_MANEUVER);
+    priority_time(F15_BG_INSTRUCTION);
     changing_distance(F15_BG_INSTRUCTION);
     changing_distance(F15_BG_MANEUVER);
     rejection();

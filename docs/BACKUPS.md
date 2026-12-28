@@ -6,6 +6,8 @@ Start with existing service records. Leave ENET disconnected for software builds
 
 ## Preserve the starting point
 
+- [ ] **Record the native display baseline.** While parked, record which factory displays normally show speed, road signs and BMW navigation. Record any missing sign as unverified. Use the [worksheet](parked.html) to keep windshield and cluster results separate. Verify changing signs and speeds on a matching bench. Never drive to fill out this checklist.
+
 - [ ] **Record My Vehicle (Мой автомобиль) while parked.** Open the tile, scroll from top to bottom and list every factory row in order, including Vehicle status. An alternative is to keep cropped photos with one row overlapping between screens. Note the first selection, what appears on the right, and where Back returns. No ENET connection is needed. Use the [menu worksheet](MY_VEHICLE.md#parked-menu-worksheet). Keep photos private and remove identifiers and destinations from any shared summary.
 - [ ] **Inventory the installation.** While parked, record the date, head-unit hardware and software build, iDrive layout, cluster and HUD configuration, existing CarPlay behaviour, installed extensions and any previous installer’s recovery instructions. Keep vehicle identifiers private.
 - [ ] **Back up iDrive independently.** Use an authorised read-only export or your installer’s supported backup method. Save startup configuration, settings, CarPlay components and layouts, plugin originals and any existing rollback files that could be affected. Record the original paths, permissions, ownership and links, as well as anything the export omits. Keep the existing setup separate from a proposed release.

@@ -84,14 +84,8 @@ static inline void instruction_metres(instruction_pen p) {
     instruction_path(p, 2, right);
 }
 
-static inline void instruction_draw(uint8_t *luma, uint32_t stride,
-                                    uint32_t direction, uint32_t metres) {
-    instruction_pen p = {luma, stride, 36, 54, 1};
+static inline void instruction_label(instruction_pen p, uint32_t metres) {
     uint32_t divider = 1;
-    memset(luma, 37, (size_t)stride * F15_INSTRUCTION_HEIGHT);
-    instruction_symbol(p, direction);
-    p.x = 104;
-    p.y = 66;
     while (metres / divider >= 10) divider *= 10;
     do {
         instruction_digit(p, metres / divider % 10);
@@ -101,5 +95,25 @@ static inline void instruction_draw(uint8_t *luma, uint32_t stride,
     p.x += 8;
     p.y += 7;
     instruction_metres(p);
+}
+
+static inline void instruction_black(uint8_t *luma, uint32_t stride,
+        uint32_t direction, uint32_t metres, int top, int x, int y) {
+    instruction_pen p = {luma, stride, 36, top, 1};
+    memset(luma, 0, (size_t)stride * F15_INSTRUCTION_HEIGHT);
+    instruction_symbol(p, direction);
+    p.x = x;
+    p.y = y;
+    instruction_label(p, metres);
+}
+
+static inline void instruction_draw(uint8_t *luma, uint32_t stride,
+                                    uint32_t direction, uint32_t metres) {
+    instruction_pen p = {luma, stride, 36, 54, 1};
+    memset(luma, 37, (size_t)stride * F15_INSTRUCTION_HEIGHT);
+    instruction_symbol(p, direction);
+    p.x = 104;
+    p.y = 66;
+    instruction_label(p, metres);
 }
 #endif

@@ -1,5 +1,7 @@
 # How Waze reaches the preview
 
+**Follow-up · 28 December 2026** · The [separate Instruction Card](INSTRUCTION_CARD.md) cleared and restarted while Spotify remained open. The separate Navigation panel still showed no active Waze route. The selected-window Mac reviewer and the portable source kit were outside this visual check.
+
 **Stationary iPhone test · 27 December 2026**
 
 Full-screen Waze and a split Dashboard widget both showed a readable turn. While Spotify covered them, the Mac showed an aging reminder with no distance. In a separate daylight test, **Stop in Waze** cleared the reminder on the first recognized idle map. It stayed gone through the next app switches. The Mac app has no vehicle output.

@@ -31,19 +31,51 @@ f15_provider_result f15_background_stop(f15_background *s, uint32_t reason) {
    subsequently enforces all the original observation and handoff clocks. */
 static uint32_t authority(const f15_background *s, uint64_t now,
                           const f15_maneuver_status *m) {
-    if (m->session != s->owner.consumer.session || m->generation != s->owner.consumer.generation)
+    /* A lost or late observation still withdraws our picture. Attribute
+       the handback to BMW or a warning only with a valid observation. */
+    if (m->session != s->owner.consumer.session || m->generation != s->owner.consumer.generation ||
+        m->route_ms < s->owner.consumer.opened_ms || m->route_ms > m->priority_ms ||
+        m->priority_ms > now || now - m->route_ms >= F15_RX_MAX_AGE_MS)
         return F15_READ_REVOKED;
     if (m->priority == F15_MANEUVER_BMW) return F15_READ_FACTORY;
     if (m->priority == F15_MANEUVER_WARNING || m->priority == F15_MANEUVER_OCCUPIED)
         return F15_READ_YIELD;
-    if (m->priority != F15_MANEUVER_AVAILABLE || m->permitted != 1 || m->waze_guiding != 1 ||
-        m->route_ms < s->owner.consumer.opened_ms || m->route_ms > m->priority_ms ||
-        m->priority_ms > now || now - m->route_ms >= F15_RX_MAX_AGE_MS)
+    if (m->priority != F15_MANEUVER_AVAILABLE || m->permitted != 1 || m->waze_guiding != 1)
         return F15_READ_REVOKED;
     return F15_READ_NONE;
 }
 
-static uint32_t check(const f15_background *s, uint64_t now, const f15_background_watch *w) {
+static int valid(f15_hud_box b) {
+    return b.left < b.right && b.top < b.bottom;
+}
+
+/* Compare edges, so large or negative coordinates cannot wrap. */
+static int separate(f15_hud_box a, f15_hud_box b) {
+    return a.right <= b.left || b.right <= a.left ||
+           a.bottom <= b.top || b.bottom <= a.top;
+}
+
+static int same(f15_hud_box a, f15_hud_box b) {
+    return a.left == b.left && a.right == b.right &&
+           a.top == b.top && a.bottom == b.bottom;
+}
+
+static int protected_areas(f15_background *s, uint64_t now, const f15_hud_protection *p) {
+    if (p->observed_ms != now || p->destination != s->owner.consumer.destination ||
+        p->layout != s->layout || p->speed != F15_BMW_VISIBLE ||
+        (p->signs != F15_BMW_VISIBLE && p->signs != F15_BMW_SIGNS_RESERVED)) return 0;
+    const f15_hud_regions r = p->regions;
+    if (!valid(r.guidance) || !valid(r.speed) || !valid(r.signs) ||
+        !separate(r.guidance, r.speed) || !separate(r.guidance, r.signs) ||
+        !separate(r.speed, r.signs)) return 0;
+    /* A sign may come and go. The reservation must stay fixed for this
+       layout, even if a monitor accidentally reuses the layout epoch. */
+    if (!valid(s->regions.guidance)) s->regions = r;
+    return same(r.guidance, s->regions.guidance) && same(r.speed, s->regions.speed) &&
+           same(r.signs, s->regions.signs);
+}
+
+static uint32_t check(f15_background *s, uint64_t now, const f15_background_watch *w) {
     if (!s || !s->binding) return F15_READ_CLOSED;
     if (!w || w->binding != s->binding || w->source != s->source ||
         w->app != F15_RX_WAZE || w->units != F15_CARD_METRIC ||
@@ -57,6 +89,7 @@ static uint32_t check(const f15_background *s, uint64_t now, const f15_backgroun
     if (t->epoch != s->layout || t->profile != F15_BG_6WA_HUD ||
         t->width != F15_READ_WIDTH || t->height != F15_READ_HEIGHT || t->x || t->y)
         return F15_READ_REVOKED;
+    if (!protected_areas(s, now, &w->bmw)) return F15_READ_REVOKED;
     if (s->source == F15_BG_INSTRUCTION) {
         if (w->width != F15_INSTRUCTION_WIDTH || w->height != F15_INSTRUCTION_HEIGHT ||
             w->dark != 1) return F15_READ_REVOKED;
@@ -72,16 +105,16 @@ f15_provider_result f15_background_push(f15_background *s, uint64_t now,
         p->step != w->display.step || p->owner.route_ms > w->display.owner.route_ms ||
         p->owner.route_ms > p->observed_ms || p->observed_ms > p->owner.priority_ms)
         return f15_background_stop(s, F15_READ_INVALID);
+    /* The independent display monitor can overtake either source. */
+    const f15_maneuver_session *feed = &s->owner.producer;
+    if (p->owner.route_ms < feed->route_ms || p->owner.priority_ms < feed->priority_ms)
+        return f15_background_stop(s, F15_READ_REVOKED);
     reason = authority(s, now, &p->owner);
     if (reason) return f15_background_stop(s, reason);
 
     f15_maneuver_sample sample = {p->owner, p->observed_ms, p->step, 0, 0};
     if (p->kind == F15_BG_INSTRUCTION && s->source == F15_BG_INSTRUCTION) {
-        /* Reject a callback overtaken by a monitor update before touching
-           its pixels. The underlying owner repeats these checks at push. */
-        const f15_maneuver_session *feed = &s->owner.producer;
-        if (p->owner.route_ms < feed->route_ms || p->owner.priority_ms < feed->priority_ms)
-            return f15_background_stop(s, F15_READ_REVOKED);
+        /* Reject repeated observations before touching their pixels. */
         if (p->owner.route_ms <= feed->card.route_ms || p->observed_ms <= feed->card.captured_ms ||
             p->owner.priority_ms <= feed->used_priority_ms)
             return f15_background_stop(s, F15_READ_INVALID);

@@ -593,13 +593,20 @@ static void visible_turns() {
               largest,unsigned(MaxPacket));
 }
 
+// The fake display has independent reserved regions. No bitmap capability
+// or view of a CarPlay window can certify their physical equivalents.
+static f15_hud_protection simulated_factory(uint64_t now) {
+  return {7,91,now,{{0,0,20,12},{-8,0,0,5},{22,0,26,4}},
+          F15_BMW_VISIBLE,F15_BMW_VISIBLE};
+}
+
 // Independent simulated subscriptions share an expected picture, never a
 // ticket. Recheck the selected profile before every push and final take.
 static f15_provider_result subscribe_turn(f15_background& feed, uint32_t source,
         const struct chs_caps& caps, const struct chs_bitmap_info& bi, unsigned step,
-        unsigned direction, unsigned metres, uint64_t start) {
+        unsigned direction, unsigned metres, uint64_t start, bool centered=false) {
   static uint8_t card[F15_INSTRUCTION_HEIGHT*F15_INSTRUCTION_WIDTH];
-  const uint64_t binding=27+source, layout=91;
+  const uint64_t binding=27+source+unsigned(centered), layout=91;
   f15_background_watch w{};
   w.display.destination=7;
   w.display.step=step;
@@ -628,9 +635,11 @@ static f15_provider_result subscribe_turn(f15_background& feed, uint32_t source,
     sample.owner={1,1,time,time+2,1,1,F15_MANEUVER_AVAILABLE};
     sample.observed_ms=time+1;
     sample.revision=step*2+i;
-    if (sample.luma) instruction_draw(card,w.width,direction,metres);
+    if (centered) instruction_black(card,w.width,direction,metres,42,97,35);
+    else if (sample.luma) instruction_draw(card,w.width,direction,metres);
     w.display.owner={1,1,time+3,time+4,1,1,F15_MANEUVER_AVAILABLE};
     w.target=background_target(caps,bi,4,layout,Request::WazeNormal);
+    w.bmw=simulated_factory(time+4);
     const auto pushed=f15_background_push(&feed,time+4,&w,&sample);
     REQUIRE(!pushed.display.bgra && pushed.display.clear==1-i);
     REQUIRE(bool(f15_background_pending(&feed).revision)==bool(i));
@@ -639,6 +648,7 @@ static f15_provider_result subscribe_turn(f15_background& feed, uint32_t source,
   w.display.owner.route_ms=start+320;
   w.display.owner.priority_ms=start+321;
   w.target=background_target(caps,bi,4,layout,Request::WazeNormal);
+  w.bmw=simulated_factory(start+321);
   const auto taken=f15_background_take(&feed,start+321,&w,pending);
   REQUIRE(taken.display.event==F15_READ_BITMAP && taken.display.bgra && taken.wake_ms==start+1500);
   REQUIRE(!f15_background_pending(&feed).revision);
@@ -657,7 +667,7 @@ static void independent_turns(struct chs_caps caps,const struct chs_bitmap_info&
   // Keep the low-level producer as a byte oracle for the paired path.
   static f15_maneuver_session route;
   static f15_owner monitor;
-  static f15_background explicit_feed, checked_card;
+  static f15_background explicit_feed, checked_card, centered_card;
   caps.generation=4;
   f15_owner_ticket ticket{};
   uint64_t now=6000;
@@ -699,9 +709,11 @@ static void independent_turns(struct chs_caps caps,const struct chs_bitmap_info&
       REQUIRE(!std::memcmp(view.display.bgra,second.display.bgra,F15_READ_BYTES));
       const auto live=subscribe_turn(explicit_feed,F15_BG_MANEUVER,caps,bi,count+1,direction,m,now);
       const auto checked=subscribe_turn(checked_card,F15_BG_INSTRUCTION,caps,bi,count+1,direction,m,now);
+      const auto centered=subscribe_turn(centered_card,F15_BG_INSTRUCTION,caps,bi,count+1,direction,m,now,true);
       REQUIRE(!std::memcmp(view.display.bgra,live.display.bgra,F15_READ_BYTES));
       REQUIRE(!std::memcmp(view.display.bgra,checked.display.bgra,F15_READ_BYTES));
-      largest=std::max(largest,present_turn(checked,now+321,reference));
+      REQUIRE(!std::memcmp(view.display.bgra,centered.display.bgra,F15_READ_BYTES));
+      largest=std::max(largest,present_turn(centered,now+321,reference));
       ++count;
       now+=500;
     }
@@ -710,11 +722,11 @@ static void independent_turns(struct chs_caps caps,const struct chs_bitmap_info&
   f15_maneuver_status status={1,1,due,due,1,1,F15_MANEUVER_AVAILABLE};
   // The consumer clears even when no further source callback is made.
   f15_display_status owner={status,7,count};
-  for (auto feed:{&explicit_feed,&checked_card}) {
+  for (auto feed:{&explicit_feed,&checked_card,&centered_card}) {
     f15_background_watch w{};
     w.display=owner;
     w.source=feed==&explicit_feed ? F15_BG_MANEUVER : F15_BG_INSTRUCTION;
-    w.binding=27+w.source;
+    w.binding=27+w.source+unsigned(feed==&centered_card);
     w.app=F15_RX_WAZE;
     w.units=F15_CARD_METRIC;
     if (w.source==F15_BG_INSTRUCTION) {
@@ -723,9 +735,11 @@ static void independent_turns(struct chs_caps caps,const struct chs_bitmap_info&
       w.dark=1;
     }
     w.target=background_target(caps,bi,4,91,Request::WazeNormal);
+    w.bmw=simulated_factory(due);
     const auto retired=f15_background_tick(feed,due,&w);
     REQUIRE(retired.display.event==F15_READ_EXPIRED && retired.display.clear);
     w.display.owner.priority_ms=due+1;
+    w.bmw=simulated_factory(due+1);
     w.display.owner.priority=F15_MANEUVER_WARNING;
     REQUIRE(f15_background_tick(feed,due+1,&w).display.event==F15_READ_YIELD);
   }
@@ -739,7 +753,7 @@ static void independent_turns(struct chs_caps caps,const struct chs_bitmap_info&
   const auto handback=f15_maneuver_tick(&route,due+1,&status);
   REQUIRE(handback.display.event==F15_READ_YIELD && handback.display.clear && !handback.display.bgra);
   REQUIRE(count==6000);
-  std::printf("%u generated ordinary turns and U-turns matched both subscriptions, source artwork and the simulated display, up to %u of %u bytes.\n",
+  std::printf("%u generated ordinary turns and U-turns matched explicit reports, both card layouts, source artwork and the simulated display, up to %u of %u bytes.\n",
               count,largest,unsigned(MaxPacket));
 }
 

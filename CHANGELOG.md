@@ -1,5 +1,13 @@
 # Change log
 
+## Independent Instruction Card and BMW display protection · 2026-12-28
+
+- The [phone check](docs/INSTRUCTION_CARD.md) observed Waze Stop and restart behind Spotify in the simulator. The next turn changed. Current-turn progress within one trip is still unverified.
+- Both background input paths now require fresh, independent evidence of [BMW speed and sign visibility](docs/TARGET_READINESS.md#protect-bmw-speed-and-road-signs). Unknown, overlapping or shifted areas withdraw the optional cue. Rebuild consumers of the changed public structures.
+- The [portable kit](docs/BACKGROUND_KIT.md) recognizes a third dark layout. New regressions cover bright marks, the changed following turn and an old callback after Stop. The raw reader remains diagnostic.
+- The [worksheet](docs/parked.html) records four outputs independently. Its checks distinguish a restart from a change during one trip.
+- [HUD Plus 1.1.0](docs/UPSTREAMS.md) updates the reference revision and contributor notice. The selected files are unchanged. CarPlay stays on its beta channel.
+
 ## Testing a second Waze source · 2026-12-27
 
 - The [windshield monitor](docs/TARGET_READINESS.md#recheck-the-layout-after-startup) checks the selected display on every input, timer and handoff. A changed layout withdraws a visible cue and any queued replacement. The simulated F15 compares both subscriptions over 6,000 turns.

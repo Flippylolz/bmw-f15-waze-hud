@@ -18,6 +18,10 @@ Serialize callbacks and session operations. Keep the host context alive. No call
 
 On zero, immediately clear optional output and return control to the factory display. A duplicate attempt also closes a live subscription. On success, the host must still monitor supervision, expiry, route and display ownership independently. Stop on any loss of authority. Always give BMW navigation and warnings priority. A clean stop never restores a trial.
 
+### Keep the BMW display intact
+
+The supervisor must independently confirm that the optional guidance area, the BMW speed readout and the full BMW road sign area are separate, including all margins and clears. Reserve the sign area even when no sign is due. Refresh both `watch.target` and `watch.bmw` at each input, timer and handoff. Require a live monitor through presentation and withdrawal. On any loss of these guarantees, retire only this trial's guidance, including queued work. Never clear a shared surface. Physical preservation, timing and independent withdrawal are required bench checks.
+
 ## Offline check
 
 Run `make check-background` in the checkout or the extracted kit. The in-memory supervisor in `tests/background.c` exercises both source kinds, invalid requests, mismatched records, lost acknowledgements, duplicate starts, simulated client loss and normal shutdown. Each scenario starts with a separate synthetic authorization. The fixture cannot establish persistent atomicity, package authenticity, power-loss behavior or recovery on a target.

@@ -26,6 +26,30 @@ typedef struct {
     int32_t x, y;
 } f15_background_target;
 
+/* Half-open edges in ONE independently surveyed windshield coordinate
+   system. Use the complete affected area, including any clearing,
+   scaling and reserved margins. Each area must be nonempty and all
+   three must be pairwise disjoint. These are not bitmap coordinates. */
+typedef struct {
+    int32_t left, top, right, bottom;
+} f15_hud_box;
+
+typedef struct {
+    f15_hud_box guidance, speed, signs;
+} f15_hud_regions;
+
+/* A trusted display monitor supplies this independently of the phone
+   and bitmap capabilities. Visible means BMW still owns and presents
+   that information normally. RESERVED means BMW currently has no sign
+   to show but retains its entire sign area. Zero means unknown.
+   The host must withdraw ONLY this app's guidance on a clear. */
+enum { F15_BMW_VISIBLE = 1, F15_BMW_SIGNS_RESERVED = 2 };
+typedef struct {
+    uint64_t destination, layout, observed_ms;
+    f15_hud_regions regions;
+    uint32_t speed, signs;
+} f15_hud_protection;
+
 /* Report the ACTUAL binding on every callback. The display owner is a
    separate observer. Its route timestamp covers this whole readback.
    The top-level width, height and dark refer to the input, and must
@@ -37,6 +61,7 @@ typedef struct {
     uint32_t source, app, units;
     uint32_t width, height, dark;
     f15_background_target target;
+    f15_hud_protection bmw;   /* fresh with priority on push, tick and take */
 } f15_background_watch;
 
 /* One original event at observed_ms. Preserve its strictly increasing
@@ -65,6 +90,7 @@ typedef struct {
     f15_owner_ticket ticket;
     uint64_t binding, revision, candidate_ms, ready, layout;
     uint32_t source;
+    f15_hud_regions regions;
 } f15_background;
 
 /* Keep the original value alongside each callback. Never recreate it

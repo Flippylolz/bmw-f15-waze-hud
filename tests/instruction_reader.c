@@ -25,6 +25,10 @@ static void draw(uint32_t distance) {
     instruction_draw(view, width, F15_MANEUVER_LEFT, distance);
 }
 
+static void centered(uint32_t turn, uint32_t distance, int top, int x, int y) {
+    instruction_black(view, width, turn, distance, top, x, y);
+}
+
 static void patch(int x, int y, int w, int h, int color) {
     int row;
     for (row = y; row < y+h; ++row) memset(view + width*row+x, color, w);
@@ -64,6 +68,8 @@ static void positive(void) {
     unsigned n, m, i;
     for (n = 0; n < sizeof turns / sizeof turns[0]; ++n) {
         for (m = 1; m <= 1500; ++m) {
+            centered(turns[n], m, 42, 97, 35);
+            expect(width, turns[n], m);
             instruction_draw(view, width, turns[n], m);
             expect(width, turns[n], m);
         }
@@ -76,6 +82,68 @@ static void positive(void) {
         expect(width, turns[n], 1500);
         assert(!memcmp(prior, view, bytes));
     }
+}
+
+static void centered_layout(void) {
+    const uint32_t turn = F15_MANEUVER_RIGHT;
+    instruction_pen next = {view, width, 1190, 142, 1};
+    int i;
+    /* Vary icon and text origins separately. Only the top cue counts. */
+    for (int top = 40; top <= 46; ++top)
+        for (int x = 95; x <= 100; ++x)
+            for (int y = 33; y <= 37; ++y) {
+                centered(turn, 40, top, x, y);
+                patch(96, 70, 260, 21, 195);
+                patch(0, 132, width, 2, 148);
+                instruction_symbol(next, F15_MANEUVER_LEFT);
+                expect(width, turn, 40);
+            }
+    patch(0, 0, 300, 66, 0);
+    reject();
+
+    /* Video black, bright ink, thin antialiasing and small luma noise. */
+    centered(turn, 40, 41, 98, 34);
+    for (i = 0; i < bytes-1; ++i) {
+        int edge = view[i+1] && !view[i];
+        view[i] = view[i] ? 235 : (uint8_t)(edge ? 72 : 12 + i%9);
+    }
+    memcpy(prior, view, bytes);
+    expect(width, turn, 40);
+    assert(!memcmp(prior, view, bytes));
+
+    centered(turn, 40, 42, 97, 35);
+    for (i = 0; i < bytes; ++i) if (!view[i]) view[i] = 37;
+    reject(); /* centered icon on the wrong background */
+    centered(turn, 40, 22, 104, 34);
+    reject(); /* black background on the old compact geometry */
+    centered(turn, 40, 39, 97, 35);
+    reject();
+    centered(turn, 40, 47, 97, 35);
+    reject();
+    centered(turn, 40, 42, 104, 35);
+    reject(); /* never try the old text origin after a failed read */
+    centered(turn, 40, 42, 97, 35);
+    patch(30, 86, 58, 12, 0);
+    reject(); /* cropped stem */
+    centered(turn, 40, 40, 97, 35);
+    patch(30, 86, 58, 12, 0);
+    reject(); /* plausible height, but the stem ends too high */
+
+    centered(turn, 40, 42, 97, 35);
+    patch(119, 58, 1, 4, 247);
+    reject(); /* decimal */
+    centered(turn, 40, 42, 97, 35);
+    patch(186, 42, 4, 4, 247);
+    patch(186, 50, 4, 12, 247);
+    reject(); /* mi */
+    centered(turn, 870, 42, 97, 35);
+    patch(97, 43, 9, 9, 0);
+    reject(); /* 870 must never become 370 */
+    centered(turn, 110, 42, 97, 35);
+    memcpy(prior, view, bytes);
+    centered(turn, 100, 42, 97, 35);
+    for (i = 0; i < bytes; ++i) view[i] = (uint8_t)((view[i]+prior[i])/2);
+    reject();
 }
 
 static void short_head(void) {
@@ -94,6 +162,7 @@ static void short_head(void) {
 }
 
 static void invalid_view(void) {
+    instruction_pen low = {view, width, 36, 61, 1};
     int i;
     memset(view, 37, bytes);
     reject();
@@ -122,6 +191,10 @@ static void invalid_view(void) {
     draw(99);
     patch(36, 46, 42, 12, 247); /* wrong top */
     reject();
+    draw(99);
+    patch(30, 0, 60, 115, 37);
+    instruction_symbol(low, F15_MANEUVER_LEFT);
+    reject(); /* lower than the regular icon band */
     draw(99);
     patch(36, 72, 21, 36, 37); /* missing wing */
     reject();
@@ -184,23 +257,30 @@ static void invalid_label(void) {
     reject();
 }
 
-static void erased_numerals(void) {
-    uint32_t cases = 0;
-    for (uint32_t m = 1; m <= 1500; ++m) {
-        int x = 104;
-        draw(m);
-        for (uint32_t part = m; part; part /= 10, x += 24) {
-            uint8_t saved[27][24];
-            for (int y = 0; y < 27; ++y)
-                memcpy(saved[y], view + width*(66+y)+x, 24);
-            patch(x, 66, 24, 27, 37);
-            reject();
-            for (int y = 0; y < 27; ++y)
-                memcpy(view + width*(66+y)+x, saved[y], 24);
-            ++cases;
-        }
+static unsigned erase_each(uint32_t m, int x, int top, int background) {
+    unsigned cases = 0;
+    for (; m; m /= 10, x += 24) {
+        uint8_t saved[27][24];
+        for (int y = 0; y < 27; ++y)
+            memcpy(saved[y], view + width*(top+y)+x, 24);
+        patch(x, top, 24, 27, background);
+        reject();
+        for (int y = 0; y < 27; ++y)
+            memcpy(view + width*(top+y)+x, saved[y], 24);
+        ++cases;
     }
-    assert(cases == 4893);
+    return cases;
+}
+
+static void erased_numerals(void) {
+    unsigned cases = 0, black_cases = 0;
+    for (uint32_t m = 1; m <= 1500; ++m) {
+        draw(m);
+        cases += erase_each(m, 104, 66, 37);
+        centered(F15_MANEUVER_LEFT, m, 42, 97, 35);
+        black_cases += erase_each(m, 97, 35, 0);
+    }
+    assert(cases == 4893 && black_cases == 4893);
 
     /* Two reduced independent failures. A 140 m row starting too
        far left and its truncated version must both stay blank. */
@@ -224,6 +304,13 @@ static void erased_numerals(void) {
     p.x = 144; p.y = 73; instruction_metres(p);
     expect(width, F15_MANEUVER_LEFT, 41);
     patch(126, 66, 12, 27, 37);
+    reject();
+
+    /* The second digit would be legal at the older text origin. */
+    centered(F15_MANEUVER_LEFT, 40, 42, 105, 35);
+    p.x = 88; p.y = 35; instruction_digit(p, 1);
+    expect(width, F15_MANEUVER_LEFT, 140);
+    patch(92, 35, 12, 27, 0);
     reject();
 }
 
@@ -259,6 +346,12 @@ static void invalid_unit(void) {
     draw(1);
     patch(144, 75, 1, 9, 247); /* extra leg */
     reject();
+    centered(F15_MANEUVER_LEFT, 1, 42, 97, 35);
+    patch(129, 42, 29, 20, 0);
+    reject(); /* missing unit */
+    p.x = 129; p.y = 35; instruction_path(p, 2, k);
+    p.x = 149; p.y = 42; instruction_metres(p);
+    reject(); /* km on black */
 }
 
 static void transitions(void) {
@@ -301,12 +394,13 @@ static void transitions(void) {
 int main(void) {
     arguments();
     positive();
+    centered_layout();
     short_head();
     invalid_view();
     invalid_label();
     erased_numerals();
     invalid_unit();
     transitions();
-    puts("Instruction reader passed 6,000 turns and distances, 4,893 numeral erasures, compact layout and negative controls.");
+    puts("Instruction reader passed 12,000 turns and distances, 9,786 numeral erasures, three layouts and negative controls.");
     return 0;
 }
