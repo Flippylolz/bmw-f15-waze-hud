@@ -618,6 +618,100 @@ def check_setup_lock(parent, expected, fallback, work):
     assert RULES["manage"]("status", parent, expected) == "READY 0/3"
 
 
+def check_rehearsal(work, execute, upgrade, prior):
+    """Keep the real selector, supervision and preflight. Simulate only the native sessions."""
+    _, parent, old, source, expected = upgrade
+    rehearsal = ["--rehearse", str(prior), old, source, expected]
+    load = runpy.run_path
+    fixture = load(str(ROOT / "tests" / "bench_preflight.py"))
+    data = fixture["fixture"]()
+    archives = fixture["originals"](data)
+    transfer = fixture["pack"](data)
+    paths = [work / name for name in ("transfer.zip", "Core.zip", "Layouts.zip", "Theme.zip")]
+    for path, body in zip(paths, (transfer, *archives)):
+        path.write_bytes(body)
+    digest = sha256(transfer).hexdigest()
+    backup = ["--backup", str(paths[0]), digest, "--originals", *map(str, paths[1:])]
+    checks, actions = [], []
+    intervene = False
+    supports_originals = True
+
+    def observe(command, root, active, *args, **kwargs):
+        actions.append((command, root, active, kwargs.get("expected_active")))
+        if intervene and command == "rollback":
+            # Another switch wins between the final check and rollback.
+            assert RULES["manage"]("rollback", root, old) == "ACTIVE"
+        return RULES["manage"](command, root, active, *args, **kwargs)
+
+    def simulated(path, **kwargs):
+        module = load(path, **kwargs)
+        if Path(path).name == "bench_install.py":
+            module["manage"] = observe
+        if Path(path).name == "bench_preflight.py":
+            checks.append(Path(path).parent)
+            module["main"].__globals__["REFERENCE"] = fixture["SYNTHETIC"]
+            if not supports_originals:
+                del module["originals"]
+        return module
+
+    with patch.object(runpy, "run_path", simulated), patch.object(subprocess, "Popen") as start, \
+            patch.object(subprocess, "run") as call:
+        child = start.return_value.__enter__.return_value
+        child.wait.return_value = 0
+        child.stdout.read.return_value = b""
+        call.return_value.stdout = b"F15 card passed.\n"
+        for bad in (rehearsal[:-1], [*rehearsal[:-1], old], [*rehearsal[:-1], "invalid"],
+                    [*rehearsal, *backup[3:]], [*rehearsal, *backup[:-1]],
+                    [*rehearsal, *backup[:3], "--invalid", *backup[4:]], [parent, old, *backup]):
+            execute(bad)
+        assert not checks and not actions
+        # A bad original may never silently downgrade to a transfer-only check.
+        for mode in (["--trial", source, expected], upgrade):
+            assert execute([*mode, *backup[:-1], backup[-2]]) == fixture["EXPECTED"][2] + "\n"
+        local = work / "local-check"
+        local.mkdir(mode=0o700)
+        assert RULES["manage"]("install", str(local), expected, source) == "ACTIVE"
+        request = [str(local), expected, *backup]
+        supports_originals = False
+        assert not execute(request)
+        call.assert_not_called()
+        start.assert_not_called()
+        supports_originals = True
+        log = StringIO()
+        with redirect_stdout(log):
+            assert load(str(PACK["CHECKER"]))["check"](request) == (False, None, True, True)
+        assert log.getvalue() == fixture["ORIGINAL_MATCH"] + "\n"
+        assert RULES["manage"]("remove", str(local), expected) == "REMOVED"
+        call.reset_mock()
+        start.reset_mock()
+        actions.clear()
+        checks.clear()
+        report = execute([*rehearsal, *backup, "--stream"], "REHEARSAL_PASSED")
+        assert report.splitlines()[0] == fixture["ORIGINAL_MATCH"]
+        assert "The long stream ran once in the isolated candidate trial." in report
+        root, stage = [where for verb, where, _, before in actions if verb == "install" and before is None]
+        assert root != stage and parent not in (root, stage)
+        assert checks == [Path(stage) / RULES["APP"] / expected]
+        assert [(verb, active, before) for verb, where, active, before in actions if where == root] == [
+            ("install", old, None), ("status", old, None), ("verify", old, None),
+            ("install", expected, old), ("verify", expected, None), ("status", expected, None),
+            ("rollback", old, expected), ("verify", old, None), ("status", old, None),
+            ("remove", expected, None), ("remove", old, None)]
+        runs = [Path(c.args[0][0]).parent for c in start.call_args_list]
+        app = Path(root) / RULES["APP"]
+        assert runs == [app / old] * 4 + checks * 7 + [app / expected] * 5 + [app / old] * 4
+        assert not Path(root).exists() and not Path(stage).exists()
+        for value in (digest, old, expected, *map(str, paths)):
+            assert value not in report
+        for value in (digest, *map(str, paths)):
+            assert all(value not in str(c) for c in start.call_args_list + call.call_args_list)
+        assert "Provider stream" not in execute(rehearsal, "REHEARSAL_PASSED")
+        intervene = True
+        execute(rehearsal)
+        assert actions[-1][0] == "rollback" and not Path(actions[-1][1]).exists()
+    assert [p.read_bytes() for p in paths] == [transfer, *archives]
+
+
 def check_candidate(checker, source, expected, work, stream):
     """A real trial, failed candidates and an intervening operator switch."""
     root = work / "upgrades"
@@ -704,7 +798,10 @@ def check_candidate(checker, source, expected, work, stream):
                 assert status is not None and log.getvalue().splitlines()[-1] == status
                 assert BANNER_PASSED in log.getvalue().splitlines()
                 assert PAIRED_PASSED in log.getvalue().splitlines()
+        return log.getvalue()
 
+    check_rehearsal(work, execute, upgrade, prior_stream)
+    unchanged()
     with patch.object(subprocess, "run") as launch:
         for bad in (trial[:2], upgrade[:4], [*trial, "--bad"], [*upgrade[:2], expected, *trial[1:]],
                     [*upgrade[:2], "3" * 64, *trial[1:]], [*upgrade[:-1], "4" * 64],
@@ -796,6 +893,31 @@ def check_candidate(checker, source, expected, work, stream):
     assert manage("remove", parent, old) == "REMOVED"
     assert not list(root.iterdir())
     print("Candidate checks passed. Verified trial, refused stale switch, upgraded and rolled back.")
+
+
+def check_native_rehearsal(checker, source, expected, work):
+    """Run the exact packaged CLI and both real receivers, without an old binary download."""
+    # A documentation-only change gives the first selection a distinct digest.
+    # This exercises the full lifecycle, not compatibility with an old executable.
+    prior = work / "earlier payload"
+    prior.mkdir(mode=0o700)
+    items = {name: (source / name).read_bytes() for name in RULES["FILES"]}
+    items["BENCH_INSTALL.md"] += b"\nSynthetic rehearsal predecessor.\n"
+    items["manifest.json"] = RULES["manifest"](items)
+    for name, body in items.items():
+        (prior / name).write_bytes(body)
+    previous = sha256(items["manifest.json"]).hexdigest()
+    assert previous != expected
+    done = subprocess.run([sys.executable, "-I", "-B", str(checker), "--rehearse",
+                           str(prior), previous, "payload", expected],
+                          cwd=checker.parent, text=True, capture_output=True, timeout=180)
+    assert done.returncode == 0 and not done.stderr, (done.returncode, done.stderr)
+    lines = done.stdout.splitlines()
+    assert lines[-1] == "REHEARSAL_PASSED"
+    assert BANNER_PASSED in lines and PAIRED_PASSED in lines
+    assert not any(value in done.stdout for value in (str(work), previous, expected, "OFFLINE_MATCH"))
+    assert {p.name: p.read_bytes() for p in prior.iterdir()} == items
+    print("Native Mac rehearsal passed. Two manifests, real playback, guarded rollback and cleanup.")
 
 
 def check_install(archive, *, stream):
@@ -904,6 +1026,7 @@ def check_install(archive, *, stream):
         if stream:
             check_sdk(home, work)
             check_timing_labels(home, work)
+            check_native_rehearsal(checker, source, expected, work)
             checks = runpy.run_path(str(ROOT / "tests" / "receiver_checks.py"))
             (work / "pipes").mkdir()
             checks["run"](ROOT / "build", work / "pipes", receiver)

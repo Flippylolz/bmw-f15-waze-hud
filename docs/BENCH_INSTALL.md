@@ -36,6 +36,36 @@ Look for **TRIAL_PASSED**. The checker verifies a temporary Mac installation, ch
 
 The trial runs trusted local code with your account’s permissions. It is not a sandbox for unknown packages. Use the same architecture as the Mac that built the kit.
 
+## Rehearse an upgrade and rollback
+
+Run this before changing a regular Mac installation. Authenticate both ZIPs separately, unpack them into different local folders and enter the **new** kit’s `f15-bench` directory. Both receivers must run on this Mac. The old payload can use formats 2 through 6. The candidate must be a current format 6 build with its matching checker and installer. Format 1 has no receiver check.
+
+Use the two different, independently reviewed **payload manifest** digests. The ZIP digests are for the download check only. Pass the old `payload` directory, never an installer parent or a ZIP.
+
+```sh
+old_payload='/absolute/path/to/previous/f15-bench/payload'
+first='PREVIOUS_MANIFEST_SHA256'
+second='CANDIDATE_MANIFEST_SHA256'
+python3 -I -B bench_check.py --rehearse "$old_payload" "$first" payload "$second" --stream
+```
+
+The checker creates its own temporary parent. Both packages run local code with your account’s permissions. Keep the originals and both trust records separate from that temporary installation.
+
+1. Install the previous build and check synthetic playback.
+2. Try the candidate in a second private directory. Only this trial runs the optional long stream and the optional backup check.
+3. Switch only if the previous selection still matches. Check the selected candidate again.
+4. Roll back only if the candidate is still selected. Verify the previous build and repeat playback. Each selected build must finish at `READY 0/3`.
+5. Remove both temporary builds and check that the parent is empty.
+
+For the [private comparison](PREFLIGHT.md#compare-the-three-original-zips), set the variables described there and run the following command **instead**. Omit `--originals` and its three arguments if you have only the transfer. With no `--backup`, the checker never opens private archives. Omit `--stream` for the short test.
+
+```sh
+python3 -I -B bench_check.py --rehearse "$old_payload" "$first" payload "$second" \
+  --backup "$transfer" "$expected" --originals "$core" "$layouts" "$theme" --stream
+```
+
+Require **REHEARSAL_PASSED** at the end. `OFFLINE_MATCH` alone only covers saved data. A failure at any step stops the rehearsal. It makes no selection in a regular installation. It cannot restore a head unit or establish whether a physical display works.
+
 ## Install and verify
 
 Use Python 3.9 or later as your ordinary user. In the directory containing `bench_install.py` and `payload/`, replace the quoted digest placeholder with the reviewed 64 lowercase hexadecimal characters. Use a new private directory with mode `0700` on fully local storage. Keep it separate from the package, backups, shared folders, cloud storage and network mounts. Avoid symbolic links or `..` anywhere in either path. Stop other programs that could edit these files.
@@ -226,7 +256,8 @@ Use fully local storage for both the extracted kit and the installation. A chang
 
 - `REQUESTED 0/3` means the requested build is selected. `BEFORE 0/3` means the original is selected. The count always belongs to the active build.
 - `BLOCKED` means the selected build has reached three failed starts. `INTERRUPTED BEFORE` means the original remains selected with a complete switch pending. Check the count even on an interrupted switch.
-- `REFUSED` gives no conclusion. Both builds must be present and intact, the digests must differ and the lock must be available. Preserve the folder and investigate privately if any check fails.
+- `BEFORE MISSING` means the previous build verified and the requested build is absent from the managed folder. Check both digests. A copy may have stopped before publication. This result never authorises a retry.
+- `REFUSED` gives no conclusion. The previous build and every retained build must be intact, the digests must differ and the lock must be available. Preserve the folder and investigate privately if any check fails.
 
 For example, consider rolling back a blocked build. A failure before the selection changes can leave `BLOCKED BEFORE 3/3`. A failure after the change can leave `REQUESTED 0/3` because the rollback itself resets the count. Reading either result preserves it.
 
@@ -246,14 +277,15 @@ python3 -I -B bench_install.py abort-switch "$parent" "$first" "$second" &&
 
 ### Roll back or remove a verified installation
 
-Rollback selects any retained version by its trusted digest. It does not launch a program or stop a running process.
+Use the current kit to name both the active version and the fallback. The installer checks the pair under the same lock as the switch. An unexpected selection, a repeated command or a missing fallback gives `REFUSED` and leaves the start count unchanged. Rollback does not launch or stop a program.
 
 ```sh
-python3 -I -B bench_install.py rollback "$parent" "$first"
-python3 -I -B bench_install.py verify "$parent" "$first"
+python3 -I -B bench_install.py rollback-from "$parent" "$second" "$first" &&
+  python3 -I -B bench_install.py verify "$parent" "$first" &&
+  python3 -I -B bench_install.py status "$parent" "$first"
 ```
 
-After the rollback above, `$first` is active again. To remove both versions, remove the inactive `$second` first. If you kept `$second` active, reverse the order. The last removal also removes the managed directory. The private parent and its unrelated contents stay in place.
+After a successful rollback, `$first` is active again. The older `rollback` command accepts only the fallback and cannot compare the active digest. Prefer `rollback-from`. To remove both versions, remove the inactive `$second` first. If you kept `$second` active, reverse the order. The last removal also removes the managed directory. The private parent and its unrelated contents stay in place.
 
 ```sh
 python3 -I -B bench_install.py remove "$parent" "$second"
@@ -266,6 +298,7 @@ python3 -I -B bench_install.py remove "$parent" "$first"
 | `VERIFIED` | 0 | The requested version is active and all retained files match their inventories. |
 | `REQUESTED N/3` | 0 | The requested build is selected and below the start limit. |
 | `BEFORE N/3` | 2 | The original build is selected and below the start limit. |
+| `BEFORE MISSING N/3` or `BLOCKED BEFORE MISSING 3/3` | 2 | The original is selected. The requested build is absent. Three failed starts still block the original. |
 | `BLOCKED BEFORE 3/3` or `BLOCKED REQUESTED 3/3` | 2 | The named side is selected and blocked. |
 | `INTERRUPTED BEFORE N/3` | 2 | The original build is selected and a switch to the requested build is staged. |
 | `READY N/3` | 0 | The guard allows a supervised run. N counts incomplete attempts since the last successful playback or reset. |
@@ -285,6 +318,10 @@ A private directory named for the manifest digest holds each build. The private 
 
 On a failed install, the installer attempts to remove its unchanged staged files. If the switch may already have committed, it preserves both builds unless it can confirm the original staged record is still pending. After an interruption, check which build is active with `verify` before retrying. Use [the interrupted switch procedure](#cancel-an-interrupted-switch) only with the known pair of reviewed digests.
 
-During removal the installer keeps the verified bytes in memory. If interrupted while the build directory still exists, it attempts to restore missing files without overwriting any replacements. For the last build, it verifies the restored contents before recreating `current`. Once the system has deleted the build directory, the installer leaves that build removed. A repeat removal returns `ABSENT` even if an empty app folder remains. A verified install can reuse that empty private folder.
+The installer prepares the first installation, new versions and pending selectors in private `.f15-preparing-*` siblings. On first install, selection happens when the complete directory moves into place. A failed move can leave a complete private copy with no active installation. The destination must be absent or a verified empty private root from an earlier removal. On later switches, the installer publishes new versions and pending records only into free slots. Replacing `current` changes the selection. Filesystems without exclusive rename support cannot publish a build.
+
+Removal first moves the inactive build, or the whole last installation, into a private `.f15-removing-*` sibling. A partial deletion there cannot invalidate the retained build. On a handled failure the installer attempts to restore missing files from memory and reattach only a complete verified copy. It preserves any replacement files. Once the build directory has been deleted, removal stands. `ABSENT` covers the managed folder only.
+
+After a refusal or abrupt exit, preserve any private siblings for review. They may contain partial copies. The installer never selects or automatically deletes those leftovers. Keep them out of support uploads. For a first install with no previous digest, use `verify` and `status` with the candidate digest. If either fails, preserve the parent and investigate before continuing.
 
 A process kill, power loss, storage failure or concurrent edits can leave incomplete files. Preserve the folder, avoid running a failed build and verify against your trusted records. If verification keeps failing, start in a fresh private parent with a reviewed package. There is no force removal or automatic cleanup of unexpected files.

@@ -1,5 +1,11 @@
 # Change log
 
+## Mac upgrade and recovery rehearsal · 2026-12-28
+
+- Added a [disposable rehearsal](docs/BENCH_INSTALL.md#rehearse-an-upgrade-and-rollback) that verifies playback before and after the switch and again after rollback. The optional [original archive check](docs/PREFLIGHT.md#compare-the-three-original-zips) compares the private transfer with Core, Layouts and Theme.
+- Stage copies outside the active installation, detach a build before erasing it, report when the requested build is absent and check the active digest during `rollback-from`. Added [abrupt-exit tests](docs/VERIFICATION.md#mac-recovery-rehearsal).
+- Compared [sukhk527 and st1ng](docs/INSTALLER_COMPARISON.md). The Mac kit leaves iDrive unchanged. On-car startup, activation recovery and windshield output remain unverified.
+
 ## BMW media and guidance handoff · 2026-12-28
 
 - Added the factory steering-wheel media list to the offline windshield and instrument cluster checks. The [worksheet](docs/parked.html) covers 693,360 combinations. Missing speed, signs or list evidence prevents a positive comparison.

@@ -8,7 +8,7 @@ Use the original, fully downloaded **development transfer ZIP** on private local
 
 Get the expected **transfer ZIP** digest from an independently trusted record of the reviewed backup. The Mac release ZIP and payload manifest have their own digests. A checksum supplied with an unknown archive cannot establish its origin. Use a private session. The path and digest may appear in shell history and process listings.
 
-With Python 3.9 or later, substitute the transfer path and its 64 lowercase hexadecimal characters below. Use these same two variables for the optional `--backup` check during a [trial or upgrade](BENCH_INSTALL.md).
+With Python 3.9 or later, substitute the transfer path and its 64 lowercase hexadecimal characters below. Use these same two variables for the optional `--backup` check during a [trial, upgrade or rehearsal](BENCH_INSTALL.md).
 
 ```sh
 transfer='/absolute/path/to/private-transfer.zip'
@@ -35,7 +35,33 @@ python3 -I -B tools/bench_preflight.py "$transfer" "$expected"
 | --- | ---: | --- |
 | `OFFLINE_MATCH` | 0 | Use the reported `center_candidates` for offline layout tests. Keep vehicle installation blocked. |
 | `DIFFER` | 1 | The transfer is internally consistent but the framework measurements differ from the [published dashboard reference](https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/docs/MENU_PROFILE.md). Check the revision separately. |
-| `UNVERIFIED` | 2 | Check the path, digest, supported format and completeness. Preserve the originals. Do not edit records to force a match. |
+| `UNVERIFIED` | 2 | Check the paths, digest, ZIP order, supported format and completeness. Preserve the originals. Do not edit records to force a match. |
+
+## Compare the three original ZIPs
+
+If you also have the source archives, use `--originals` with **Core, Layouts and Theme in that order**. Supply all three alongside the development transfer and its independently reviewed digest. Keep all four files fully local, private and unchanged during the check. The two-argument check reads only the transfer.
+
+From the reviewed source checkout, run the following command with your private paths.
+
+```sh
+core='/absolute/path/to/core.zip'
+layouts='/absolute/path/to/layouts.zip'
+theme='/absolute/path/to/theme.zip'
+python3 -I -B tools/bench_preflight.py "$transfer" "$expected" \
+  --originals "$core" "$layouts" "$theme"
+```
+
+In the current Mac kit, append the same `--originals` arguments to the installed preflight command above. For a [combined test](BENCH_INSTALL.md), place them immediately after `--backup "$transfer" "$expected"` and before any `--stream`. Earlier builds may support only the transfer check. An original that fails verification stops the combined test before the candidate's synthetic clients run.
+
+The checker verifies each ZIP and its root `manifest.json` against the corresponding SHA-256 digests in `Records/Scope.json`. It compares the format, source read count, completion time, HMI build and ordered entries with the matching transfer record. Every regular entry must have exactly one matching `files/` member with the recorded size and digest. Private capture details remain in memory. The report omits paths, listings and digests.
+
+A successful comparison adds counts like these to `OFFLINE_MATCH`. The numbers below come from a synthetic test.
+
+```text
+originals=3 inventory_entries=28 regular_entries=19 special=3 absent=3
+```
+
+`inventory_entries` counts all rows across the three manifests, including directories. `regular_entries` counts each regular file once per capture set. A path shared between two sets counts twice here and once in the transfer's `files` total. Special objects, including the HMI alias, and paths recorded as absent have no saved payload. **They remain unverified.** Matching all three archives cannot establish that the captures were complete or authorise vehicle recovery.
 
 ## What the transfer must contain
 
@@ -47,7 +73,11 @@ This checker supports one specific transfer format. It cannot consume the three 
 - `Records/My Vehicle.tsv` must match the [eight factory labels](https://github.com/Flippylolz/bmw-f15-waze-hud/blob/main/docs/MY_VEHICLE.md#factory-menu-reference) in the two overlapping views. The transfer must include both My Vehicle layouts, the home, CarPlay and quick access layouts and matching copies of the saved CarPlay components and settings.
 - `Records/Scope.json` must agree with the counts, menu observations and candidate sizes from the saved width, height and frame-rate groups. The active display, live Waze feed and boot recovery remain unconfirmed.
 
-Use an ordinary, single-link file without symbolic links, network mounts or cloud placeholders. The checker limits input to 64 MiB compressed, 192 MiB total expanded data, 2,048 ordinary deflated members and 2 MiB per parsed record. It rejects duplicate or unsafe names. Local filesystem checks cannot establish whether a mount is remote.
+Use ordinary, single-link ZIP files without symbolic links, network mounts or cloud placeholders. Local filesystem checks cannot establish whether a mount is remote. The checker rejects duplicate or unsafe names and enforces these limits.
+
+- The transfer can contain up to 64 MiB compressed and 192 MiB expanded, with ordinary deflated members.
+- Each original can contain up to 96 MiB of stored, uncompressed data including ZIP headers. The checker reads one original at a time. Each source manifest can list up to 2,048 entries.
+- Each ZIP can contain up to 2,048 members. The limits are 64 MiB per member and 2 MiB per parsed record or manifest.
 
 ## What remains untested
 
