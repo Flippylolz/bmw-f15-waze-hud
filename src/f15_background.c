@@ -176,3 +176,19 @@ f15_provider_result f15_background_take(f15_background *s, uint64_t now,
     s->ready = 0;
     return finish(s, f15_owner_take(&s->owner, now, &w->display, s->ticket));
 }
+
+uint64_t f15_background_recheck(f15_background *s, uint64_t now,
+        const f15_background_watch *w, f15_background_ticket issued) {
+    /* A delayed reply belongs to exactly one submission. In particular,
+       a new route can begin with exactly the same arrow and distance. */
+    if (!s || !issued.revision || issued.revision != s->revision ||
+        issued.binding != s->binding || issued.layout != s->layout ||
+        issued.session != s->owner.consumer.session ||
+        issued.generation != s->owner.consumer.generation ||
+        issued.destination != s->owner.consumer.destination) return 0;
+    const f15_provider_result r = f15_background_tick(s, now, w);
+    /* While a replacement waits for take, tick may still report the
+       previous picture's deadline. That cannot authorize a new one. */
+    if (r.display.clear || s->owner.consumer.queued_until) return 0;
+    return r.display.expires_ms;
+}

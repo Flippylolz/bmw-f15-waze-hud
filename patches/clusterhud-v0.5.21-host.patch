@@ -14,18 +14,35 @@
    term_drop_queue(t);
  }
  
-@@ -904,6 +911,33 @@
+@@ -904,6 +911,51 @@
    return chs_profile_refresh_ms(most_pd(c, t), area, term_call_tx(c, t, term_tx(c, t), 0), t->pace_ms); /* shared with the null back end */
  }
  
 +#ifdef CHS_F15_LAB
++/* A learned control can alias a frame or picture even when the profile
++ * still names the expected pair. Check again before any delayed call. */
++static int f15_controls_separate(struct most_ctx *c, struct most_term *t)
++{
++  const struct most_map *m = &t->map;
++  const uint16_t controls[] = {m->street, m->dist, m->unit, m->bufA, m->bufB,
++                               m->bar ? m->bar : most_bar_handle(c, t)};
++  for (unsigned i = 0; i < sizeof controls / sizeof controls[0]; ++i) {
++    uint16_t h = controls[i];
++    if (h == 1 || h == 3 || h == 21 || h == 22) return 0;
++  }
++  return 1;
++}
++
 +/* Revalidate the negotiated layout when the simulated reply arrives.
 + * A display can change hands between staging and acknowledgement. */
-+static int f15_layout(const struct most_ctx *c, const struct most_term *t, uint8_t area)
++static int f15_layout(struct most_ctx *c, struct most_term *t, uint8_t area)
 +{
 +  return f15_profile(c) &&
 +         t->disp == CHS_DISPLAY_HUD && t->inst == 0 && area == CHS_AREA_MAP &&
-+         t->map.frame == 1 && t->names.jv[0] == 21 && t->names.jv[1] == 22 && t->names.frame3 == 3;
++         !c->prof->display[CHS_DISPLAY_HUD].area[CHS_AREA_MAP].bmp.surface &&
++         t->map.frame == 1 && t->names.jv[0] == 21 && t->names.jv[1] == 22 && t->names.frame3 == 3 &&
++         (!t->swap_up || t->swap_up == 21 || t->swap_up == 22) &&
++         f15_controls_separate(c, t);
 +}
 +
 +static int bmp_surface_taken(struct most_ctx *, struct most_term *, uint8_t);
@@ -35,7 +52,8 @@
 +  return f15_layout(c, t, t->bs.area) && ready(c, t) &&
 +         c->link->attached && c->link->registry && c->link->self == t->lab_self &&
 +         t->host == t->lab_peer && c->link->host_of[0] == t->lab_peer &&
-+         !factory_of(c, t) && !t->cover_ms && !t->side_shown && !bmp_surface_taken(c, t, CHS_AREA_MAP);
++         !factory_of(c, t) && !t->cover_ms && !t->shown && !t->have_d && !t->side_shown &&
++         !bmp_surface_taken(c, t, CHS_AREA_MAP);
 +}
 +
 +int draw_lab_expired(struct most_term *t, uint32_t now)
@@ -48,7 +66,7 @@
  /* every tick: redraws the terminal owes (a type change, learnt handles, a refused coding, factory output over, day / night), and the
   * drawing that waited for the previous one to go out */
  static void bmp_show(struct most_ctx *c, struct most_term *t);
-@@ -912,6 +946,18 @@
+@@ -912,6 +964,18 @@
  {
    uint32_t now = most_now(c);
    if (t->disp >= CHS_DISPLAYS) return;
@@ -67,7 +85,7 @@
    term_take_learnt(c, t);
    if (t->text_redo) { /* a wide text refused (1.3.9): the texts again in the next coding */
      t->text_redo = 0;
-@@ -942,6 +988,25 @@
+@@ -942,6 +1006,25 @@
       * most twice for one picture with bmp_gate's restarts; a new picture replaces it. */
      if (t->bs.taken >= sent) t->c05_each = 1;
      if (!t->bs.taken && sent) t->c05_silent = 1; /* answered none: the next pictures' last segments do not wait */
@@ -93,7 +111,7 @@
      if ((t->bs.lost || (t->c05_each && t->bs.taken < sent)) && t->bs.again < 2 && !t->bmp_redo && t->bs.area < CHS_AREAS &&
          t->bmp_shown[t->bs.area]) {
        most_log(c, 1, "most: 82/%02x picture: %u of %u segments taken%s: sent again", t->inst, (unsigned)t->bs.taken, (unsigned)sent,
-@@ -1081,6 +1146,9 @@
+@@ -1081,6 +1164,9 @@
  static int bmp_swap_on(const struct most_ctx *c, const struct most_term *t, const struct chs_profile_bitmap *b)
  {
    if (!t->names.jv[0] || !t->names.jv[1] || (b && b->surface)) return 0;
@@ -103,17 +121,17 @@
    if (c->pref_swap >= 0) return c->pref_swap;
    return c->prof && (c->prof->quirks & CHS_QUIRK_BMP_SWAP) != 0;
  }
-@@ -1238,6 +1306,9 @@
+@@ -1238,6 +1324,9 @@
    int layer = 0, d16, swap, base = 0;
    struct chs_picture dp;
    if (!b || !b->supported) return CHS_E_UNSUPPORTED;
 +#ifdef CHS_F15_LAB
-+  if (f15_profile(c) && (t->lab_retired || !term_idle(t) || t->cover_ms)) return CHS_E_BUSY;
++  if (f15_profile(c) && (t->lab_retired || !term_idle(t) || t->cover_ms || t->shown || t->have_d)) return CHS_E_BUSY;
 +#endif
    if (t->bs.active) return CHS_E_BUSY;
    if (bmp_unanswered(c, t)) return CHS_E_BUSY;
    if (!p->w || !p->h || !p->argb) return CHS_E_ARG;
-@@ -1268,6 +1339,19 @@
+@@ -1268,6 +1357,19 @@
    if (p->x + (int32_t)p->w > xmax) return limit(lim, CHS_LIM_WIDTH, xmax - p->x, p->w);
    if (p->y + (int32_t)p->h > ymax) return limit(lim, CHS_LIM_HEIGHT, ymax - p->y, p->h);
    fmt = b->c05_format;
@@ -133,7 +151,7 @@
    if (fmt == 0x01 && b->nominal.w && (p->x != 0 || p->w != b->nominal.w)) /* 0x01: rows of the unit's own width, no size header */
      return limit(lim, CHS_LIM_WIDTH, b->nominal.w, p->w);
    need = (uint32_t)p->w * p->h * (fmt == 0x81 || fmt == 0x01 ? 4u : 2u);
-@@ -1284,6 +1368,14 @@
+@@ -1284,6 +1386,14 @@
      if (!c->dl_lay) c->dl_lay = (uint8_t *)malloc(c->scratch_n);
      layer = delta_layer16(c, t, p, area, out, max, &dp);
    }
@@ -148,7 +166,7 @@
    if (layer) {
      r = layer;
      most_log(c, 2, "most: 82/%02x junction view as a layer: %d bytes (the base %u), box %ux%u", t->inst, r, (unsigned)t->dl_len, (unsigned)dp.w, (unsigned)dp.h);
-@@ -1309,6 +1401,9 @@
+@@ -1309,6 +1419,9 @@
    }
    if (r < 0) return limit(lim, CHS_LIM_BYTES, (int32_t)max, -r);
    if (r == 0) return CHS_E_ARG;
@@ -158,7 +176,7 @@
    if (fmt == 0x01 && !layer && r > 4) { /* format 0x01 (Rolls-Royce NBT): the 0x81 coding without its [width][height], padded to 8 again */
      memmove(out, out + 4, (uint32_t)r - 4);
      r -= 4;
-@@ -1322,6 +1417,11 @@
+@@ -1322,6 +1435,11 @@
    t->bs.other = t->bs.surf == t->names.jv[0] ? t->names.jv[1] : t->names.jv[0];
    t->bs.area = area;
    t->bs.fmt = fmt ? fmt : 0x83;
@@ -170,40 +188,31 @@
    t->bs.segs = (uint8_t)segs;
    t->bs.tx = tx;
    t->bs.show = (uint8_t)!t->bmp_shown[area];
-@@ -1401,8 +1501,22 @@
+@@ -1401,6 +1519,23 @@
    t->bs.buf = out;
    t->bs.start_ms = most_now(c);
    t->bs.active = 1;
 +#ifdef CHS_F15_LAB
-+  if (f15) t->lab_scope = LAB_PAINT;
-+#endif
-   if (pic_hides_guidance(c, area)) guidance_frame_off(c, t);
-   bar_off(c, t); /* one call when a C05 starts (none when hidden already); kept hidden while a bitmap is up */
-+#ifdef CHS_F15_LAB
 +  if (f15) {
-+    /* Stage only the hidden surface. All calls terminate in link_fake.c. */
++    /* The simulated MAP owns only frame 3 and its picture pair. Leave
++     * both bars alone and never mark unrelated GUIDANCE controls dirty. */
++    t->lab_scope = LAB_PAINT;
 +    if (!t->swap_up) call_hb(c, t, F_SETVIS, t->names.frame3, 0);
 +    call_hb(c, t, F_SETVIS, t->bs.surf, 0);
 +    call_hb(c, t, F_SETVIS, t->bs.other, 1);
 +    call_h(c, t, F_REMOVEALL, t->bs.surf);
-+    if (!t->swap_up) call_hb(c, t, F_SETVIS, 20, 0); /* junction bar */
-+    t->bs.calls = t->swap_up ? 3 : 5;
-+  } else
++    t->bs.calls = t->swap_up ? 3 : 4;
++    t->bmp_shown[area] = 1;
++    draw_bitmap_feed(c, t);
++    t->lab_scope = 0;
++    term_pump(c, t);
++    return CHS_OK;
++  }
 +#endif
+   if (pic_hides_guidance(c, area)) guidance_frame_off(c, t);
+   bar_off(c, t); /* one call when a C05 starts (none when hidden already); kept hidden while a bitmap is up */
    if (swap || ((c->pref_noclear || t->bs.flags || base) && t->bmp_shown[area])) {
-     t->bs.calls = 0;  /* bmp_noclear, bmp_swap: the C05 replaces the slot's picture by itself (a clear before it blanked the 6WB HUD 0.4 s) */
-   } else {
-@@ -1413,6 +1527,9 @@
-   t->bmp_shown[area] = 1;
-   t->dirty = 1;
-   draw_bitmap_feed(c, t);
-+#ifdef CHS_F15_LAB
-+  t->lab_scope = 0;
-+#endif
-   term_pump(c, t);
-   return CHS_OK;
- }
-@@ -1425,6 +1542,9 @@
+@@ -1425,6 +1560,9 @@
    uint32_t seg, segs;
    uint8_t tx, d[2];
    if (!b || !b->supported || !t->bs.len || !t->bs.buf) return;
@@ -213,7 +222,7 @@
    seg = bmp_seg_bytes(c, t, b, &tx);
    if (!seg) { /* type 2 does not carry pictures here: not again as type 0 */
      bmp_refused(c, t, "picture not sent again");
-@@ -1553,6 +1673,9 @@
+@@ -1553,6 +1691,9 @@
        h[7] = (uint8_t)(s->next + 1);
        h[8] = s->segs;
        h[9] = 0;
@@ -223,7 +232,7 @@
        if (term_call_ext(c, t, F_BITMAP, h, 10, s->buf + off, n, s->tx, flags)) return;
      }
      s->next++;
-@@ -1561,6 +1684,11 @@
+@@ -1561,6 +1702,11 @@
      t->bmp_out_ms = most_now(c);
      if (last) {
        const struct chs_profile_bitmap *b = bmp_of(c, t, s->area);
@@ -235,7 +244,7 @@
        if (b && b->show_answered && (s->flags == 2 || s->show))
          s->show_wait = 1; /* shown once the unit has answered the last segment (draw_step) */
        else
-@@ -1579,6 +1707,9 @@
+@@ -1579,6 +1725,9 @@
    const struct chs_profile_bitmap *b = bmp_of(c, t, area);
    uint16_t surf = surface_of(t, b);
    if (bmp_surface_taken(c, t, area)) return; /* another area's picture is on it now */
@@ -245,7 +254,7 @@
    t->bmp_clear_ms = most_now(c) | 1u;
    t->street_off = 0;
    if (bmp_swap_on(c, t, b)) { /* both surfaces: either may hold the picture shown */
-@@ -1600,6 +1731,31 @@
+@@ -1600,6 +1749,31 @@
  {
    const struct chs_profile_bitmap *b = bmp_of(c, t, area);
    uint16_t surf = surface_of(t, b);

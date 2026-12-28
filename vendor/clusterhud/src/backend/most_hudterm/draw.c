@@ -912,13 +912,30 @@ uint16_t draw_refresh_ms(struct most_ctx *c, struct most_term *t, uint8_t area)
 }
 
 #ifdef CHS_F15_LAB
+/* A learned control can alias a frame or picture even when the profile
+ * still names the expected pair. Check again before any delayed call. */
+static int f15_controls_separate(struct most_ctx *c, struct most_term *t)
+{
+  const struct most_map *m = &t->map;
+  const uint16_t controls[] = {m->street, m->dist, m->unit, m->bufA, m->bufB,
+                               m->bar ? m->bar : most_bar_handle(c, t)};
+  for (unsigned i = 0; i < sizeof controls / sizeof controls[0]; ++i) {
+    uint16_t h = controls[i];
+    if (h == 1 || h == 3 || h == 21 || h == 22) return 0;
+  }
+  return 1;
+}
+
 /* Revalidate the negotiated layout when the simulated reply arrives.
  * A display can change hands between staging and acknowledgement. */
-static int f15_layout(const struct most_ctx *c, const struct most_term *t, uint8_t area)
+static int f15_layout(struct most_ctx *c, struct most_term *t, uint8_t area)
 {
   return f15_profile(c) &&
          t->disp == CHS_DISPLAY_HUD && t->inst == 0 && area == CHS_AREA_MAP &&
-         t->map.frame == 1 && t->names.jv[0] == 21 && t->names.jv[1] == 22 && t->names.frame3 == 3;
+         !c->prof->display[CHS_DISPLAY_HUD].area[CHS_AREA_MAP].bmp.surface &&
+         t->map.frame == 1 && t->names.jv[0] == 21 && t->names.jv[1] == 22 && t->names.frame3 == 3 &&
+         (!t->swap_up || t->swap_up == 21 || t->swap_up == 22) &&
+         f15_controls_separate(c, t);
 }
 
 static int bmp_surface_taken(struct most_ctx *, struct most_term *, uint8_t);
@@ -928,7 +945,8 @@ int draw_lab_current(struct most_ctx *c, struct most_term *t)
   return f15_layout(c, t, t->bs.area) && ready(c, t) &&
          c->link->attached && c->link->registry && c->link->self == t->lab_self &&
          t->host == t->lab_peer && c->link->host_of[0] == t->lab_peer &&
-         !factory_of(c, t) && !t->cover_ms && !t->side_shown && !bmp_surface_taken(c, t, CHS_AREA_MAP);
+         !factory_of(c, t) && !t->cover_ms && !t->shown && !t->have_d && !t->side_shown &&
+         !bmp_surface_taken(c, t, CHS_AREA_MAP);
 }
 
 int draw_lab_expired(struct most_term *t, uint32_t now)
@@ -1307,7 +1325,7 @@ int draw_bitmap(struct most_ctx *c, struct most_term *t, uint8_t area, const str
   struct chs_picture dp;
   if (!b || !b->supported) return CHS_E_UNSUPPORTED;
 #ifdef CHS_F15_LAB
-  if (f15_profile(c) && (t->lab_retired || !term_idle(t) || t->cover_ms)) return CHS_E_BUSY;
+  if (f15_profile(c) && (t->lab_retired || !term_idle(t) || t->cover_ms || t->shown || t->have_d)) return CHS_E_BUSY;
 #endif
   if (t->bs.active) return CHS_E_BUSY;
   if (bmp_unanswered(c, t)) return CHS_E_BUSY;
@@ -1502,21 +1520,24 @@ int draw_bitmap(struct most_ctx *c, struct most_term *t, uint8_t area, const str
   t->bs.start_ms = most_now(c);
   t->bs.active = 1;
 #ifdef CHS_F15_LAB
-  if (f15) t->lab_scope = LAB_PAINT;
-#endif
-  if (pic_hides_guidance(c, area)) guidance_frame_off(c, t);
-  bar_off(c, t); /* one call when a C05 starts (none when hidden already); kept hidden while a bitmap is up */
-#ifdef CHS_F15_LAB
   if (f15) {
-    /* Stage only the hidden surface. All calls terminate in link_fake.c. */
+    /* The simulated MAP owns only frame 3 and its picture pair. Leave
+     * both bars alone and never mark unrelated GUIDANCE controls dirty. */
+    t->lab_scope = LAB_PAINT;
     if (!t->swap_up) call_hb(c, t, F_SETVIS, t->names.frame3, 0);
     call_hb(c, t, F_SETVIS, t->bs.surf, 0);
     call_hb(c, t, F_SETVIS, t->bs.other, 1);
     call_h(c, t, F_REMOVEALL, t->bs.surf);
-    if (!t->swap_up) call_hb(c, t, F_SETVIS, 20, 0); /* junction bar */
-    t->bs.calls = t->swap_up ? 3 : 5;
-  } else
+    t->bs.calls = t->swap_up ? 3 : 4;
+    t->bmp_shown[area] = 1;
+    draw_bitmap_feed(c, t);
+    t->lab_scope = 0;
+    term_pump(c, t);
+    return CHS_OK;
+  }
 #endif
+  if (pic_hides_guidance(c, area)) guidance_frame_off(c, t);
+  bar_off(c, t); /* one call when a C05 starts (none when hidden already); kept hidden while a bitmap is up */
   if (swap || ((c->pref_noclear || t->bs.flags || base) && t->bmp_shown[area])) {
     t->bs.calls = 0;  /* bmp_noclear, bmp_swap: the C05 replaces the slot's picture by itself (a clear before it blanked the 6WB HUD 0.4 s) */
   } else {
@@ -1527,9 +1548,6 @@ int draw_bitmap(struct most_ctx *c, struct most_term *t, uint8_t area, const str
   t->bmp_shown[area] = 1;
   t->dirty = 1;
   draw_bitmap_feed(c, t);
-#ifdef CHS_F15_LAB
-  t->lab_scope = 0;
-#endif
   term_pump(c, t);
   return CHS_OK;
 }
