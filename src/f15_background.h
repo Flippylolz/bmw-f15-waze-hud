@@ -38,6 +38,13 @@ typedef struct {
     f15_hud_box guidance, speed, signs;
 } f15_hud_regions;
 
+/* One measured picture area on the selected two-area profile. The
+   monitor assigns a stable, nonzero local identity to each distinct
+   area. These are not wire handles, input dimensions or sign bounds. */
+typedef struct {
+    uint32_t identity, width, height;
+} f15_hud_picture;
+
 /* A trusted display monitor supplies this independently of the phone
    and bitmap capabilities. Visible means BMW still owns and presents
    that information normally. RESERVED means BMW currently has no sign
@@ -48,6 +55,7 @@ typedef struct {
     uint64_t destination, layout, observed_ms;
     f15_hud_regions regions;
     uint32_t speed, signs;
+    f15_hud_picture pictures[2]; /* same order throughout this layout */
 } f15_hud_protection;
 
 /* Report the ACTUAL binding on every callback. The display owner is a
@@ -91,6 +99,7 @@ typedef struct {
     uint64_t binding, revision, candidate_ms, ready, layout;
     uint32_t source;
     f15_hud_regions regions;
+    uint32_t pictures[2];
 } f15_background;
 
 /* Keep the original value alongside each callback. Never recreate it
@@ -131,7 +140,9 @@ f15_provider_result f15_background_take(f15_background *, uint64_t now_ms,
 /* Recheck a submitted picture immediately before a delayed presentation
    and on every display change. Supply its original ticket and a new watch.
    The return value must equal the original nonzero expiry. Otherwise drop
-   this work and withdraw only its own picture, never a successor's.
+   this work locally. A failed recheck does not authorize even a clear.
+   The independent display owner must retire only the original picture,
+   never a successor's. Do not reset a shared or reassigned display.
    No pixels, new permission or extra time are granted. A late callback
    for a previous picture cannot update the new picture's monitor. Keep
    ticking the active owner independently, even without callbacks. */

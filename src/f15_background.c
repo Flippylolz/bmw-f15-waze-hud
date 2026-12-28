@@ -68,10 +68,24 @@ static int protected_areas(f15_background *s, uint64_t now, const f15_hud_protec
     if (!valid(r.guidance) || !valid(r.speed) || !valid(r.signs) ||
         !separate(r.guidance, r.speed) || !separate(r.guidance, r.signs) ||
         !separate(r.speed, r.signs)) return 0;
+    /* A nominal box and slot count can hide an unusable second area.
+       Verify each reported surface before pinning either identity. */
+    if (p->pictures[0].identity == p->pictures[1].identity) return 0;
+    for (unsigned i = 0; i < 2; ++i) {
+        const f15_hud_picture *area = &p->pictures[i];
+        if (!area->identity || area->width != F15_READ_WIDTH ||
+            area->height != F15_READ_HEIGHT) return 0;
+    }
     /* A sign may come and go. The reservation must stay fixed for this
        layout, even if a monitor accidentally reuses the layout epoch. */
-    if (!valid(s->regions.guidance)) s->regions = r;
-    return same(r.guidance, s->regions.guidance) && same(r.speed, s->regions.speed) &&
+    if (!valid(s->regions.guidance)) {
+        s->regions = r;
+        s->pictures[0] = p->pictures[0].identity;
+        s->pictures[1] = p->pictures[1].identity;
+    }
+    return s->pictures[0] == p->pictures[0].identity &&
+           s->pictures[1] == p->pictures[1].identity &&
+           same(r.guidance, s->regions.guidance) && same(r.speed, s->regions.speed) &&
            same(r.signs, s->regions.signs);
 }
 

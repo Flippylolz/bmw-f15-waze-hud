@@ -152,7 +152,7 @@ static void open_feed(uint32_t source) {
        Two edges touch guidance. A one-unit overlap must fail. */
     watch.bmw = (f15_hud_protection){
         23, LAYOUT, 0, {{0, 0, 40, 30}, {-30, 0, 0, 20}, {0, 30, 30, 50}},
-        F15_BMW_VISIBLE, F15_BMW_VISIBLE
+        F15_BMW_VISIBLE, F15_BMW_VISIBLE, {{1,286,150}, {2,286,150}}
     };
     watch.app = F15_RX_WAZE;
     watch.units = F15_CARD_METRIC;
@@ -491,7 +491,7 @@ static void layout_changes(uint32_t source) {
     /* A real display monitor can report a cold-start or wake layout
        change without changing the route, priority or destination. */
     for (unsigned point = 0; point < 3; ++point) {
-        for (unsigned fault = 0; fault < 31; ++fault) {
+        for (unsigned fault = 0; fault < 43; ++fault) {
             open_feed(source);
             pair(10, F15_MANEUVER_RIGHT, 40);
             watch.bmw.signs = F15_BMW_SIGNS_RESERVED;
@@ -538,6 +538,20 @@ static void layout_changes(uint32_t source) {
                 case 28: r->guidance = (f15_hud_box){INT32_MIN, INT32_MIN, INT32_MAX, INT32_MAX}; break;
                 case 29: r->signs = r->speed; break;
                 case 30: r->signs = r->speed; p->signs = F15_BMW_SIGNS_RESERVED; break;
+                /* The aggregate profile still advertises two slots and a
+                   valid nominal box throughout each of these changes. */
+                case 31: p->pictures[0] = (f15_hud_picture){1,0,0}; break;
+                case 32: p->pictures[1] = (f15_hud_picture){2,0,0}; break;
+                case 33: p->pictures[0].identity = 0; break;
+                case 34: p->pictures[1].identity = 0; break;
+                case 35: p->pictures[1] = p->pictures[0]; break;
+                case 36: p->pictures[0].identity = 3; break;
+                case 37: p->pictures[1].identity = 3; break;
+                case 38: p->pictures[0].identity = 2; p->pictures[1].identity = 1; break;
+                case 39: p->pictures[0].width--; break;
+                case 40: p->pictures[0].height++; break;
+                case 41: p->pictures[1].width++; break;
+                case 42: p->pictures[1].height--; break;
             }
             if (point == 0) terminated(push(390), F15_READ_REVOKED);
             if (point == 1) terminated(f15_background_tick(&session, 390, &watch), F15_READ_REVOKED);
@@ -593,6 +607,38 @@ static void priority_time(uint32_t source) {
     }
 }
 
+/* A separately authorized subscription can reuse the same screen,
+   revision number and turn before the first picture's deadline. A
+   delayed callback cannot cross that boundary. The second warning must
+   revoke even the fresh picture at its final presentation check. */
+static void repeat_warning(f15_background_ticket previous, unsigned sign) {
+    ++watch.display.owner.generation;
+    ++watch.binding;
+    assert(f15_background_open(&session, 400, watch.display.owner.session,
+        watch.display.owner.generation, watch.display.destination, watch.binding,
+        watch.target.epoch, watch.source));
+    observe(410, F15_MANEUVER_RIGHT, 40);
+    report.revision = previous.revision - 1;
+    assert(push(410).display.clear && !f15_background_pending(&session).revision);
+    observe(710, F15_MANEUVER_RIGHT, 40);
+    report.revision = previous.revision;
+    assert(!push(710).display.clear);
+    const f15_background_ticket current = f15_background_pending(&session);
+    assert(current.revision == previous.revision && current.generation != previous.generation);
+    const uint64_t deadline = take(715).display.expires_ms;
+    monitor(720);
+    assert(!f15_background_recheck(&session, 720, &watch, previous));
+    assert(f15_background_recheck(&session, 720, &watch, current) == deadline);
+    monitor(730);
+    watch.bmw.signs = sign ? F15_BMW_VISIBLE : F15_BMW_SIGNS_RESERVED;
+    watch.display.owner.priority = F15_MANEUVER_WARNING;
+    assert(!f15_background_recheck(&session, 730, &watch, current));
+    watch.display.owner.priority = F15_MANEUVER_AVAILABLE;
+    monitor(740);
+    assert(!f15_background_recheck(&session, 740, &watch, current));
+    terminated(f15_background_tick(&session, 740, &watch), F15_READ_CLOSED);
+}
+
 /* A warning may take the guidance space in the same display sample as
    a new speed-limit sign. The newest phone sample can still be valid.
    The pending and visible cues must both yield before the next write. */
@@ -603,6 +649,7 @@ static void warning_transition(uint32_t source) {
                 open_feed(source);
                 watch.bmw.signs = before ? F15_BMW_VISIBLE : F15_BMW_SIGNS_RESERVED;
                 pair(10, F15_MANEUVER_RIGHT, 40);
+                const f15_background_ticket previous = f15_background_pending(&session);
                 take(315);
                 observe(350, F15_MANEUVER_RIGHT, 40);
                 assert(!push(350).display.clear);
@@ -617,6 +664,7 @@ static void warning_transition(uint32_t source) {
                 watch.display.owner.priority = F15_MANEUVER_AVAILABLE;
                 monitor(380);
                 terminated(f15_background_take(&session, 380, &watch, t), F15_READ_CLOSED);
+                repeat_warning(previous, before);
             }
 }
 
