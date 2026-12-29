@@ -34,6 +34,15 @@ typedef struct {
     uint8_t review[32];         /* SHA-256 of a new, independently approved change list */
 } f15_update_plan;
 
+/* Supervisor-owned record of a positively acknowledged, qualified selection.
+   Keep the authenticated record separate from the durable selector. A
+   STABLE marker alone cannot say whether the final readback completed.
+   This plain data conveys no authority. Never reconstruct it at startup. */
+typedef struct {
+    f15_update_plan plan;
+    f15_update_marker held;
+} f15_update_confirmation;
+
 enum {
     F15_UPDATE_BLOCKED = 0,     /* no selector change requested by this call */
     F15_UPDATE_HELD = 1,        /* checked, selected and off. No permission to start */
@@ -66,8 +75,19 @@ int f15_update_same(const f15_update_marker *, const f15_update_marker *);
    Automatic restoration is limited to an acknowledged selection, exact
    readback and failed qualification within this same authorized operation. */
 int f15_update_select(const f15_update_host *, const f15_update_plan *);
-/* Separate supervised request. Recognizes only this plan's exact pending
-   or completed selection. Never forward-resume an interrupted change. */
+/* Use this variant before a separate manual trial. Caller supplies an
+   exclusive output. Every result except HELD clears that output. The host
+   must invalidate any previous confirmation before attempting selection. */
+int f15_update_select_confirmed(const f15_update_host *, const f15_update_plan *,
+                                f15_update_confirmation *out);
+/* Compare the independent confirmation to the approved plan, authoritative
+   readback and all bytes of the requested package. Recheck under the same
+   lock as trial consumption. This never approves or starts a trial. */
+int f15_update_matches(const f15_update_confirmation *, const f15_update_plan *,
+                       const f15_update_marker *live, const uint8_t package[32]);
+/* Separate supervised request, with the original plan and review digest.
+   Recognizes only this plan's exact pending or completed selection.
+   Never forward-resume an interrupted change. */
 int f15_update_restore(const f15_update_host *, const f15_update_plan *);
 
 #ifdef __cplusplus

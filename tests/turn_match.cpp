@@ -13,7 +13,9 @@
 static f15_owner owner;
 static uint8_t expected[F15_READ_BYTES];
 
-int main() {
+int main(int argc, char **argv) {
+    const bool emit = argc == 2 && !std::strcmp(argv[1], "--emit-bgra");
+    if (argc != 1 && !emit) return 2;
     using namespace cp::kombi;
     using namespace f15card;
     const struct { unsigned event; int id; } cases[] = {
@@ -53,11 +55,13 @@ int main() {
         r=f15_owner_take(&owner,27,&d,ticket);
         assert(r.display.event==F15_READ_BITMAP && r.display.bgra);
         assert(!std::memcmp(expected,r.display.bgra,sizeof expected));
+        if (emit) assert(std::fwrite(expected, sizeof expected, 1, stdout) == 1);
         assert(f15_display_retire_at(&r,28,50)==1171);
         d.owner.priority=F15_MANEUVER_BMW;
         r=f15_owner_tick(&owner,29,&d);
         assert(r.display.event==F15_READ_FACTORY && !r.display.bgra && r.display.clear);
         ++checks;
     }
+    if (emit) return std::fflush(stdout) == 0 ? 0 : 1;
     std::printf("Compact owner passed. %u full-surface matches, all distances 1 to 1500 m, handback after each.\n", checks);
 }

@@ -42,7 +42,8 @@ def inspect(archive, background=False, update=False):
         (undefined if fields[-2] == "U" else defined).add(name)
     unexpected = undefined - defined - EXTERNAL
     if update:
-        api = {"f15_update_same", "f15_update_select", "f15_update_restore"}
+        api = {"f15_update_same", "f15_update_select", "f15_update_restore",
+               "f15_update_select_confirmed", "f15_update_matches"}
         if defined != api or unexpected - {"memcmp", "bcmp"}:
             raise SystemExit(f"Unexpected selector interface {sorted(defined)} {sorted(unexpected)}")
     elif background:

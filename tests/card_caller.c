@@ -4,6 +4,11 @@
 #undef NDEBUG
 #endif
 #include <assert.h>
+#ifdef F15_EXPLICIT_ONLY
+#include <stdio.h>
+#include <string.h>
+static int emit;
+#endif
 
 static f15_maneuver_session route;
 static f15_display monitor;
@@ -35,6 +40,9 @@ static void maneuvers(f15_maneuver_direction direction, uint32_t distance_m) {
     status.owner.priority_ms = 216;
     r = f15_display_take(&monitor,216,&status,ticket);
     assert(r.display.bgra && r.display.bgra != route.card.surface && r.wake_ms == 1410);
+#ifdef F15_EXPLICIT_ONLY
+    if (emit) assert(fwrite(r.display.bgra, F15_READ_BYTES, 1, stdout) == 1);
+#endif
     f.status.priority = F15_MANEUVER_WARNING;
     r = f15_maneuver_tick(&route,217,&f.status);
     assert(r.display.event == F15_READ_YIELD && r.display.clear && !r.display.bgra);
@@ -132,8 +140,21 @@ static void stale_handoff(enum loss loss) {
     assert(r.display.event==F15_READ_CLOSED && r.display.clear && !r.display.bgra);
 }
 
+#ifdef F15_EXPLICIT_ONLY
+int main(int argc, char **argv) {
+    if (argc != 1) {
+        const f15_maneuver_direction directions[] = {
+            F15_MANEUVER_LEFT, F15_MANEUVER_RIGHT, F15_MANEUVER_UTURN_LEFT, F15_MANEUVER_UTURN_RIGHT
+        };
+        if (argc != 2 || strcmp(argv[1], "--emit-bgra") != 0) return 2;
+        emit = 1;
+        for (unsigned i = 0; i < 4; ++i)
+            for (unsigned m = 1; m <= 1500; ++m)
+                maneuvers(directions[i], m);
+        return fflush(stdout) == 0 ? 0 : 1;
+    }
+#else
 int main(void) {
-#ifndef F15_EXPLICIT_ONLY
     static f15_card card;
     static unsigned char blank[F15_CARD_HEIGHT * F15_CARD_STRIDE];
     const f15_card_frame f = {91,100,102,1,1,1,1440,540,5760};

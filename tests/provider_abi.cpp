@@ -2,6 +2,9 @@
    Cross the low-word clock rollover and use both words of every identity. */
 #include "f15_dispatch.h"
 #include "f15_update.h"
+#if defined(F15_REQUIRE_QNX) || (defined(__ARM_ARCH_7A__) && !defined(__ARM_PCS_VFP))
+#include "provider_layout.h"
+#endif
 
 static const uint64_t word = uint64_t(1) << 32;
 static const uint64_t id = word + 17;
@@ -9,6 +12,9 @@ static const uint64_t start = (uint64_t(0x81234567U) << 32) + 0xffffff80U;
 static f15_pilot_request trial = {id, 2*id, 3*id, 4*id, 5*id, 6*id, F15_BG_MANEUVER, {0}};
 static f15_dispatch app;
 static f15_update_marker marker;
+static f15_update_plan plan;
+static f15_update_confirmation confirmation;
+static bool lose_final_ack;
 static f15_dispatch_frame staged;
 static uint8_t pixels[F15_READ_BYTES];
 static uint64_t now, visible;
@@ -36,7 +42,7 @@ static int choose(void *ctx, const f15_update_plan *p, const f15_update_marker *
     if (ctx != &marker || !f15_update_same(before, &marker) || after->held_off != 1 ||
         after->revision != marker.revision + 1 || after->review[31] != p->review[31]) return 0;
     marker = *after;
-    return 1;
+    return !(lose_final_ack && marker.phase == F15_UPDATE_STABLE);
 }
 
 static int ready(void *ctx, const f15_update_plan *p, const f15_update_marker *m) {
@@ -45,7 +51,7 @@ static int ready(void *ctx, const f15_update_plan *p, const f15_update_marker *m
 
 static int verify(void *ctx, const f15_pilot_request *q) {
     return ctx == &spent && !spent && f15_pilot_same_request(q, &trial) &&
-           marker.phase == F15_UPDATE_STABLE && marker.package[31] == q->package[31];
+           f15_update_matches(&confirmation, &plan, &marker, q->package);
 }
 
 static int consume(void *ctx, const f15_pilot_request *q, uint64_t *receipt) {
@@ -59,7 +65,8 @@ static int confirm(void *ctx, f15_pilot_readback *out) {
     out->request = trial;
     out->receipt = 9*id;
     out->now_ms = start;
-    return ctx == &spent && spent == 1;
+    return ctx == &spent && spent == 1 &&
+           f15_update_matches(&confirmation, &plan, &marker, out->request.package);
 }
 
 static int observe(void *ctx, f15_dispatch_observation *o) {
@@ -120,12 +127,26 @@ int main() {
     marker.phase = F15_UPDATE_STABLE;
     marker.held_off = 1;
     marker.package[31] = 0x31;
-    f15_update_plan plan = {};
     plan.before = marker;
     plan.candidate[31] = trial.package[31] = 0xa5;
     plan.review[31] = 0x72;
-    if (f15_update_select(&selector, &plan) != F15_UPDATE_HELD ||
+    /* A committed marker can look identical after a lost acknowledgement.
+       A fresh authorization must not spend a trial on that observation. */
+    lose_final_ack = true;
+    if (f15_update_select_confirmed(&selector, &plan, &confirmation) != F15_UPDATE_UNKNOWN ||
+        marker.phase != F15_UPDATE_STABLE ||
+        f15_dispatch_open(&app, &pilot, &trial, &display) || spent) return 10;
+    const f15_update_marker uncertain = marker;
+
+    /* Independent, clean fixture with the same nominal selection. */
+    marker = plan.before;
+    lose_final_ack = false;
+    if (f15_update_select_confirmed(&selector, &plan, &confirmation) != F15_UPDATE_HELD ||
+        !f15_update_same(&uncertain, &marker) ||
         marker.revision != 8*id + 2 || marker.fallback[31] != 0x31 || spent) return 1;
+    marker.package[0] ^= 1; /* would match a comparison of the last byte only */
+    if (f15_dispatch_open(&app, &pilot, &trial, &display) || spent) return 11;
+    marker.package[0] ^= 1;
     if (!f15_dispatch_open(&app, &pilot, &trial, &display)) return 2;
     if (push(start + 10).event != F15_READ_CLEAR) return 3;
     for (unsigned i = 0; i < 2; ++i) {
@@ -148,6 +169,7 @@ int main() {
     const f15_dispatch_result end = f15_dispatch_stop(&app, F15_READ_END);
     if (end.event != F15_READ_END || end.wake_ms || end.visible_until || visible || retired != 1) return 8;
     if (f15_update_restore(&selector, &plan) != F15_UPDATE_BACK || marker.phase != F15_UPDATE_RESTORED ||
-        marker.revision != 8*id + 3 || marker.package[31] != 0x31 || marker.held_off != 1) return 9;
+        marker.revision != 8*id + 3 || marker.package[31] != 0x31 || marker.held_off != 1 ||
+        f15_update_matches(&confirmation, &plan, &marker, trial.package)) return 9;
     return 0;
 }

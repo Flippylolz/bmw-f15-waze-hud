@@ -194,7 +194,63 @@ static void interruption(void) {
     }
 }
 
+static void confirmation(void) {
+    f15_update_confirmation c;
+    reset();
+    assert(f15_update_select_confirmed(&host, &plan, NULL) == F15_UPDATE_BLOCKED);
+    assert(!db.reads && !db.swaps);
+    assert(f15_update_select_confirmed(&host, &plan, &c) == F15_UPDATE_HELD);
+    const f15_update_marker stable = db.slot;
+    assert(f15_update_matches(&c, &plan, &stable, plan.candidate));
+    assert(!f15_update_matches(NULL, &plan, &stable, plan.candidate));
+    assert(!f15_update_matches(&c, NULL, &stable, plan.candidate));
+    assert(!f15_update_matches(&c, &plan, NULL, plan.candidate));
+    assert(!f15_update_matches(&c, &plan, &stable, NULL));
+    for (int i = 0; i < 32; ++i) {
+        f15_update_confirmation wrong = c;
+        wrong.plan.before.review[i] ^= 1;
+        assert(!f15_update_matches(&wrong, &plan, &stable, plan.candidate));
+        wrong = c;
+        wrong.plan.review[i] ^= 1;
+        assert(!f15_update_matches(&wrong, &plan, &stable, plan.candidate));
+        wrong = c;
+        wrong.plan.candidate[i] ^= 1;
+        assert(!f15_update_matches(&wrong, &plan, &stable, plan.candidate));
+        assert(!f15_update_matches(&c, &plan, &stable, wrong.plan.candidate));
+        wrong = c;
+        wrong.held.fallback[i] ^= 1;
+        assert(!f15_update_matches(&wrong, &plan, &stable, plan.candidate));
+        assert(!f15_update_matches(&c, &plan, &wrong.held, plan.candidate));
+    }
+    f15_update_plan wrong = plan;
+    wrong.review[31] ^= 1;
+    assert(f15_update_restore(&host, &wrong) == F15_UPDATE_BLOCKED);
+    assert(f15_update_restore(&host, &plan) == F15_UPDATE_BACK);
+    assert(!f15_update_matches(&c, &plan, &db.slot, plan.candidate));
+
+    /* Seed each independent case with a prior success. A stale reusable
+       output must also be invalid if the exact same marker is observed. */
+    const f15_update_confirmation prior = c;
+    for (int fault = 1; fault <= 6; ++fault) {
+        reset();
+        c = prior;
+        if (fault == 1) db.lost_read = 1;
+        if (fault == 2) db.lost_swap = 1;
+        if (fault == 3) db.lost_swap = 2;
+        if (fault == 4) db.not_ready = 3;
+        if (fault == 5) db.wrong_read = 4;
+        if (fault == 6) db.lost_read = 4;
+        int result = f15_update_select_confirmed(&host, &plan, &c);
+        assert(result == (fault == 1 ? F15_UPDATE_BLOCKED :
+                          fault == 4 ? F15_UPDATE_BACK : F15_UPDATE_UNKNOWN));
+        if (fault == 3 || fault >= 5) assert(f15_update_same(&db.slot, &stable));
+        assert(!f15_update_matches(&c, &plan, &stable, plan.candidate));
+        assert(!f15_update_matches(&c, &plan, &db.slot, plan.candidate));
+    }
+}
+
 int main(void) {
+    confirmation();
     rejected();
     lifecycle();
     interruption();

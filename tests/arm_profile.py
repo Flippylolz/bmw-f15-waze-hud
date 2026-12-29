@@ -101,6 +101,18 @@ def tests():
         alias.symlink_to(image)
         exercise(["--images", image, image], 0, "interpreters=2 ldqnx2=2")
         exercise(["--objects", obj], 0, "MATCH files=1")
+        exercise(["--d16", "--images", image], 2, "item=1")  # Declares unaligned accesses.
+        image.write_bytes(elf(2, tags=PROFILE))
+        exercise(["--d16", "--images", image], 0, "profile=d16")
+        exercise(["--d16"], 2, "item=0")
+        obj.write_bytes(elf(1, tags=PROFILE + b"\x0a\x04\x2c\x01"))
+        exercise(["--d16", "--objects", obj], 0, "profile=d16")
+        # A correct argument convention does not bound the requested ISA.
+        for key, value in [(10, 3), (10, 5), (10, 6), (44, 2),
+                           *((tag, 1) for tag in (11, 12, 29, 34, 36, 42, 68))]:
+            obj.write_bytes(elf(1, tags=PROFILE + bytes((key, value))))
+            exercise(["--objects", obj], 0, "profile=base")
+            exercise(["--d16", "--objects", obj], 2, "item=1")
         for index, args in ((0, []), (0, ["--raw", obj]), (1, ["--images", alias]),
                             (1, ["--objects", image]), (1, ["--objects", folder / "missing"]),
                             (2, ["--images", image, obj])):

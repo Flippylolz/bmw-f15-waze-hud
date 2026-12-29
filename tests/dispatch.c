@@ -116,7 +116,7 @@ static void clock_at(uint64_t ms) {
 
 static f15_dispatch_result turn(uint64_t ms, uint32_t direction, uint32_t metres) {
     clock_at(ms);
-    f15_background_report r = {0};
+    f15_background_report r = {.binding = 0};
     r.owner = observation.watch.display.owner;
     r.owner.route_ms = ms - 4;
     r.owner.priority_ms = ms - 1;

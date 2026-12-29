@@ -60,7 +60,7 @@ static f15_dispatch_result advance(f15_dispatch *s, int push,
     if (ready && !f15_dispatch_same_ticket(*ready, s->staged.ticket))
         return finish(s, F15_READ_DROPPED); /* never touch a successor */
 
-    f15_dispatch_observation o = {0};
+    f15_dispatch_observation o = {.now_ms = 0};
     if (s->host.observe(s->host.context, &o) != 1 || s->fault)
         return finish(s, F15_READ_REVOKED);
     if (o.camera_idle != 1 || o.media_idle != 1) return finish(s, F15_READ_YIELD);

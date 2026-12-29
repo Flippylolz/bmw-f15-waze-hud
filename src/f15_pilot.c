@@ -20,7 +20,7 @@ int f15_pilot_open(f15_background *s, const f15_pilot_host *host,
     /* Only the winner can proceed. A missing or ambiguous acknowledgement
        never triggers a retry, repair, rearm or a speculative open. */
     uint64_t receipt = 0;
-    f15_pilot_readback saved = {0};
+    f15_pilot_readback saved = {.receipt = 0};
     if (h.consume(h.context, &q, &receipt) != 1 || !receipt ||
         h.confirm(h.context, &saved) != 1 || saved.receipt != receipt ||
         !saved.now_ms || !f15_pilot_same_request(&q, &saved.request)) return 0;

@@ -14,7 +14,7 @@ def require(condition):
         raise Unconfirmed
 
 
-def attributes(raw):
+def attributes(raw, *, d16):
     # A deliberately small subset of Arm addenda32. Require exactly one aeabi
     # vendor subsection, one file scope and canonical single-byte integer tags.
     # Reject overrides, Tag_nodefaults and unknown encodings instead of guessing.
@@ -41,6 +41,14 @@ def attributes(raw):
     require(tags.get(6) == 10 and tags.get(7) == ord("A"))  # Armv7, application profile
     require(tags.get(18) == 4 and tags.get(26) == 2)         # 32-bit wchar_t and enum containers
     require(tags.get(28, 0) == 0)                          # Base AAPCS, independent of FP hardware
+    if d16:
+        # A separate, deliberately narrow build target. Base PCS alone also
+        # permits VFPv4, D32, and optional integer divide instructions.
+        require(tags.get(10, 0) in (0, 4))  # No declared FP ISA or VFPv3-D16
+        require(tags.get(44, 0) in (0, 1))  # No optional hardware divide
+        # WMMX, SIMD, WMMX arguments, unaligned access, half-precision
+        # instructions, MP extensions and virtualization extensions.
+        require(all(tags.get(key, 0) == 0 for key in (11, 12, 29, 34, 36, 42, 68)))
 
 
 def interpreter(data):
@@ -61,7 +69,7 @@ def interpreter(data):
     return len(requests), sum(requests)
 
 
-def check(data, *, relocatable):
+def check(data, *, relocatable, d16=False):
     """Match selected attributes only. A match does not establish OS or CPU compatibility."""
     require(len(data) >= 52 and data[:7] == b"\x7fELF\x01\x01\x01")
     kind, machine, version, offset, flags, header, size, count = struct.unpack_from(
@@ -82,7 +90,7 @@ def check(data, *, relocatable):
     start, end = areas[0]
     require(header <= start < end <= len(data) and end - start <= 4096)
     require(end <= offset or table_end <= start)
-    attributes(bytes(data[start:end]))
+    attributes(bytes(data[start:end]), d16=d16)
     return (0, 0) if relocatable else interpreter(data)
 
 
@@ -105,16 +113,20 @@ def local(name):
 def main(args):
     index = loaders = qnx = 0
     try:
+        d16 = args[:1] == ["--d16"]
+        if d16:
+            args = args[1:]
         require(len(args) >= 2 and args[0] in ("--objects", "--images"))
         for index, name in enumerate(args[1:], 1):
-            declared, matched = check(local(name), relocatable=args[0] == "--objects")
+            declared, matched = check(local(name), relocatable=args[0] == "--objects", d16=d16)
             loaders += declared
             qnx += matched
     except (Exception, KeyboardInterrupt):
         print("ARM_PROFILE_UNCONFIRMED item=%d vehicle_install=blocked" % index)
         return 2
     print("ARM_PROFILE_MATCH files=%d armv7_a le32 eabi5 base_pcs enum32 wchar32 "
-          "interpreters=%d ldqnx2=%d os=unverified vehicle_install=blocked" % (index, loaders, qnx))
+          "interpreters=%d ldqnx2=%d profile=%s os=unverified vehicle_install=blocked"
+          % (index, loaders, qnx, "d16" if d16 else "base"))
     return 0
 
 
