@@ -365,6 +365,15 @@ static void check_pair(f15_rx_route *route) {
     picture(route, 1, 0);
 }
 
+/* A missed pacing tick must not leave the first bitmap in the pipe while
+   this thread prepares the blank CoreVideo frame. Wait for the reply AND
+   the scheduled tick, keeping the original clock and receiver deadlines. */
+static void before_stream_blank(uint64_t due) {
+    pump(FIRST_TURN, due);
+    check(phase == FIRST_TURN && visible_until && !io.length, FAIL_EVENT);
+    check(now_ms() < visible_until, FAIL_LATE);
+}
+
 int main(int argc, char **argv) {
     f15_rx_sample end;
     f15_rx_route route = { {0, 0, 0}, F15_RX_WAZE, 1 };
@@ -406,7 +415,7 @@ int main(int argc, char **argv) {
         else picture(&route, 1, 0);
         if (period) {
             due += period;
-            pump(READY, due);
+            before_stream_blank(due);
         }
         if (paired) {
             pump(FIRST_TURN, 0);
