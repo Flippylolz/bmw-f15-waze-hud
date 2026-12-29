@@ -1,6 +1,6 @@
 # Cold-boot recovery lab
 
-**Tested on Arm Linux. QNX execution and vehicle installation remain blocked.** The main test boots a whole virtual machine 21 times. Two further profiles use separate disks for six portable recovery boots and [three storage pressure boots](#three-boots-with-no-space-left). The same disposable disk survives 20 forced VM stops. It exercises the real [bench installer](../tools/bench_install.py) with inert payloads and the two [Arm libraries](ARM.md) with synthetic hosts. No vehicle, phone, backup, firmware or user account is needed.
+**Tested on Arm Linux. QNX execution and vehicle installation remain blocked.** The main test boots a whole virtual machine 21 times. Three further profiles use separate disks for [21 boots with explicit cache loss](#discard-unflushed-virtual-disk-writes), six portable recovery boots and [three storage pressure boots](#three-boots-with-no-space-left). The same disposable disk survives 20 forced VM stops. It exercises the real [bench installer](../tools/bench_install.py) with inert payloads and the two [Arm libraries](ARM.md) with synthetic hosts. No vehicle, phone, backup, firmware or user account is needed.
 
 ## Can I boot the backup?
 
@@ -65,6 +65,32 @@ The most ambiguous case is the unsynced rename. `OBSERVED_BEFORE` leaves the old
 
 The supervisor requires an ext4 recovery flag after each forced VM exit, a journal replay message on each subsequent boot and a clean final unmount. It runs `e2fsck -fn` against the closed disk, rereads the synthetic reference and checks all twelve pilot files against their expected bytes. Only the two partial files may end at 48 bytes. The other ten must also carry the correct guidance library digest. Killing QEMU removes guest memory. The host's write cache survives. Neither the physical flash controller nor sudden loss of vehicle power is modeled.
 
+## Discard unflushed virtual disk writes
+
+The ordinary run kills QEMU while the host's write cache survives. The independent `--cache-loss` run repeats the 21 boots on a fresh synthetic disk. This time the supervisor explicitly drops every write that the virtual device has acknowledged but has not committed at a flush. The ordinary profile still uses QEMU's raw image driver. Both must pass in CI.
+
+```sh
+python3 -I -B tests/guest/run.py --cache-loss --image "$lab_image"
+```
+
+Use the same `--kit` and `--sha256` arguments as the [release comparison](#test-a-particular-release) to test specific library bytes. This mode is separate from `--pressure` and `--scratch`. It uses no additional packages or Docker permissions.
+
+### Prove that a write really vanished
+
+1. Before the storage test, the disposable Linux init allocates two 4 KiB blocks in a separate file. It syncs their baseline and a changed value for the first block. The test process cannot inherit the file descriptor.
+2. After the storage test reports success, init changes the second block without a flush. It uses direct I/O to read both new values and reports `LAB_CACHE_VISIBLE`. There is no further sync before the cut.
+3. At the serial boundary the supervisor rejects any incomplete request, pending reply or unread command. It kills QEMU without asking for a clean shutdown. All eight saved sectors must match the stable image. Exactly the eight changed but uncommitted sectors of the second block must revert. An unchanged control or collateral data loss fails this cut.
+4. The next boot reopens the stable image and checks the first block's new value and the second block's baseline independently. It can only report `LAB_CACHE_LOST` after both reads agree. No later boot may produce another control receipt.
+5. The remaining boots repeat the failed starts, interruption points, rollback and independent recovery with the same cache policy. The final unmount must leave no changed sector outstanding. The external filesystem, reference and one-use record checks must all pass.
+
+Each `CACHE_… pending=N changed=M` line counts distinct 512-byte sectors since the last flush. Some pending writes can be identical to stable data. `changed` counts only the sectors whose contents would differ. The first cut requires exactly eight changes. Later forced stops can have none. The host checks a complete, ordered transcript ending in `CACHE_LAB_PASS`. The final `control_saved` and `control_lost` byte counts refer only to the two 4 KiB test blocks on boot 1. A loss in the test block does not show that an installer sector was lost. A regular lab transcript cannot substitute for this profile.
+
+### Model limits
+
+The [single-client fixture](../tests/guest/cache_disk.py) uses a private Unix socket inside the unprivileged container and a [small subset of the NBD protocol](https://github.com/NetworkBlockDevice/nbd/blob/master/doc/proto.md). There is no IP listener. It accepts only bounded aligned reads, writes and flushes on the generated image. A private copy-on-write mapping makes writes readable immediately. Only an explicit flush writes the modified sectors to the backing file. The serial reader and disk share one event loop, with no background writer at the cut.
+
+This represents a device that honors completed flushes and loses every remaining write at the observed boundary. It cannot simulate a torn sector, reordered persistence, controller firmware, loss during a flush, physical power failure or the actual QNX filesystem. Never induce these failures in a vehicle.
+
 ## Six more boots using writable-file sync only
 
 The [portable scratch test](../tests/guest/scratch.c) answers a separate question. Can the two Arm libraries still reject spent requests and restore the old selection when the host only synchronizes writable files? Use the same reviewed checkout and tools image as above. Each run creates a fresh disk. Both runs leave the existing Docker engine running.
@@ -98,7 +124,7 @@ This tests the real bench installer with three inert revisions. It uses no Arm k
 
 The expected tree fingerprint covers four directories and 95 files, including both manifests and the exact selection marker. [Native controls](../tests/guest/space_audit_check.py) mutate and omit each file, add unexpected entries and change the selector. The external check uses the known fixture fingerprint. No stored manifest or guest success message can substitute for the final byte check.
 
-The supervisor requires `SPACE_FULL_CLOSE`, `SPACE_FULL_INSTALL`, `SPACE_FULL_START` and `SPACE_FULL_ROLLBACK` separately and in order. Only `SPACE_LAB_PASS` qualifies this profile. A generic I/O error, a charge reset, entry to an unreserved trial, a missing journal replay or a changed final file fails the run. The same [mandatory scan](VERIFICATION.md) requires all three profiles. A real device with insufficient space still needs the provider's recovery procedure. No automatic cleanup or blind retry is authorized.
+The supervisor requires `SPACE_FULL_CLOSE`, `SPACE_FULL_INSTALL`, `SPACE_FULL_START` and `SPACE_FULL_ROLLBACK` separately and in order. Only `SPACE_LAB_PASS` qualifies this profile. A generic I/O error, a charge reset, entry to an unreserved trial, a missing journal replay or a changed final file fails the run. The same [mandatory scan](VERIFICATION.md) requires all four profiles. A real device with insufficient space still needs the provider's recovery procedure. No automatic cleanup or blind retry is authorized.
 
 ## Next step for an authorized QNX lab
 

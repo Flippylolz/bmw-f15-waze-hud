@@ -28,13 +28,13 @@ def refused(func, *args, **kwargs):
     raise AssertionError("Unexpected success")
 
 
-def exercise(lines, *, name="POWER_RESOLVE_PASS", final=False, replay=True):
+def exercise(lines, *, name="POWER_RESOLVE_PASS", final=False, replay=True, disk=None):
     r, w = os.pipe()
     payload = ("\r\n".join(lines) + "\r\n").encode("ascii")
     with os.fdopen(r, "rb") as stream, redirect_stdout(io.StringIO()) as out:
         with os.fdopen(w, "wb") as writer:
             writer.write(payload)
-        VM["serial"](SimpleNamespace(stdout=stream), name, final, replay)
+        VM["serial"](SimpleNamespace(stdout=stream), name, final, replay, disk)
         return out.getvalue()
 
 
@@ -84,6 +84,83 @@ def serial():
         refused(exercise, body)
 
 
+def cache_receipts(check, source):
+    final = "CACHE_LAB_PASS control_saved=4096 control_lost=4096 " + source[-1].split(" ", 1)[1]
+    result = []
+    for line in source[:-1]:
+        if " journal=" in line:
+            label = line.split()[0]
+            if label == "STORAGE_PUBLISH_PASS":
+                result.append("LAB_CACHE_VISIBLE")
+            if label == "STORAGE_INSPECT_PASS":
+                result.append("LAB_CACHE_LOST")
+            values = "8 changed=8" if label == "STORAGE_PUBLISH_PASS" else "0 changed=0"
+            result.append(f"CACHE_{label} pending={values}")
+        result.append(line)
+    result.append(final)
+    check(result, cache_loss=True)
+    refused(check, result)
+    refused(check, source, cache_loss=True)
+    for i in range(len(result)):
+        refused(check, result[:i] + result[i+1:], cache_loss=True)
+        refused(check, result[:i+1] + result[i:], cache_loss=True)
+    for pos, bad in ((2, ("0 changed=0", "7 changed=8", "9 changed=9", "8 changed=0", "-1 changed=8",
+                          "08 changed=8", "393217 changed=8", "8 changed=8 extra")), (-3, ("8 changed=1",))):
+        for value in bad:
+            altered = result.copy()
+            altered[pos] = altered[pos].split("pending=")[0] + "pending=" + value
+            refused(check, altered, cache_loss=True)
+    # An acknowledged pending write can repeat what is already stable.
+    result[-3] = "CACHE_RESTART_VERIFY_PASS pending=8 changed=0"
+    check(result, cache_loss=True)
+
+
+def cache_lifecycle():
+    for step in ("start", "spawn", "serial", "fence", "audit", "normal"):
+        calls = []
+
+        def event(name, value=None):
+            calls.append(name)
+            if step == name:
+                raise RuntimeError(step)
+            return value
+
+        disk = SimpleNamespace(start=lambda: event("start"), fence=lambda: event("fence"),
+                               audit=lambda first, final: event("audit", (8, 8)),
+                               close=lambda: event("close"))
+        boot = VM["boot"]
+        flags = iter((False, True))
+        with patch.dict(boot.__globals__, {"serial": lambda *a: event("serial"), "dirty": lambda: next(flags)}), \
+             patch("subprocess.Popen") as popen, redirect_stdout(io.StringIO()) as out:
+            if step == "spawn":
+                popen.side_effect = RuntimeError(step)
+            child = popen.return_value.__enter__.return_value
+            child.wait.return_value = -9
+            try:
+                boot("kernel", "storage", "publish", False, backend=lambda: disk)
+            except RuntimeError as error:
+                assert str(error) == step and step != "normal"
+            else:
+                assert step == "normal" and calls == ["start", "serial", "fence", "audit", "close"]
+                assert out.getvalue().splitlines() == ["LAB_CACHE_VISIBLE", "CACHE_STORAGE_PUBLISH_PASS pending=8 changed=8",
+                                                       "STORAGE_PUBLISH_PASS journal=fresh end=cut"]
+            assert calls.count("close") == 1 and calls[-1] == "close"
+            if step not in ("start", "spawn"):
+                child.kill.assert_called_once()
+                child.wait.assert_called_once_with(timeout=10)
+        if step != "normal":
+            assert not out.getvalue()
+    for phase, marker in (("STORAGE_PUBLISH_PASS", "LAB_CACHE_VISIBLE"), ("STORAGE_INSPECT_PASS", "LAB_CACHE_LOST")):
+        good = [REPLAY, "LAB_MOUNTED", phase, marker, "LAB_CUT_READY"]
+        reader, writer = os.pipe()
+        with os.fdopen(reader, "rb") as endpoint, os.fdopen(writer, "wb"):
+            disk = SimpleNamespace(endpoint=endpoint)
+            exercise(good, name=phase, disk=disk)
+            refused(exercise, good, name=phase)
+            refused(exercise, good[:3] + good[4:], name=phase, disk=disk)
+            refused(exercise, good[:3] + ["LAB_CACHE_WRONG"] + good[4:], name=phase, disk=disk)
+
+
 def receipts():
     # Keep these expectations independent of vm.py's iteration order.
     labels = """storage_publish storage_inspect bench_stage bench_first bench_second bench_third
@@ -105,6 +182,7 @@ def receipts():
         lines.append(f"{name}_{suffix} journal={journal} end={end}")
     lines.append("GUEST_LAB_PASS ext4=clean reference=unchanged receipts=12 os=Linux qnx=untested vehicle_install=blocked")
     check = HOST["check_receipt"]
+    cache_receipts(check, lines)
     check(lines)
     check([CANARY[1] if line == CANARY[0] else line for line in lines])
     index = lines.index(CANARY[0])
@@ -277,6 +355,11 @@ def pressure_controls():
     # Incompatible inputs must stop before any compiler or engine call.
     refused(HOST["build"], None, "kit", "pin", False, True)
     refused(HOST["build"], None, None, None, True, True)
+    refused(HOST["build"], None, None, None, True, False, True)
+    refused(HOST["build"], None, None, None, False, True, True)
+    refused(VM["profile"], True, False, True)
+    refused(VM["profile"], False, True, True)
+    refused(VM["profile"], False, False, 1)
     refused(VM["profile"], None, True)
     refused(VM["profile"], False, 1)
     assert set(VM["SPACE_INPUTS"]) == {
@@ -293,6 +376,9 @@ def restrictions():
         engine = HOST["local_docker"]()
     refused(HOST["container"], engine, "latest")
     command = HOST["container"](engine, "sha256:" + "a" * 64)
+    cache = HOST["container"](engine, "sha256:" + "a" * 64, True)
+    assert cache[:-1] == command[:-1] and "class VolatileDisk" not in command[-1]
+    assert "class VolatileDisk" in cache[-1] and cache[-1].endswith("main(VolatileDisk)\n")
     assert {"--pull=never", "--network=none", "--read-only", "--user=65534:65534",
             "--cap-drop=ALL", "--security-opt=no-new-privileges", "--rm"} <= set(command)
     assert not any(arg.startswith(("--volume", "-v", "--mount", "--privileged", "--device")) for arg in command[:-1])
@@ -440,15 +526,16 @@ if __name__ == "__main__":
     for script in ("bench_restart.py", "guest/power.py"):
         subprocess.run([sys.executable, "-I", "-B", HERE.parent / script], check=True, timeout=300)
     restart_controls(sys.argv[1:])
-    for script in ("scratch_check.py", "scratch_run.py", "space_audit_check.py"):
+    for script in ("scratch_check.py", "scratch_run.py", "space_audit_check.py", "cache_check.py"):
         args = sys.argv[1:] if script == "scratch_run.py" else []
         subprocess.run([sys.executable, "-I", "-B", HERE / script, *args], check=True, timeout=300)
     provider(sys.argv[1:])
     serial()
+    cache_lifecycle()
     receipts()
     audit_after_recovery()
     canary_controls()
     restrictions()
     pressure_controls()
     storage()
-    print("Cold-boot controls passed for storage, serial, isolation, journal and all profiles (21 + 6 + 3 boots).")
+    print("Cold-boot controls passed for storage, serial, isolation, journal and all profiles (21 + 6 + 3 + 21 boots).")
