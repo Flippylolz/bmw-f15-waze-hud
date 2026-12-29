@@ -49,7 +49,7 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | `make check-arm-card-link` | Also link the full renderer with C99 and C++98 clients and the generated Waze flow for ARMv7 Linux. |
 | `make check-arm-link` | Use Zig 0.15.2 to statically link seventeen [ARMv7 Linux test programs](#arm-compatibility), including those nine. |
 | `make check-arm-base-link` | Link seven [base calling convention](ARM_PROFILE.md) Linux clients and check their individual object files and final metadata. |
-| `make check-restarts` | Run the [native restart exercises](GUEST_LAB.md) and negative controls for guest isolation, journals and incomplete reports. |
+| `python3 -I -B tests/guest/check.py` | Run the [native restart exercises](GUEST_LAB.md) and negative controls for guest isolation, journals and incomplete reports. |
 | [Arm Linux guest job](GUEST_LAB.md#run-locally) | Verify all 21 boots on a disposable disk. A separate pinned run is needed to claim results for a particular release. |
 | `make check-arm-run` | Optionally run all twenty-four programs on a local Docker builder that already supports 32-bit ARM Linux. |
 | `make card` | Build the [single-frame converter](FEATURES.md#2-convert-one-decoded-frame). |

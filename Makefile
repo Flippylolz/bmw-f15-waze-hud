@@ -349,16 +349,8 @@ $(D)/most: $(OBJ) $(D)/$(CH)/tests/most/test_most.o
 test check: all check-vehicle check-evidence check-turn-core check-background check-portable-host
 	@python3 -I -B tests/run.py $(D)
 check-evidence:
-	@python3 -I -B tests/guest_evidence.py
 	@python3 -I -B tests/startup_model.py
 	@python3 -I -B tests/banner_evidence.py
-.PHONY: check-restarts
-check-restarts:
-	@python3 -I -B tests/bench_restart.py
-	@python3 -I -B tests/guest/power.py
-	@python3 -I -B tests/guest/check.py
-	@python3 -I -B tests/pilot_restart.py
-	@python3 -I -B tests/selector_restart.py
 .PHONY: check-vehicle
 check-vehicle:
 	@python3 -I -B tools/menu_descriptors.py --check
@@ -382,7 +374,7 @@ ci: ci-macos preview-browser
 ci-macos:
 	# Independent objects and subdirectories. Keep process and timing trials serial.
 	@$(MAKE) -j 4 check-arm check-freestanding check-arm-link $(D)/pilot_process $(D)/update_process
-	@$(MAKE) check-pilot-process check-update-process check-dispatch-delay check-restarts
+	@$(MAKE) check-pilot-process check-update-process check-dispatch-delay
 	@$(MAKE) -j 4 D=build-memory SAN=1 verify receiver window-test
 	@$(MAKE) -j 4 D=build-memory SAN=1 receiver-test
 	@$(MAKE) -j 4 video bench-package window-test

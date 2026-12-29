@@ -15,7 +15,7 @@ A [QNX OS image](https://www.qnx.com/developers/docs/6.5.0SP1.update/com.qnx.doc
 Use a reviewed checkout, a non-root account, Python 3.9 or later, a native C and C++ toolchain, Make, Clang and Zig 0.15.2. The native tests also run on macOS without Docker.
 
 ```sh
-make check-restarts
+python3 -I -B tests/guest/check.py
 python3 -I -B tests/guest/run.py --build-only
 ```
 

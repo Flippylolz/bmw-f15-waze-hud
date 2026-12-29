@@ -6,6 +6,7 @@ from pathlib import Path
 import runpy
 import struct
 import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -168,6 +169,11 @@ def storage():
 
 
 if __name__ == "__main__":
+    if len(sys.argv) not in (1, 3):
+        raise SystemExit("Supply both the Arm kit and its independent ZIP digest, or neither.")
+    for script in ("bench_restart.py", "guest/power.py", "selector_restart.py", "pilot_restart.py"):
+        args = sys.argv[1:] if script in ("selector_restart.py", "pilot_restart.py") else []
+        subprocess.run([sys.executable, "-I", "-B", HERE.parent / script, *args], check=True, timeout=300)
     serial()
     receipts()
     restrictions()
