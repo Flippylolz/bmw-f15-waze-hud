@@ -51,19 +51,34 @@ def pinned(work, folder, digest):
     return kit, identity, products
 
 
-def build(work, folder, digest):
+def build(work, folder, digest, scratch=False):
     env = {k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "ZIG_GLOBAL_CACHE_DIR") if k in os.environ}
     kit, identity, products = pinned(work, folder, digest)
-    for name in ("selector", "pilot"):
-        subprocess.run([sys.executable, "-I", "-B", ROOT / "tests" / (name + "_restart.py"),
-                        kit, identity, "--arm-out", work / name], cwd=ROOT, env=env, check=True, timeout=300)
-    files = {path: read(ROOT, path) for path in VM["BENCH"]}
-    for code, exe in (("init.c", "init"), ("storage.c", "storage-test")):
+    if scratch:
+        harness = runpy.run_path(str(ROOT / "tests/guest/scratch_run.py"))
+        clients = work / "scratch"
+        clients.mkdir(mode=0o700)
+        require(harness["snapshot"](clients, kit, identity) == products, "Scratch kit mismatch.")
+        files = {**products, **harness["link"](clients, products, False)}
+    else:
+        files = strict_inputs(work, kit, identity, products, env)
+    programs = [("init.c", "init")]
+    if not scratch:
+        programs.append(("storage.c", "storage-test"))
+    for code, exe in programs:
         (work / code).write_bytes(read(ROOT, "tests/guest/" + code))
         subprocess.run(["zig", "cc", "-target", "arm-linux-musleabi", "-mcpu=cortex_a15", "-Os", "-g0",
                         "-static", "-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic-errors",
                         code, "-o", exe], cwd=work, env=env, check=True, timeout=300)
         files[exe] = read(work, exe)
+    return files
+
+
+def strict_inputs(work, kit, identity, products, env):
+    for name in ("selector", "pilot"):
+        subprocess.run([sys.executable, "-I", "-B", ROOT / "tests" / (name + "_restart.py"),
+                        kit, identity, "--arm-out", work / name], cwd=ROOT, env=env, check=True, timeout=300)
+    files = {path: read(ROOT, path) for path in VM["BENCH"]}
     files["pilot-restart"] = read(work / "pilot", "pilot-restart")
     for role, lib in zip(("select", "restore"), PAIR["PRODUCTS"]):
         base = work / "selector" / role
@@ -95,22 +110,23 @@ def container(engine, image):
             "-i", image, "timeout", "--kill-after=5", "780", "python3", "-I", "-B", "-c", read(ROOT, "tests/guest/vm.py").decode("ascii")]
 
 
-def check_receipt(lines):
+def check_receipt(lines, scratch=False):
     # A success exit alone cannot demonstrate that the guest actually ran.
     require(lines and lines[0].startswith("QEMU emulator version ") and " vmlinuz-" in lines[0],
             "Missing guest identification.")
     rows = iter(lines[1:])
-    steps = [(suite, phase) for suite, phases in VM["STEPS"].items() for phase in phases]
+    profile = VM["SCRATCH_STEPS" if scratch else "STEPS"]
+    steps = [(suite, phase) for suite, phases in profile.items() for phase in phases]
     for index, (suite, phase) in enumerate(steps):
         if phase == "resolve":
             require(next(rows, None) in ("OBSERVED_BEFORE", "OBSERVED_INTERRUPTED_BEFORE", "OBSERVED_REQUESTED"),
                     "No confirmed rename result.")
         suffix = "BARRIER" if phase in VM["BARRIERS"] else "PASS"
-        label = f"{suite}_{phase}_{suffix}".upper()
+        label = ("SCRATCH_" if scratch else "") + f"{suite}_{phase}_{suffix}".upper()
         journal = "replayed" if index else "fresh"
         end = "clean" if index == len(steps) - 1 else "cut"
         require(next(rows, None) == f"{label} journal={journal} end={end}", "Missing or out-of-order VM phase.")
-    require(list(rows) == [VM["FINISH"]], "Missing or ambiguous final audit.")
+    require(list(rows) == [VM["SCRATCH_FINISH" if scratch else "FINISH"]], "Missing or ambiguous final audit.")
 
 
 def main():
@@ -118,6 +134,7 @@ def main():
     choose = parser.add_mutually_exclusive_group(required=True)
     choose.add_argument("--build-only", action="store_true", help="Compile and verify the callers without Docker")
     choose.add_argument("--image", help="Full image ID built locally from tests/guest/Dockerfile")
+    parser.add_argument("--scratch", action="store_true", help="Run the independent six-boot POSIX file-sync fixture")
     parser.add_argument("--kit", type=Path, help="Optional trusted extracted Arm kit directory")
     parser.add_argument("--sha256", help="Independently recorded full Arm kit ZIP SHA-256")
     parser.add_argument("--footprint", type=int, nargs=2, metavar=("FILES", "BYTES"), default=[512, 83886080])
@@ -128,14 +145,14 @@ def main():
     if not args.build_only:
         command = container(local_docker(), args.image)
     with tempfile.TemporaryDirectory(prefix="f15-guest-") as directory:
-        files = build(Path(directory).resolve(), args.kit, args.sha256)
+        files = build(Path(directory).resolve(), args.kit, args.sha256, args.scratch)
     if args.build_only:
         print("Prepared synthetic Linux boot inputs. No guest execution.")
         return
     print("Local tools", args.image, flush=True)
     print(f"Synthetic reference files={count} bytes={size}", flush=True)
     body = {"files": {name: b64encode(data).decode("ascii") for name, data in files.items()},
-            "footprint": [count, size]}
+            "footprint": [count, size], "scratch": args.scratch}
     # No shell, host mount, Docker socket, user environment or workspace in the container.
     try:
         result = subprocess.run(command, input=json.dumps(body).encode("ascii"), stdout=subprocess.PIPE, timeout=810)
@@ -143,7 +160,7 @@ def main():
         raise SystemExit("Local Docker client exceeded the lab deadline.") from None
     lines = result.stdout.decode("ascii").splitlines()
     require(result.returncode == 0, f"Offline VM rehearsal failed after {len(lines)} output lines.")
-    check_receipt(lines)
+    check_receipt(lines, args.scratch)
     print("\n".join(lines), flush=True)
 
 

@@ -56,7 +56,22 @@ The most ambiguous case is the unsynced rename. `OBSERVED_BEFORE` leaves the old
 
 [QEMU's Arm virt machine](https://www.qemu.org/docs/master/system/arm/virt.html) runs a Cortex-A15 under software emulation. The launcher sends an allowlist of test artifacts over standard input. The container has no network, host mounts or added privileges. It uses a read-only root and private RAM-backed scratch. The guest has one generated 192 MiB ext4 disk, no network adapter, no host shares and no vehicle interfaces. Each boot starts a fresh kernel. Only the test init manages the virtual disk. Test callers run without root privileges on a non-executable data volume.
 
-The supervisor requires an ext4 recovery flag after each forced VM exit, a journal replay message on each subsequent boot and a clean final unmount. It runs `e2fsck -fn` against the closed disk and rereads the synthetic reference. Killing QEMU removes guest memory. The host's write cache survives. Neither the physical flash controller nor sudden loss of vehicle power is modeled.
+The supervisor requires an ext4 recovery flag after each forced VM exit, a journal replay message on each subsequent boot and a clean final unmount. It runs `e2fsck -fn` against the closed disk, rereads the synthetic reference and checks all twelve pilot files against their expected bytes. Only the two partial files may end at 48 bytes. The other ten must also carry the correct guidance library digest. Killing QEMU removes guest memory. The host's write cache survives. Neither the physical flash controller nor sudden loss of vehicle power is modeled.
+
+## Six more boots using writable-file sync only
+
+The [portable scratch test](../tests/guest/scratch.c) answers a separate question. Can the two Arm libraries still reject spent requests and restore the old selection when the host only synchronizes writable files? Use the same reviewed checkout and tools image as above. Each run creates a fresh disk. Both runs leave the existing Docker engine running.
+
+```sh
+python3 -I -B tests/guest/run.py --scratch --image "$lab_image" \
+  --kit "$EXTRACTED_ARM_KIT" --sha256 "$ARM_KIT_SHA256"
+```
+
+Omit the last two options for a local rebuild. The six boots reuse the same 12 one-use pilot cases and 12 selector cases as the final six boots of the main lab. The new path uses only single-component names on private, single-writer storage. It checks owner, mode, link count, device, inode, record size and content, then syncs the replacement again through a writable descriptor. It avoids directory sync, descriptor-relative path calls and loader probes. Path checks cannot defend against a concurrent writer. The provider must guarantee exclusive use of the scratch tree. On a provider bench, preserve the scratch volume after a failure. The Linux runner removes its disposable disk when the container exits.
+
+The selector checks all twelve prior pilot records before and after every phase, including the final verification without the guidance library. This run must finish with `SCRATCH_LAB_PASS`. The strict run must finish with `GUEST_LAB_PASS`. The transcripts are different and cannot be substituted for each other. Both require the final unmount, filesystem check and byte comparison of the generated reference. An ext4 pass cannot establish the durability of directory entries on other filesystems.
+
+[Native controls](../tests/guest/scratch_check.py) include aliases, unexpected files, invalid modes, inherited drafts, changed bytes and injected sync failures. If a sync fails after a rename, the new marker may already be visible. Stop and inspect the state before deciding what happened. Repeating a failed publication blindly can overwrite evidence.
 
 ## Next step for an authorized QNX lab
 
@@ -64,5 +79,38 @@ The supervisor requires an ext4 recovery flag after each forced VM exit, a journ
 2. Build only [storage.c](../tests/guest/storage.c) using the provider's matching C99 compiler. In an empty, private, owner-only `0700` scratch directory on an isolated test volume, run `storage-test publish`. Require `STORAGE_PUBLISH_PASS`. With no other writer, have the provider cold-start the **lab** and run `storage-test inspect` from the same directory. Require `STORAGE_INSPECT_PASS`. Do not copy, reset or reseed the directory between starts. A saved VM snapshot does not test cold persistence.
 3. The probe checks explicit writable-file syncs on the old file, draft and replacement. Linux adds directory syncs. [QNX 6.5 documents a writable descriptor for fsync](https://www.qnx.com/developers/docs/6.5.0SP1/neutrino/lib_ref/f/fsync.html) and [Power-Safe documents filesystem snapshots](https://www.qnx.com/developers/docs/6.5.0SP1.update/com.qnx.doc.neutrino_utilities/f/fs-qnx6.so.html). The probe leaves any failed state intact. It assumes exclusive disposable storage. A pass establishes only those observed behaviors. The Linux hosts also use newer interfaces such as [O_NOFOLLOW](https://www.qnx.com/developers/docs/6.6.0.update/com.qnx.doc.neutrino.lib_ref/topic/o/open.html). Test a provider-specific adapter before attempting the larger scenarios.
 4. Require the [independent restore and loader checks](ARM.md), persistent failed-start tests and supervised service rollback with the candidate absent. Test the real Waze source and cancellation separately. The [vehicle checklist](VEHICLE_RECOVERY.md) still requires proof that BMW retains its menus, speed, road signs, warnings, camera and media.
+
+### Older compiler check
+
+An additional local run compiled the three portable callers and the standalone storage probe with GCC 4.4.2 for Arm Linux, using Debian armel headers and libraries. Its warnings caught two incomplete initializers. After the fix, the three linked callers passed the Arm profile checks and all six boots with the same guidance and restore libraries used by the Zig test. The final disk audit recovered the expected twelve pilot records. This extra experiment uses a Linux C library. The CI compiler remains Zig 0.15.2 and the QNX compiler, loader and filesystem remain unverified.
+
+### Prepare a provider link test
+
+After the storage probe passes, give the lab the verified checkout and matching Arm kit. The kit pins the library and header bytes. The extra callers and storage adapter belong to the separately reviewed checkout. Use the same kit digest throughout. The compiler plan is available without a QNX SDK.
+
+```sh
+python3 -I -B tests/guest/scratch_run.py "$EXTRACTED_ARM_KIT" "$ARM_KIT_SHA256" --qnx-plan
+```
+
+The next command is for a provider's **licensed development host** with the correct [Armv7 little-endian SDK](https://www.qnx.com/developers/docs/6.5.0SP1/neutrino/technotes/QNX_for_ARMv7_Cortex_Processors.html). First confirm the target, loader, C library, ABI, SDK configuration and lab image. Assign `LINK_EVIDENCE` a new absolute directory name outside the extracted kit. The command builds from a private snapshot, checks all caller objects, dependencies and API imports, and saves three non-executable files with their SHA-256 values. It cannot deploy or run the binaries on a target.
+
+```sh
+python3 -I -B tests/guest/scratch_run.py "$EXTRACTED_ARM_KIT" "$ARM_KIT_SHA256" --qnx-link "$LINK_EVIDENCE"
+```
+
+The following is a qualification sequence for an isolated provider lab. Require a working [pipe manager](https://www.qnx.com/developers/docs/6.5.0SP1/neutrino/lib_ref/p/pipe.html), [single-threaded fork](https://www.qnx.com/developers/docs/6.5.0SP1/neutrino/lib_ref/f/fork.html), child status, signals and a monotonic clock. Use a fresh, empty, owner-only `0700` working directory. Supply the verified callers and libraries from separate, read-only media. Keep the same scratch volume across the six starts. The lab owner controls each restart. No startup files are modified by the tests.
+
+| Boot | Caller and argument | Sole F15 library available | Exact success line |
+| --- | --- | --- | --- |
+| 1 | `pilot-restart consume` | guidance | `SCRATCH_PILOT_CONSUME_PASS` |
+| 2 | `pilot-restart replay` | guidance | `SCRATCH_PILOT_REPLAY_PASS` |
+| 3 | `select-restart prepare` | guidance | `SCRATCH_RESTART_PREPARE_PASS` |
+| 4 | `restore-restart interrupt` | restore | `SCRATCH_RESTART_INTERRUPT_PASS` |
+| 5 | `restore-restart recover` | restore | `SCRATCH_RESTART_RECOVER_PASS` |
+| 6 | `restore-restart verify` | restore | `SCRATCH_RESTART_VERIFY_PASS` |
+
+Capture the boot boundaries and verify the exit code and exact line at each phase. Record the result separately from Linux, along with filesystem, mount policy, shutdown method and test artifact identities. A process restart, a restored snapshot and a cold boot are different experiments. Stop on any failure, unexpected state, missing evidence or manual transfer of test state. Keep privately held assets, hardware identifiers and paths out of public reports.
+
+The portable test never opens a display, starts the installed app or connects to a vehicle. It does not verify physical power interruption, the QNX loader lifecycle, service timing, rollback of the factory image or continued BMW ownership of safety displays. Those remain separate checks.
 
 Leave ENET disconnected for this work. There is no head-unit upload, activation, autostart or firmware change in this lab.

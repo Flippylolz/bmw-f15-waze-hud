@@ -22,12 +22,14 @@ STEPS = {
     "pilot": ("consume", "replay"),
     "restart": ("prepare", "interrupt", "recover", "verify"),
 }
+SCRATCH_STEPS = {key: STEPS[key] for key in ("pilot", "restart")}
 GUIDANCE = "lib/libf15_guidance.so.1"
 RESCUE = "lib/libf15_restore.so.1"
 PYTHON = "usr/bin/python3.11"
 BENCH = ("tools/bench_install.py", "tests/bench_restart.py", "tests/guest/power.py")
 BARRIERS = {"copy", "draft", "switch", "reverse"}
-FINISH = "GUEST_LAB_PASS ext4=clean reference=unchanged os=Linux qnx=untested vehicle_install=blocked"
+FINISH = "GUEST_LAB_PASS ext4=clean reference=unchanged receipts=12 os=Linux qnx=untested vehicle_install=blocked"
+SCRATCH_FINISH = "SCRATCH_LAB_PASS ext4=clean reference=unchanged receipts=12 os=Linux qnx=untested vehicle_install=blocked"
 
 
 def require(ok, message):
@@ -170,7 +172,7 @@ def serial(process, expected, final, replay):
                             line in ("OBSERVED_BEFORE", "OBSERVED_INTERRUPTED_BEFORE", "OBSERVED_REQUESTED"),
                             "unexpected outcome")
                     observed = line
-                if line.startswith(("LAB_", "STORAGE_", "BENCH_", "POWER_", "RESTART_", "PILOT_")):
+                if line.startswith(("LAB_", "STORAGE_", "BENCH_", "POWER_", "RESTART_", "PILOT_", "SCRATCH_")):
                     require(pending and line == pending.pop(0), "unexpected serial marker: " + line[:112])
                 elif "Kernel panic" in line or "Assertion" in line:
                     raise RuntimeError("guest failure: " + line[:112])
@@ -180,10 +182,11 @@ def serial(process, expected, final, replay):
             print(observed, flush=True)
 
 
-def boot(kernel, suite, phase, replay):
+def boot(kernel, suite, phase, replay, scratch=False):
     final = phase == "verify"
     suffix = "BARRIER" if phase in BARRIERS else "PASS"
-    expected = f"{suite}_{phase}_{suffix}".upper()
+    prefix = "SCRATCH_" if scratch else ""
+    expected = prefix + f"{suite}_{phase}_{suffix}".upper()
     action = (suite + "-" if suite in ("storage", "power") else "") + phase
     argv = ["qemu-system-arm", "-no-user-config", "-nodefaults", "-no-reboot", "-display", "none",
             "-monitor", "none", "-serial", "stdio", "-nic", "none", "-machine", "virt,gic-version=2,highmem=off",
@@ -205,10 +208,28 @@ def boot(kernel, suite, phase, replay):
           "end=" + ("clean" if final else "cut"), flush=True)
 
 
-def audit():
+def pilot_audit(folder, pin):
+    """Check all twelve little-endian records after clean unmount, without loading either library."""
+    entries = list(folder.iterdir())
+    require(len(entries) == 12 and all(item.is_file() and not item.is_symlink() for item in entries),
+            "pilot inventory changed")
+    for source in (1, 2):
+        for cut in range(1, 7):
+            identity = (1 << 32) + 10 * source + cut
+            fields = [identity + offset for offset in range(0, 600, 100)]
+            expected = struct.pack("<8Q", *fields, source, identity + 600) + pin
+            size = 48 if cut == 1 else 96
+            entry = folder / f"spent-{source}-{cut}"
+            require(entry in entries and entry.stat().st_size == size and entry.read_bytes() == expected[:size],
+                    "pilot receipt changed")
+
+
+def audit(pin):
     command("e2fsck", "-fn", DISK)
     Path("readback").mkdir()
     command("debugfs", "-R", "rdump /reference readback", DISK)
+    command("debugfs", "-R", "rdump /run/pilot readback", DISK)
+    pilot_audit(Path("readback/pilot"), pin)
 
     def contents(root):
         return {p.name: sha256(p.read_bytes()).digest() for p in (Path(root) / "reference").iterdir()}
@@ -226,8 +247,10 @@ def main():
               **runtime(("ld-linux.so.3", "libc.so.6"))}
     print(command("qemu-system-arm", "--version").splitlines()[0], kernel.name, flush=True)
     footprint(*request["footprint"])
+    scratch = request["scratch"]
+    require(type(scratch) is bool, "missing profile")
     previous = None
-    for suite, phases in STEPS.items():
+    for suite, phases in (SCRATCH_STEPS if scratch else STEPS).items():
         for phase in phases:
             role = ("select" if phase == "prepare" else "restore") if suite == "restart" else suite
             if role == "power":
@@ -236,11 +259,11 @@ def main():
                 RAM.write_bytes(ramdisk(common, supplied, role))
             began = time.monotonic()
             print(f"Booting {suite}/{phase}", file=sys.stderr, flush=True)
-            boot(kernel, suite, phase, previous is not None)
+            boot(kernel, suite, phase, previous is not None, scratch)
             print(f"Verified {suite}/{phase} in {time.monotonic() - began:.1f}s", file=sys.stderr, flush=True)
             previous = role
-    audit()
-    print(FINISH, flush=True)
+    audit(sha256(supplied[GUIDANCE]).digest())
+    print(SCRATCH_FINISH if scratch else FINISH, flush=True)
 
 
 if __name__ == "__main__":
