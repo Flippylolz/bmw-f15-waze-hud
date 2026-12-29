@@ -17,6 +17,18 @@ int main(int argc, char **argv) {
             check(0, i % 2 ? FAIL_IO : FAIL_EOF);
         }
     }
+    /* The pacing tick is past. A pending reply must still check the
+       session timer before attempting any I/O. Only a complete and
+       unexpired first turn allows the next conversion to proceed. */
+    if (!strcmp(argv[1], "pending-reply") || !strcmp(argv[1], "complete-reply") ||
+        !strcmp(argv[1], "missing-picture") || !strcmp(argv[1], "expired-picture")) {
+        phase = !strcmp(argv[1], "pending-reply") ? READY : FIRST_TURN;
+        visible_until = !strcmp(argv[1], "complete-reply") ? UINT64_MAX : 0;
+        if (!strcmp(argv[1], "expired-picture")) visible_until = now_ms();
+        limit = phase == READY ? 0 : UINT64_MAX;
+        before_stream_blank(0);
+        return 0;
+    }
     memset(&result, 0, sizeof result);
     if (!strcmp(argv[1], "expiry")) result.display.event = F15_READ_EXPIRED;
     else if (!strcmp(argv[1], "dropped")) result.display.event = F15_READ_DROPPED;

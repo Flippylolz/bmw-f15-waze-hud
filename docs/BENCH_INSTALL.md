@@ -124,6 +124,8 @@ python3 -I -B bench_check.py "$parent" "$first" --stream
 
 After the three short tests, the checker launches two fresh sessions. Each sends 300 generated pictures at a target of 10 per second. It refreshes the simulated route and screen, then checks each returned image, original deadline and clear event. The I420 route ends normally. The H.264 route yields to BMW navigation. Look for **Provider stream passed**. This measures a local exchange. It cannot establish a frame rate on a phone or vehicle.
 
+When a pacing tick is already past, the synthetic client still reads and verifies the entire first turn before preparing the following blank frame. This prevents a slow conversion from occupying the same thread while the receiver waits for pipe space. The 120 ms output limit, original observation and capture times, frame count and expiry checks still apply. A genuinely stalled reader must stop.
+
 ### If playback stops
 
 A message such as `Bench check failed. Synthetic session stream end eof output` gives four details. The first is the short test (`smoke`) or longer test (`stream`). The second identifies the route. The third reports why the test client stopped. The fourth gives the receiver’s recorded stage, or `unknown` when unavailable. The checker discards the temporary files. Keep only the four labels and the public build ID for diagnosis.

@@ -124,6 +124,12 @@ def check_timing_labels(home, work):
                                 capture_output=True)
         assert not result.stdout and not result.stderr
         assert labels.get(result.returncode) == label, (label, result.returncode)
+    for probe, expected in (("pending-reply", "timer"), ("missing-picture", "protocol"),
+                            ("expired-picture", "late-check"), ("complete-reply", "ok")):
+        result = subprocess.run([str(caller), probe], cwd=work, timeout=5, stdin=subprocess.DEVNULL,
+                                capture_output=True)
+        assert not result.stdout and not result.stderr
+        assert ("ok" if result.returncode == 0 else labels.get(result.returncode)) == expected, probe
 
 
 def session_summary(result):

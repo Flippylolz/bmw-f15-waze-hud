@@ -51,19 +51,23 @@ def pinned(work, folder, digest):
     return kit, identity, products
 
 
-def build(work, folder, digest, scratch=False):
+def build(work, folder, digest, scratch=False, pressure=False):
     env = {k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "ZIG_GLOBAL_CACHE_DIR") if k in os.environ}
-    kit, identity, products = pinned(work, folder, digest)
-    if scratch:
-        harness = runpy.run_path(str(ROOT / "tests/guest/scratch_run.py"))
-        clients = work / "scratch"
-        clients.mkdir(mode=0o700)
-        require(harness["snapshot"](clients, kit, identity) == products, "Scratch kit mismatch.")
-        files = {**products, **harness["link"](clients, products, False)}
+    if pressure:
+        require(not (scratch or folder or digest), "The space test has no Arm kit or scratch mode.")
+        files = {path: read(ROOT, path) for path in VM["SPACE_INPUTS"]}
     else:
-        files = strict_inputs(work, kit, identity, products, env)
+        kit, identity, products = pinned(work, folder, digest)
+        if scratch:
+            harness = runpy.run_path(str(ROOT / "tests/guest/scratch_run.py"))
+            clients = work / "scratch"
+            clients.mkdir(mode=0o700)
+            require(harness["snapshot"](clients, kit, identity) == products, "Scratch kit mismatch.")
+            files = {**products, **harness["link"](clients, products, False)}
+        else:
+            files = strict_inputs(work, kit, identity, products, env)
     programs = [("init.c", "init")]
-    if not scratch:
+    if not scratch and not pressure:
         programs.append(("storage.c", "storage-test"))
     for code, exe in programs:
         (work / code).write_bytes(read(ROOT, "tests/guest/" + code))
@@ -110,14 +114,22 @@ def container(engine, image):
             "-i", image, "timeout", "--kill-after=5", "780", "python3", "-I", "-B", "-c", read(ROOT, "tests/guest/vm.py").decode("ascii")]
 
 
-def check_receipt(lines, scratch=False):
+def check_receipt(lines, scratch=False, pressure=False):
     # A success exit alone cannot demonstrate that the guest actually ran.
     require(lines and lines[0].startswith("QEMU emulator version ") and " vmlinuz-" in lines[0],
             "Missing guest identification.")
     rows = iter(lines[1:])
-    profile = VM["SCRATCH_STEPS" if scratch else "STEPS"]
+    profile, finish = VM["profile"](scratch, pressure)
     steps = [(suite, phase) for suite, phases in profile.items() for phase in phases]
     for index, (suite, phase) in enumerate(steps):
+        if suite == "space" and phase == "exhaust":
+            for failure in VM["SPACE_ERRORS"]:
+                require(next(rows, None) == failure, "Missing disk-full outcome.")
+        if suite == "power" and phase == "copy":
+            require(next(rows, None) == "CANARY_READBACK_PASS", "Missing pre-cut readback.")
+        if suite == "power" and phase == "draft":
+            require(next(rows, None) in ("CANARY_UNSYNCED_LOST", "CANARY_UNSYNCED_RETAINED"),
+                    "Missing post-cut canary result.")
         if phase == "resolve":
             require(next(rows, None) in ("OBSERVED_BEFORE", "OBSERVED_INTERRUPTED_BEFORE", "OBSERVED_REQUESTED"),
                     "No confirmed rename result.")
@@ -126,7 +138,7 @@ def check_receipt(lines, scratch=False):
         journal = "replayed" if index else "fresh"
         end = "clean" if index == len(steps) - 1 else "cut"
         require(next(rows, None) == f"{label} journal={journal} end={end}", "Missing or out-of-order VM phase.")
-    require(list(rows) == [VM["SCRATCH_FINISH" if scratch else "FINISH"]], "Missing or ambiguous final audit.")
+    require(list(rows) == [finish], "Missing or ambiguous final audit.")
 
 
 def main():
@@ -134,25 +146,28 @@ def main():
     choose = parser.add_mutually_exclusive_group(required=True)
     choose.add_argument("--build-only", action="store_true", help="Compile and verify the callers without Docker")
     choose.add_argument("--image", help="Full image ID built locally from tests/guest/Dockerfile")
-    parser.add_argument("--scratch", action="store_true", help="Run the independent six-boot POSIX file-sync fixture")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--pressure", action="store_true", help="Run the independent three-boot disk-full test")
+    mode.add_argument("--scratch", action="store_true", help="Run the independent six-boot POSIX file-sync fixture")
     parser.add_argument("--kit", type=Path, help="Optional trusted extracted Arm kit directory")
     parser.add_argument("--sha256", help="Independently recorded full Arm kit ZIP SHA-256")
     parser.add_argument("--footprint", type=int, nargs=2, metavar=("FILES", "BYTES"), default=[512, 83886080])
     args = parser.parse_args()
+    require(not (args.pressure and (args.kit or args.sha256)), "The space test has no Arm kit.")
     require((args.kit is None) == (args.sha256 is None), "Use both --kit and --sha256 or neither.")
     count, size = args.footprint
     require(1 <= count <= 1024 and count <= size <= 96 * 1024 * 1024, "Invalid synthetic footprint.")
     if not args.build_only:
         command = container(local_docker(), args.image)
     with tempfile.TemporaryDirectory(prefix="f15-guest-") as directory:
-        files = build(Path(directory).resolve(), args.kit, args.sha256, args.scratch)
+        files = build(Path(directory).resolve(), args.kit, args.sha256, args.scratch, args.pressure)
     if args.build_only:
         print("Prepared synthetic Linux boot inputs. No guest execution.")
         return
     print("Local tools", args.image, flush=True)
     print(f"Synthetic reference files={count} bytes={size}", flush=True)
     body = {"files": {name: b64encode(data).decode("ascii") for name, data in files.items()},
-            "footprint": [count, size], "scratch": args.scratch}
+            "footprint": [count, size], "scratch": args.scratch, "pressure": args.pressure}
     # No shell, host mount, Docker socket, user environment or workspace in the container.
     try:
         result = subprocess.run(command, input=json.dumps(body).encode("ascii"), stdout=subprocess.PIPE, timeout=810)
@@ -160,7 +175,7 @@ def main():
         raise SystemExit("Local Docker client exceeded the lab deadline.") from None
     lines = result.stdout.decode("ascii").splitlines()
     require(result.returncode == 0, f"Offline VM rehearsal failed after {len(lines)} output lines.")
-    check_receipt(lines, args.scratch)
+    check_receipt(lines, args.scratch, args.pressure)
     print("\n".join(lines), flush=True)
 
 
