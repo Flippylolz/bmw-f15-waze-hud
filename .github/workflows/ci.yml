@@ -23,7 +23,8 @@ jobs:
   verify:
     name: F15 coverage gate
     runs-on: macos-26-intel
-    timeout-minutes: 35
+    # A complete Intel run took 34m37s. Keep every test and its own deadline.
+    timeout-minutes: 50
     steps:
       - name: Check out the tested revision
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
