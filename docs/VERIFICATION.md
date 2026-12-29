@@ -50,7 +50,7 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | `make check-arm-link` | Use Zig 0.15.2 to statically link seventeen [ARMv7 Linux test programs](#arm-compatibility), including those nine. |
 | `make check-arm-base-link` | Link seven [base calling convention](ARM_PROFILE.md) Linux clients and check their individual object files and final metadata. |
 | `python3 -I -B tests/guest/check.py` | Run the [native restart exercises](GUEST_LAB.md) and negative controls for guest isolation, journals and incomplete reports. |
-| [Arm Linux guest job](GUEST_LAB.md#run-locally) | Verify all 21 boots on a disposable disk. A separate pinned run is needed to claim results for a particular release. |
+| [Arm Linux guest job](GUEST_LAB.md#run-locally) | Verify 21 boots on one disposable disk and [six portable file-sync boots](GUEST_LAB.md#six-more-boots-using-writable-file-sync-only) on another. A separate pinned run is needed to claim results for a particular release. |
 | `make check-arm-run` | Optionally run all twenty-four programs on a local Docker builder that already supports 32-bit ARM Linux. |
 | `make card` | Build the [single-frame converter](FEATURES.md#2-convert-one-decoded-frame). |
 | `make test` or `make check` | Check linked imports and input hashes. Run suites in a temporary directory, compare all five output hashes and verify converter output. |
@@ -250,7 +250,7 @@ The pinned fake checks the public callback declarations and the parcel-based lif
 
 The second required check, **F15 change scan**, depends on four [CodeQL](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/configure-code-scanning/configuring-advanced-setup-for-code-scanning) jobs, **F15 offline preview** and **F15 Arm cold boots**. GitHub runs the extended security queries for C/C++, Python, JavaScript/TypeScript and Actions. Each job reads its own local SARIF reports and rejects findings, missing results or unsuccessful analyses. No scan database or source snippets are published by the scan. The [report reader](../tests/check_scan.py) has [negative tests](../tests/scan_cases.py). A clean report establishes only that these queries raised no findings on the scanned revision.
 
-The offline preview job runs the [download test](../tests/browser_preview.cjs) on Ubuntu with Chrome. The macOS job checks the exact embedded WebAssembly build and tests browser recovery separately. The [Arm guest](GUEST_LAB.md) job runs on Ubuntu using a separate build, an isolated Docker container and software emulation. A failure or skipped result in the security matrix, download test or guest job blocks the change scan.
+The offline preview job runs the [download test](../tests/browser_preview.cjs) on Ubuntu with Chrome. The macOS job checks the exact embedded WebAssembly build and tests browser recovery separately. The [Arm guest](GUEST_LAB.md) job runs on Ubuntu using a separate build, isolated Docker containers and software emulation. Both the strict profile and portable storage profile must pass. A failure or skipped result in the security matrix, download test or guest job blocks the change scan.
 
 The preview process reports success only after completing the checks and closing its temporary session. Run `node --test tests/browser_exit.test.cjs` to simulate six interruptions during setup, including a browser that exits with status zero before answering. The coverage job runs these tests separately from the real browser check.
 

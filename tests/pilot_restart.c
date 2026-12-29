@@ -1,22 +1,40 @@
 /* Disposable single-use supervisor fixture. The shared library provides
    the real dispatch and pilot decisions. Only this fixture owns the disk,
    simulated approvals and interruption points. No installer or autostart. */
+#ifdef F15_PORTABLE_LAB
+#ifdef F15_ARM_RESTART
+#error "Choose either the private scratch lab or the strict Linux Arm restart test"
+#endif
+#define _POSIX_C_SOURCE 200112L
+#else
 #define _POSIX_C_SOURCE 200809L
+#endif
 #ifdef __linux__
 #define _FILE_OFFSET_BITS 64
 #endif
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(F15_PORTABLE_LAB)
 #define _DARWIN_C_SOURCE 1
 #endif
 #ifdef F15_ARM_RESTART
 #define _GNU_SOURCE 1
 #include "provider_layout.h"
 #include <dlfcn.h>
+#elif defined(F15_PORTABLE_LAB)
+#if defined(__QNXNTO__) || defined(F15_REQUIRE_QNX) || defined(F15_REQUIRE_D16)
+#include "provider_layout.h"
+#endif
+#include <sys/types.h>
+#ifdef __QNXNTO__
+#include <process.h>
+#endif
+#include "scratch.h"
 #endif
 #include "f15_dispatch.h"
+#ifndef F15_PORTABLE_LAB
 #include <dirent.h>
-#include <errno.h>
 #include <fcntl.h>
+#endif
+#include <errno.h>
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
@@ -45,7 +63,10 @@ typedef struct {
     unsigned verified, consumed, confirmed, conflict;
 } fixture;
 
-static int folder, notify;
+#ifndef F15_PORTABLE_LAB
+static int folder;
+#endif
+static int notify;
 static f15_dispatch app;
 static const uint8_t candidate[32] = {F15_CANDIDATE_BYTES};
 
@@ -57,12 +78,18 @@ static void barrier(const fixture *f, enum phase at) {
 }
 
 static record read_spent(const fixture *f, size_t count) {
-    record saved = {0};
+    record saved;
+    memset(&saved, 0, sizeof saved);
+#ifdef F15_PORTABLE_LAB
+    CHECK(count <= sizeof saved);
+    lab_read(f->name, &saved, count);
+#else
     struct stat st;
     int fd = openat(folder, f->name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
     CHECK(fd >= 0 && !fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_nlink == 1);
     CHECK(st.st_uid == geteuid() && (st.st_mode & 0777) == 0600 && st.st_size == (off_t)count);
     CHECK(read(fd, &saved, sizeof saved) == (ssize_t)count && !close(fd));
+#endif
     CHECK(!memcmp(&saved, &f->spent, count));
     return saved;
 }
@@ -74,25 +101,55 @@ static int verify(void *context, const f15_pilot_request *q) {
     return f->mode != NO_GRANT && f15_pilot_same_request(&f->grant, q);
 }
 
+static int reserved(const char *name) {
+#ifdef F15_PORTABLE_LAB
+    return lab_present(name);
+#else
+    struct stat st;
+    if (!fstatat(folder, name, &st, AT_SYMLINK_NOFOLLOW)) return 1;
+    CHECK(errno == ENOENT);
+    return 0;
+#endif
+}
+
+static void persist(int fd, const char *name, const void *intended, size_t count) {
+#ifdef F15_PORTABLE_LAB
+    lab_flush(fd, name, intended, count);
+#else
+    (void)intended;
+    (void)name;
+    CHECK(!fsync(fd));
+#endif
+    if (count == sizeof(record)) CHECK(!close(fd));
+#ifndef F15_PORTABLE_LAB
+    CHECK(!fsync(folder));
+#endif
+}
+
 static int consume(void *context, const f15_pilot_request *q, uint64_t *receipt) {
     fixture *f = context;
     CHECK(f->verified == 1 && !f->consumed++ && !f->confirmed && !*receipt);
     CHECK(f15_pilot_same_request(&f->grant, q));
     /* Any existing reservation, including a torn file, closes this scope.
        Only an explicit first run can create one. Never replace or repair. */
-    struct stat st;
-    if (!fstatat(folder, f->name, &st, AT_SYMLINK_NOFOLLOW)) {
+    if (reserved(f->name)) {
         ++f->conflict;
         return 0;
     }
-    CHECK(errno == ENOENT && f->mode == ISSUE);
+    CHECK(f->mode == ISSUE);
+#ifdef F15_PORTABLE_LAB
+    int fd = lab_create(f->name);
+#else
     int fd = openat(folder, f->name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+#endif
     CHECK(fd >= 0);
     const unsigned char *data = (const unsigned char *)&f->spent;
     const ssize_t half = sizeof(record) / 2;
-    CHECK(write(fd, data, half) == half && !fsync(fd) && !fsync(folder));
+    CHECK(write(fd, data, half) == half);
+    persist(fd, f->name, data, (size_t)half);
     barrier(f, PARTIAL);
-    CHECK(write(fd, data + half, half) == half && !fsync(fd) && !close(fd) && !fsync(folder));
+    CHECK(write(fd, data + half, half) == half);
+    persist(fd, f->name, data, sizeof(record));
     barrier(f, COMMITTED);
     *receipt = f->spent.receipt;
     return 1;
@@ -147,7 +204,9 @@ static void attempt(fixture f, enum attempt mode, int changed) {
     CHECK(!app.feed.binding && !app.visible.ticket.revision && !app.staged.ticket.revision);
     CHECK(f15_dispatch_tick(&app).event == F15_READ_CLOSED);
     CHECK(f15_dispatch_push(&app, NULL).event == F15_READ_CLOSED);
-    CHECK(f15_dispatch_present(&app, (f15_background_ticket){0}).event == F15_READ_CLOSED);
+    f15_background_ticket empty;
+    memset(&empty, 0, sizeof empty);
+    CHECK(f15_dispatch_present(&app, empty).event == F15_READ_CLOSED);
     CHECK(f15_dispatch_stop(&app, F15_READ_END).event == F15_READ_CLOSED);
 }
 
@@ -203,8 +262,15 @@ int main(int argc, char **argv) {
     void *handle = dlopen("libf15_guidance.so.1", RTLD_NOW | RTLD_NOLOAD);
     CHECK(handle && !dlclose(handle));
 #endif
+#ifdef F15_PORTABLE_LAB
+    lab_begin();
+#endif
     alarm(60);
     umask(077);
+#ifdef F15_PORTABLE_LAB
+    if (first) CHECK(lab_count() == 0);
+    lab_enter("pilot", first);
+#else
     const int root = open(".", O_RDONLY | O_DIRECTORY);
     struct stat st;
     CHECK(root >= 0 && !fstat(root, &st) && st.st_uid == geteuid() && (st.st_mode & 0777) == 0700);
@@ -212,8 +278,14 @@ int main(int argc, char **argv) {
     folder = openat(root, "pilot", O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
     CHECK(folder >= 0 && !fstat(folder, &st) && st.st_uid == geteuid() && (st.st_mode & 0777) == 0700);
     CHECK(!close(root));
+#endif
     for (unsigned source = F15_BG_MANEUVER; source <= F15_BG_INSTRUCTION; ++source)
         for (enum phase cut = PARTIAL; cut <= RETIRED; ++cut) exercise(source, cut, first);
+#ifdef F15_PORTABLE_LAB
+    CHECK(lab_count() == 12);
+    lab_leave();
+    fputs("SCRATCH_", stdout);
+#else
     DIR *dir = fdopendir(folder);
     CHECK(dir);
     struct dirent *entry;
@@ -222,6 +294,7 @@ int main(int argc, char **argv) {
     while ((entry = readdir(dir)))
         if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, "..")) ++count;
     CHECK(!errno && !closedir(dir) && count == 12);
+#endif
     puts(first ? "PILOT_CONSUME_PASS" : "PILOT_REPLAY_PASS");
     return 0;
 }
