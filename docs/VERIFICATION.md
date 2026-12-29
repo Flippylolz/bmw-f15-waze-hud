@@ -143,6 +143,20 @@ The optional `make run-freestanding` test uses a trusted armel runtime. A local 
 
 The compiler's Linux import libraries are link-time aids. An early attempt to use one as the runtime interpreter failed before the host test started. The runner now checks for an executable entry in both real Linux runtime files. QNX execution and production display behavior remain unverified.
 
+### Process exits during a change
+
+Run `make check-background-kit` from the checkout. The host test uses the matching C selector source with the freshly built guidance digest. CI also links separate Arm Linux callers. To run these callers against both shipped libraries, verify and extract the [Arm kit](ARM.md), then run from the corresponding trusted checkout
+
+```sh
+python3 -I -B tests/selector_exits.py "$EXTRACTED_ARM_KIT" "$ARM_KIT_SHA256" --armel "$LOCAL_ARMEL_ROOT"
+```
+
+`EXTRACTED_ARM_KIT` is the absolute path to the folder containing `QUALIFICATION.json`. Supply the trusted full ZIP digest and the same Linux armel sysroot used for `make run-arm-kit`. The optional Arm test uses a local Docker builder, no network and no host mounts. It passes only synthetic test records to a second filesystem containing the recovery library alone. Omit `--armel` and its argument to run native code and link both Arm callers without Docker.
+
+Each execution starts 500 child processes. The fixture exits immediately at 102 points during selection or automatic reversal and 32 during explicit recovery. The cases include an empty or populated prior slot, refusal at each new selection phase, partial and complete temporary records and exits after atomic replacement. A separate caller checks the complete marker at restart, including its revision and disabled state. It refuses to use leftover temporary files as authority when the actual record is absent, truncated or overlong. All 140 stale requests are blocked.
+
+This is a serialized, single-writer process test. Its raw records share one test ABI. A committed marker alone cannot prove final readback, grant a new trial or establish recovery after power loss. A real provider still owns durable storage, independent permissions, startup and the verified return to the original system.
+
 ## ARM compatibility
 
 CI checks caller layout and [24 compiler configurations, four packing cases, ten instruction profiles and twelve divide settings](../tests/arm_compilers.py) with Clang and links seventeen static test executables for the ARMv7 hard-float Linux ABI with musl. All inputs are generated. None of the executables belongs in a release package.

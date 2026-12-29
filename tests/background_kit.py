@@ -172,7 +172,13 @@ def check_arm(stage, names, source_digest):
         KIT["LIBRARY"]["check"](records[name], restore=name == recovery)
     with ZipFile(path) as archive:
         archive.extractall(stage / "checked")
-    check_extracted(stage / "checked/f15-arm-bench", sha256(actual).hexdigest(), guidance, recovery)
+    folder = stage / "checked/f15-arm-bench"
+    digest = sha256(actual).hexdigest()
+    exits = [sys.executable, "-I", "-B", ROOT / "tests/selector_exits.py", folder]
+    bad = subprocess.run(exits + ["0" * 64], capture_output=True, env=TURN["build_environment"]())
+    assert bad.returncode and b"do not match" in bad.stderr and not bad.stdout
+    subprocess.run(exits + [digest], check=True, env=TURN["build_environment"]())
+    check_extracted(folder, digest, guidance, recovery)
     for change in ("replace", "swap", "extra"):
         altered = records.copy()
         if change == "swap":
