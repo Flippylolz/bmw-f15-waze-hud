@@ -72,7 +72,7 @@ $(D)/host98 $(D)/deck_view $(D)/vehicle_dispatch: $(D)/%: $(D)/tests/%.o $(D)/li
 $(D)/vehicle_guidance: $(D)/tests/vehicle_guidance.o $(D)/libf15_host.a $(D)/libf15_carplay.a
 	@$(CXX) $(COMMON) $^ -o $@
 ARM_CP_FLAGS = --target=armv7-none-eabi -ffreestanding -nostdlib -Oz -Wall -Wextra -Werror -pedantic-errors -Isrc -I$(CH)/include
-ARM_PROFILE_FLAGS = $(ARM_CP_FLAGS) -march=armv7-a -mfloat-abi=soft -fno-short-enums
+ARM_PROFILE_FLAGS = $(ARM_CP_FLAGS) -march=armv7-a -mfloat-abi=soft -mno-unaligned-access -fno-short-enums
 check-arm:
 	@mkdir -p $(D)
 	@clang++ -std=c++14 -Wall -Wextra -Werror -pedantic-errors -Isrc --target=armv7-none-eabi \
@@ -85,7 +85,7 @@ check-arm:
 	@clang $(ARM_PROFILE_FLAGS) -std=c99 -c tests/dispatch_arm.c -o $(D)/dispatch-c-armv7.o
 	@clang++ $(ARM_PROFILE_FLAGS) -std=c++98 -fno-rtti -fno-exceptions -x c++ -c tests/dispatch_arm.c -o $(D)/dispatch-cpp-armv7.o
 	@clang++ $(ARM_PROFILE_FLAGS) -std=c++98 -fno-rtti -fno-exceptions -c tests/provider_abi.cpp -o $(D)/client-armv7.o
-	@python3 -I -B tools/arm_profile.py --objects $(D)/dispatch-c-armv7.o $(D)/dispatch-cpp-armv7.o $(D)/client-armv7.o
+	@python3 -I -B tools/arm_profile.py --d16 --objects $(D)/dispatch-c-armv7.o $(D)/dispatch-cpp-armv7.o $(D)/client-armv7.o
 	@python3 -I -B tests/arm_compilers.py
 	@echo 'Checked 32-bit CarPlay and dispatch C99 and C++98 layouts (compile only).'
 $(D)/suite: $(D)/tests/suite.o $(D)/$(CH)/src/render/f15_6wa.o $(D)/libf15_host.a
@@ -207,6 +207,7 @@ $(D)/turn_model: $(D)/tests/owner_model.o $(TURN_LIB)
 check-turn-core: check-turn-clients $(D)/turn_rows.hpp $(D)/turn_match $(D)/turn_model
 	@cmp src/f15_turn_rows.hpp $(D)/turn_rows.hpp
 	@python3 -I -B tests/turn_isolation.py
+	@LLVM_PROFILE_FILE="$(D)/profraw/pixels-%m-%p.profraw" python3 -I -B tests/turn_pixels.py $(D) --full
 	@set -e; for t in turn_match turn_model; do LLVM_PROFILE_FILE="$(D)/profraw/$$t-%m-%p.profraw" $(D)/$$t; done
 # A separate card subscription must never become part of the window reader.
 # Link these archives in order. The turn-only build has no OCR dependency.
@@ -444,7 +445,8 @@ check-arm-link: check-arm-card-link
 	@echo 'Linked the pipe reader and writer tests for ARMv7 Linux with musl.'
 # A second Linux build exercises base AAPCS. CPU selection is a test fixture.
 .PHONY: check-arm-base-link
-ARM_BASE_FLAGS = -target arm-linux-musleabi -mcpu=cortex_a7
+# Explicit baseline. Generic armv7-a, VFPv3-D16, no unaligned accesses.
+ARM_BASE_FLAGS = -target arm-linux-musleabi -mcpu=generic+v7a+strict_align-d32
 ARM_BASE_CLIENTS = turn_client turn_client98 background instruction_reader dispatch update provider_abi
 check-arm-base-link:
 	@test "$$($(ZIG) version)" = "0.15.2" || { echo 'The ARM link test requires Zig 0.15.2.'; exit 1; }

@@ -1,5 +1,10 @@
 # Change log
 
+## Arm provider build · 2026-12-29
+
+- Check [object files separately from final links](docs/BACKGROUND_KIT.md#check-a-provider-toolchain) and verify alignment inside provider adapters. Reject incompatible instruction attributes in the conservative Arm build.
+- Build the reader, supervised display and inactive selector with GNU 4.4.2 on ARM Linux. [Compare every pixel](docs/BACKGROUND_KIT.md#compare-every-turn-pixel) from both portable clients with the full renderer. QNX and physical recovery remain open.
+
 ## F15 recovery and provider testing · 2026-12-29
 
 - Compare [proposed file changes](docs/PREFLIGHT.md#compare-proposed-file-changes) with the original archive records. Check a [separate copy](docs/RECOVERY_COPY.md) even when the originals are unavailable.

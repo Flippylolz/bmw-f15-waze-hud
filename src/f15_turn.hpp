@@ -23,7 +23,7 @@ struct Reading {
 bool draw_turn(const Reading &next, uint8_t *surface);
 
 inline f15_provider_result event(uint32_t code, bool clear = false) {
-    f15_provider_result result = {};
+    f15_provider_result result = f15_provider_result();
     result.display.event = code;
     result.display.clear = clear;
     return result;

@@ -29,7 +29,7 @@ static f15_update_marker next(const f15_update_plan *p, uint32_t phase) {
 
 static int observed(const f15_update_host *h, const f15_update_plan *p,
                     const f15_update_marker *expected) {
-    f15_update_marker live = {0};
+    f15_update_marker live = {.revision = 0};
     return h->inspect(h->context, p, &live) == 1 && f15_update_same(&live, expected);
 }
 
@@ -74,7 +74,7 @@ int f15_update_restore(const f15_update_host *host, const f15_update_plan *plan)
     const f15_update_host h = *host;
     const f15_update_marker checking = next(&p, F15_UPDATE_CHECKING);
     const f15_update_marker held = next(&p, F15_UPDATE_STABLE);
-    f15_update_marker live = {0};
+    f15_update_marker live = {.revision = 0};
     if (h.inspect(h.context, &p, &live) != 1) return F15_UPDATE_UNKNOWN;
     if (!f15_update_same(&live, &checking) && !f15_update_same(&live, &held))
         return F15_UPDATE_BLOCKED;

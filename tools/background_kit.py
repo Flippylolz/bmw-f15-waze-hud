@@ -13,7 +13,7 @@ INPUTS = {
             "f15_card_private.h", "f15_turn.hpp", "f15_card_distance.hpp", "f15_turn_rows.hpp",
             "f15_card.h", "f15_provider.h", "f15_receiver_reader.h", "f15_receiver_writer.h"),
     "tools": ("arm_profile.py",),
-    "tests": ("update.c", "provider_abi.cpp", "dispatch_arm.c", "card_caller.c", "background.c", "dispatch.c", "instruction_reader.c", "instruction_drawing.h"),
+    "tests": ("update.c", "provider_abi.cpp", "provider_layout.h", "turn_pixels.py", "dispatch_arm.c", "card_caller.c", "background.c", "dispatch.c", "instruction_reader.c", "instruction_drawing.h"),
     "vendor/f15": ("LICENSE", "NOTICE"),
     "vendor/ftojke": ("LICENSE", "NOTICE"),
 }

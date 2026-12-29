@@ -2,6 +2,9 @@
    Cross the low-word clock rollover and use both words of every identity. */
 #include "f15_dispatch.h"
 #include "f15_update.h"
+#if defined(F15_REQUIRE_QNX) || (defined(__ARM_ARCH_7A__) && !defined(__ARM_PCS_VFP))
+#include "provider_layout.h"
+#endif
 
 static const uint64_t word = uint64_t(1) << 32;
 static const uint64_t id = word + 17;
@@ -120,7 +123,7 @@ int main() {
     marker.phase = F15_UPDATE_STABLE;
     marker.held_off = 1;
     marker.package[31] = 0x31;
-    f15_update_plan plan = {};
+    f15_update_plan plan = f15_update_plan();
     plan.before = marker;
     plan.candidate[31] = trial.package[31] = 0xa5;
     plan.review[31] = 0x72;

@@ -27,7 +27,7 @@ typedef struct {
 } supervisor;
 
 static supervisor authorize(uint32_t source) {
-    supervisor h = {0};
+    supervisor h = {.calls = 0};
     h.approved = (f15_pilot_request){9, 21, 22, 23, FEED, LAYOUT, source, {0x35}};
     return h;
 }
@@ -550,7 +550,7 @@ static void layout_changes(uint32_t source) {
                 case 6: watch.target.y = 1; break;
                 /* The nominal bitmap can be right while the actual
                    projection obscures factory information. */
-                case 7: *p = (f15_hud_protection){0}; break;
+                case 7: *p = (f15_hud_protection){.observed_ms = 0}; break;
                 case 8: --p->observed_ms; break;
                 case 9: ++p->observed_ms; break;
                 case 10: ++p->destination; break;

@@ -129,7 +129,7 @@ f15_provider_result f15_maneuver_push(f15_maneuver_session *s, uint64_t now,
     card.route_ms = s->route_ms;
     card.captured_ms = sample->observed_ms;
     s->used_priority_ms = s->priority_ms;
-    f15card::Reading next = {};
+    f15card::Reading next = f15card::Reading();
     switch (sample->direction) {
     case F15_MANEUVER_LEFT: next.direction = f15card::artwork::Left; break;
     case F15_MANEUVER_RIGHT: next.direction = f15card::artwork::Right; break;

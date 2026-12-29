@@ -1,5 +1,6 @@
 """Verify the ZIP against an independent inventory, then test only extracted inputs."""
 from hashlib import sha256
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -31,7 +32,7 @@ def check(stage):
         "f15_update.c", "f15_update.h", "f15_dispatch.c", "f15_dispatch.h", "f15_pilot.c", "f15_pilot.h", "f15_background.c", "f15_background.h",
         "f15_instruction_reader.c", "f15_instruction_reader.h")
     files = {"src/" + name for name in portable}
-    files.update({"tools/arm_profile.py", "tests/provider_abi.cpp", "tests/card_caller.c", "tests/background.c", "tests/dispatch.c", "tests/instruction_reader.c",
+    files.update({"tools/arm_profile.py", "tests/provider_abi.cpp", "tests/provider_layout.h", "tests/turn_pixels.py", "tests/card_caller.c", "tests/background.c", "tests/dispatch.c", "tests/instruction_reader.c",
                   "tests/instruction_drawing.h", "tests/dispatch_arm.c", "tests/update.c"})
     files.update(f"vendor/{component}/{name}" for component in ("f15", "ftojke") for name in ("NOTICE", "LICENSE"))
     for path in files | {"tests/background_kit.mk", "docs/BACKGROUND_KIT.md", "docs/PILOT.md"}:
@@ -68,6 +69,12 @@ def check(stage):
         archive.extractall(extracted)
 
     kit = extracted / "f15-background"
+    matches = runpy.run_path(str(kit / "tests/turn_pixels.py"))["matches"]
+    pattern = b"\x00\x40\x80\xff" * 7
+    with patch.dict(matches.__globals__, SIZE=len(pattern), DIGEST=sha256(pattern).hexdigest()):
+        assert matches(BytesIO(pattern))
+        for bad in (b"", pattern[:-1], pattern + b"\0", b"!" + pattern[1:]):
+            assert not matches(BytesIO(bad))
     assert (kit / "SHA256SUMS").read_text() == "".join(
         f"{sha256((kit / name).read_bytes()).hexdigest()}  {name}\n" for name in sorted(names - {"SHA256SUMS"}))
     origins = json.loads((ROOT / "vendor/origins.json").read_text())
@@ -81,10 +88,11 @@ def check(stage):
     subprocess.run(["make", "-s", "check-turn-clients", "check-background"], cwd=kit, check=True,
                    env=TURN["build_environment"]())
     # A host compiler must never satisfy the optional QNX target.
-    host = subprocess.run(["make", "-s", "qnx-link-check"], cwd=kit, capture_output=True,
-                          env=TURN["build_environment"](), text=True)
-    assert host.returncode and "F15 requires a configured QNX Neutrino compiler" in host.stderr
-    assert not (kit / "build-qnx").exists()
+    for goal in ("qnx-object-check", "qnx-link-check"):
+        host = subprocess.run(["make", "-s", goal, "DEPFLAGS="], cwd=kit, capture_output=True,
+                              env=TURN["build_environment"](), text=True)
+        assert host.returncode and "F15 requires a configured QNX Neutrino compiler" in host.stderr
+        assert not (kit / "build-qnx").exists() and not list(kit.glob("f15-probe.*"))
     TURN["inspect"](kit / "build/libf15_turns.a")
     TURN["inspect"](kit / "build/libf15_background.a", background=True)
     TURN["inspect"](kit / "build/libf15_update.a", update=True)

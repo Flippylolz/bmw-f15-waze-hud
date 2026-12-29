@@ -23,7 +23,11 @@ shasum -a 256 -c SHA256SUMS
 make check-turn-clients check-background
 ```
 
-On Linux, `sha256sum -c SHA256SUMS` works too. Two clients exercise explicit turns from C99 and C++98 using the C linker. Four further C99 clients exercise the subscription, instruction reader, display handoff and independent update selector. The commands return zero when every assertion passes. Use `make background-lib update-lib` to build the libraries alone. Use a fresh directory when changing toolchains.
+On Linux, `sha256sum -c SHA256SUMS` works too. Two clients exercise explicit turns from C99 and C++98 using the C linker. Four further C99 clients exercise the subscription, instruction reader, display handoff and independent update selector. The seventh client checks the C++98 callback interface through all three libraries. The commands return zero when every assertion passes. Use `make background-lib update-lib` to build the libraries alone. Use a fresh directory when changing toolchains.
+
+### Compare every turn pixel
+
+After building **on a compatible host**, run `make check-pixels` with Python 3.9 or later. Each client streams 6,000 synthetic 286 × 150 BGRA images to a local verifier. The sequence covers left, right, U-turn left and U-turn right, each from 1 to 1,500 metres. The expected length is 1,029,600,000 bytes per client. The reference digest in `tests/turn_pixels.py` comes from the full renderer. An incomplete stream, an extra byte, a changed pixel or an unsuccessful exit fails the check. No image files are created. Never run this target on cross-built clients on the build host.
 
 ## Keep the extension off through an update
 
@@ -55,13 +59,18 @@ The service must enforce cancellation and original expiry even if this caller cr
 
 ## Check a provider toolchain
 
-A specialist with a licensed, appropriately configured QNX Neutrino toolchain can run a **link-only** check from the extracted kit. Supply the actual provider compiler and archiver commands, including their target selection. The defaults assume GCC-style flags.
+A specialist with a licensed, appropriately configured QNX Neutrino toolchain can compile objects alone or check the full link from the extracted kit. Supply the actual provider compiler and archiver commands, including their target selection. The defaults assume GCC-style flags.
 
 ```sh
-make qnx-link-check CC="$PROVIDER_CC" CXX="$PROVIDER_CXX" AR="$PROVIDER_AR"
+make qnx-object-check D=objects CC="$PROVIDER_CC" CXX="$PROVIDER_CXX" AR="$PROVIDER_AR"
+make qnx-link-check D=linked CC="$PROVIDER_CC" CXX="$PROVIDER_CXX" AR="$PROVIDER_AR"
 ```
 
-Use Python 3.9 or later for the metadata checks. Run in a fresh directory. `tests/dispatch_arm.c` checks C99 and C++98 layout for the 32-bit little-endian Arm interface, including the 343,808-byte dispatch object. Both compilers must identify [QNX Neutrino](https://www.qnx.com/developers/docs/6.5.0SP1.update/com.qnx.doc.neutrino_prog/devel.html). Use the provider's equivalent strict floating point option via `FP_FLAGS` if required. The check links seven generated clients into `build-qnx` and never runs them. The C++98 callback client links all three libraries with the C linker. The build checks each object and linked test for Armv7-A, little-endian 32-bit EABI5, base floating-point parameter passing and 32-bit enums and `wchar_t`. Missing or unsupported build attributes, including stripped attributes, leave this profile unconfirmed. `interpreters` counts linked files naming a runtime interpreter. `ldqnx2` counts requests for the [documented QNX loader](https://www.qnx.com/developers/docs/6.6.0.update/com.qnx.doc.neutrino.building/topic/config_Shared_libraries.html). Compare the results with your reference and verify exact CPU features, runtime support, dependencies and authorization separately. No QNX toolchain, signatures or vehicle loader are supplied. The project verified the layout using freestanding Clang and verified refusal of a host compiler. A successful QNX build and hardware acceptance remain outstanding.
+Use Python 3.9 or later for the metadata checks. Choose fresh directory names for each run. Both targets compile small probes with the actual drivers before creating their output directory. `qnx-object-check` inspects all 17 relocatable objects without needing the target link libraries. `qnx-link-check` repeats this and links all seven clients. Neither target executes cross-built code.
+
+Include `tests/provider_layout.h` after the actual platform and application headers in the provider’s C99 and C++98 adapter tests with `F15_REQUIRE_QNX` defined. This checks size, alignment and selected offsets in the presence of the provider’s packing rules. Allocate the 343,808-byte dispatch object at an eight-byte boundary. Keep it at the same address for the whole trial.
+
+Both compilers must identify [QNX Neutrino](https://www.qnx.com/developers/docs/6.5.0SP1.update/com.qnx.doc.neutrino_prog/devel.html). The optional `DEPFLAGS=` suppresses generation of dependency files for drivers that lack `-MMD -MP`. Set `FORCE_CXX=-xc++` for a driver requiring a joined language argument. Use `FP_FLAGS` only for a provider-reviewed strict floating point configuration. Keep warnings and layout checks enabled. Ask the provider for a supported driver wrapper if flags require phase-specific forwarding. The C++98 callback client links all three libraries with the C linker. The build checks each object and linked test for Armv7-A, little-endian 32-bit EABI5, base floating-point parameter passing and 32-bit enums and `wchar_t`. The additional `--d16` filter accepts either no declared floating-point instruction set or VFPv3-D16. It rejects declarations for optional divide, unaligned access or SIMD. Missing or unsupported build attributes, including stripped attributes, leave this profile unconfirmed. `interpreters` counts linked files naming a runtime interpreter. `ldqnx2` counts requests for the [documented QNX loader](https://www.qnx.com/developers/docs/6.6.0.update/com.qnx.doc.neutrino.building/topic/config_Shared_libraries.html). Compare the results with your reference and verify exact CPU features, runtime support, dependencies and authorization separately. No QNX toolchain, signatures or vehicle loader are supplied. The project verified the layout using freestanding Clang and verified refusal of a host compiler. A successful QNX build and hardware acceptance remain outstanding.
 
 ## Lower-level subscription tests
 
