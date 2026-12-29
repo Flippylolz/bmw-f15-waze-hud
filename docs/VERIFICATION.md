@@ -159,6 +159,20 @@ Each execution starts 500 child processes. The fixture exits immediately at 102 
 
 This is a serialized, single-writer process test. Its raw records share one test ABI. A committed marker alone cannot prove final readback, grant a new trial or establish recovery after power loss. A real provider still owns durable storage, independent permissions, startup and the verified return to the original system.
 
+### Load and release each library
+
+Run this optional test from the matching reviewed repository checkout or a trusted extraction of the matching Arm kit. Use the same absolute paths and independent full ZIP digest as the process exit test.
+
+```sh
+python3 -I -B tests/loader_cycle.py "$EXTRACTED_ARM_KIT" "$ARM_KIT_SHA256" --armel "$LOCAL_ARMEL_ROOT"
+```
+
+With no mode selected, this checks the kit and links a test caller that has no dependency on either optional library. CI exercises this path, rejects a bad digest and a separately valid kit with different test sources, and checks compiler input isolation. The test rebuilds the exact archive bytes in memory and checks every declared source against the trusted test harness. It compiles from a private copy of the matching headers, [dispatch fixture](../tests/dispatch.c) and [loader client](../tests/loader_cycle.c). The build uses a private snapshot with isolated includes.
+
+With `--armel`, the local unprivileged Linux test first starts in a scratch filesystem missing both libraries. It verifies both opens fail. In a second filesystem with both files present it repeats six synthetic handovers six times inside one process. It covers populated and empty previous slots with either a successful response or a lost first or final acknowledgement. Each cycle exercises dispatch, drops the call table, closes guidance, restores through a separately opened recovery library and reopens recovery to reject the stale request. The simulated owner must receive and deny the first read before granting separate permission. Selection stays off throughout.
+
+The fixture verifies the source library for each function. It confirms the loader can see a resident module 108 times, balances those references, then checks the loader reports both modules absent after each of 108 lifecycle closes. The [QNX provider mode](ARM.md#test-a-client-that-starts-with-neither-library) is designed to link the equivalent client on a licensed host. CI inspects the actual command plan, verifies generated metadata and uses a test double to exercise output handling. This tests the Linux loader and an in-memory selector. A close cannot prove physical memory reclamation, QNX behaviour, power-loss safety or recovery of an unbootable system. The separate process test covers recovery with guidance missing from disk.
+
 ## ARM compatibility
 
 CI checks caller layout and [24 compiler configurations, four packing cases, ten instruction profiles and twelve divide settings](../tests/arm_compilers.py) with Clang and links seventeen static test executables for the ARMv7 hard-float Linux ABI with musl. All inputs are generated. None of the executables belongs in a release package.

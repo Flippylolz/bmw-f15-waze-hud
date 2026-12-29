@@ -69,8 +69,9 @@ def run():
         env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "TMPDIR") if k in os.environ}
         for step, code in (("interrupt", STOP), ("restore and delete", REOPEN), ("restart", VERIFY)):
             target.write_text(html.replace("</script>", COMMON + code + "</script>"), encoding="utf-8")
+            print("Chrome recovery step " + step, flush=True)
             result = subprocess.run(
-                [chrome, "--headless", "--disable-background-networking", "--disable-component-update",
+                [chrome, "--headless", "--disable-gpu", "--disable-background-networking", "--disable-component-update",
                  "--disable-sync", "--no-first-run", "--no-default-browser-check",
                  "--user-data-dir=" + str(folder / "profile"), "--virtual-time-budget=1200",
                  "--dump-dom", target.as_uri()],

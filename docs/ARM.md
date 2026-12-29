@@ -94,6 +94,23 @@ A dry run prints recipes. It makes no claim about the target or digests. Remove 
 
 The release tests check both command layouts with GNU Make. They have not run a QNX compiler, linker or loader. The separate object and static checks still require an appropriate archiver and a provider-reviewed `FP_FLAGS` value. Legacy compilers may reject contraction flags. The shared and recovery probes compile no floating-point renderer and do not use `FP_FLAGS`.
 
+### Test a client that starts with neither library
+
+This test answers a question that a normally linked caller cannot. Can a fresh lab process start when both optional files are absent, open guidance only on demand, release it and open recovery independently?
+
+Use the **matching** reviewed extraction. Verify its entire ZIP against an independently trusted SHA-256 before running any tool in it. The two test files and compiler inputs are covered by that digest. Earlier kits without this caller require their original checks. Run the following in the root of `f15-arm-bench`. The first command only prints the two compiler invocations. The second requires a configured, licensed SDK for `gcc_ntoarmv7le` and a new absolute output filename in a trusted, existing directory outside the kit.
+
+```sh
+python3 -I -B tests/loader_cycle.py . "$ARM_KIT_SHA256" --qnx-plan
+python3 -I -B tests/loader_cycle.py . "$ARM_KIT_SHA256" --qnx-link "$LAB_CLIENT_OUTPUT"
+```
+
+The test uses the [QNX feature macro](https://www.qnx.com/developers/docs/6.5.0SP1.update/com.qnx.doc.neutrino_prog/devel.html) and the [dynamic C runtime](https://www.qnx.com/developers/docs/6.5.0SP1.update/com.qnx.doc.neutrino_lib_ref/d/dlopen.html). The compiler must declare the expected target, layouts and Arm profile. The linked test must declare the QNX interpreter and only `libc.so.3`. It must reference all five loader functions with no direct F15 imports or embedded library search directory. The output is saved as **non-executable link evidence** with a readback hash. No target is contacted. The Linux equivalent uses Zig and an optional trusted Arm Linux sysroot.
+
+Only a provider controlling an isolated, unprivileged bench can qualify the resulting client. Require a private, read-only test directory below the filesystem root. Verify all hashes independently, including the test client. The C program checks loader behavior and symbol origin. It cannot authenticate files on disk. A clean process with the `empty` argument must report `EMPTY_ROOT_PASS` with neither file present. For the second process, supply the verified pair at their original relative names under `lib/`. Use no arguments. Require `LIFECYCLE_PASS` with 36 dispatch suites, 36 restores, 36 denials, 36 stale refusals, 108 positive residency probes and 108 lifecycle close checks. Each probe balances its own additional reference.
+
+An unsupported loader behavior, missing symbol, retained object or failed check means the test is inconclusive for that host. Keep the optional extension off. Even a successful test concerns the isolated process. It cannot establish physical memory reclamation, live CarPlay access or recovery after power loss. QNX execution remains unverified.
+
 ## What remains on the target
 
 A matching QNX bench must establish that both artifacts can be loaded independently, the caller layouts agree, a separate Waze source is fresh behind other apps, the display owner honors factory priority and expiry, and the previous selection survives a failed update and restart. Preserve BMW speed, road signs, warnings, camera, media controls, navigation and all factory menu rows. Suppress optional guidance whenever ownership or safety is uncertain.

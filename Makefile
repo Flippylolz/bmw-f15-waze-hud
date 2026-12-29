@@ -369,8 +369,8 @@ $(D)/fixturegen $(D)/fixture_faults:
 	@$(CC) $(COMMON) $^ -framework CoreGraphics -framework CoreText -framework CoreFoundation -o $@
 ci: ci-macos preview-browser
 ci-macos:
-	@$(MAKE) check-arm check-freestanding
-	@$(MAKE) check-arm-link
+	# Independent objects and subdirectories. Keep process and timing trials serial.
+	@$(MAKE) -j 4 check-arm check-freestanding check-arm-link $(D)/pilot_process $(D)/update_process
 	@$(MAKE) check-pilot-process check-update-process
 	@$(MAKE) -j 4 D=build-memory SAN=1 verify receiver window-test
 	@$(MAKE) -j 4 D=build-memory SAN=1 receiver-test

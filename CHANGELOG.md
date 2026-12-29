@@ -2,6 +2,8 @@
 
 ## Standalone Arm libraries · 2026-12-29
 
+- Exercise [independent loading and unloading](docs/VERIFICATION.md#load-and-release-each-library) from an isolated Arm Linux test caller. Check the exact source revision and require a separate recovery decision after guidance closes. Include the same client in the Arm kit and support a [QNX link check](docs/ARM.md#test-a-client-that-starts-with-neither-library) without either F15 library on the link line.
+- Parallelize independent build and coverage tasks. Keep the live pipe suite serial, pace 14 frames against one clock and report relative observation ages on failure. Keep the same deadlines and 100% gates.
 - Bound the [Mac handback reply](docs/RECEIVER.md#timing-output-and-failures) from the end of decoder shutdown, keeping the original event expiry. Distinguish failed picture and handback I/O in [synthetic test reports](docs/BENCH_INSTALL.md#if-playback-stops).
 - Build the [guidance and recovery pair](docs/ARM.md) with Clang and LLD. Generate distance lettering on the host. Require exact public functions, 4 KiB segment alignment and no runtime imports or relocations.
 - Rebuild the [Arm bench ZIP](docs/ARM.md#build-and-verify) in isolation. Keep the standard kit source-only. Reject replaced, swapped and extra payloads, even with recalculated internal checksums.

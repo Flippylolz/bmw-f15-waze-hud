@@ -18,7 +18,7 @@ INPUTS = {
             "f15_card_private.h", "f15_turn.hpp", "f15_card_distance.hpp", "f15_turn_rows.hpp",
             "f15_metric.hpp", "f15_bytes.c", "f15_card.h", "f15_provider.h", "f15_receiver_reader.h", "f15_receiver_writer.h"),
     "tools": ("arm_profile.py", "arm_library.py", "arm_clients.py", "arm_pair.py"),
-    "tests": ("update.c", "provider_abi.cpp", "provider_layout.h", "turn_pixels.py", "dispatch_arm.c",
+    "tests": ("loader_cycle.c", "loader_cycle.py", "update.c", "provider_abi.cpp", "provider_layout.h", "turn_pixels.py", "dispatch_arm.c",
               "card_caller.c", "background.c", "dispatch.c", "instruction_reader.c", "instruction_drawing.h",
               "freestanding.mk", "bytes.c", "metric_atlas.cpp", "arm_library.py", "arm_clients.py", "portable_run.py",
               "portable_restore.c", "portable_host.c", "portable_handoff.c", "portable_pixels.c", "portable_pixels.py"),
@@ -65,7 +65,7 @@ def read_entry(folder, name):
     return local(path)
 
 
-def verify(folder, digest):
+def verified_snapshot(folder, digest):
     """Use only the declared sources and the two products. Do not follow links."""
     require(len(digest) == 64)
     folder = folder.absolute()
@@ -91,7 +91,11 @@ def verify(folder, digest):
     with ZipFile(BytesIO(data)) as archive:
         for name in ("SHA256SUMS", "QUALIFICATION.json"):
             require(read_entry(folder, name) == archive.read("f15-arm-bench/" + name))
-    return products
+    return files, products
+
+
+def verify(folder, digest):
+    return verified_snapshot(folder, digest)[1]
 
 
 def recovery(folder, digest):

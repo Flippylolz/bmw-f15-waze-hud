@@ -15,7 +15,7 @@ PROVIDER = DISPATCH + RESTORE + ("update_matches", "update_select_confirmed")
 ROLES = ("provider_abi", "dispatch", "portable_restore")
 
 
-def fixture(functions, qnx, extra=(), *, library=None):
+def fixture(functions, qnx, extra=(), *, library=None, lifecycle=False):
     data = bytearray(1280)
     base = 4096
     attributes = bytes([6, 10, 7, 65, 18, 4, 26, 2, 10, 4, 34, 0])
@@ -26,6 +26,8 @@ def fixture(functions, qnx, extra=(), *, library=None):
     libc = b"libc.so.3" if qnx else b"libc.so.6"
     names = b"\0" + library + b"\0" + libc + b"\0"
     symbols = [b"f15_" + name.encode("ascii") for name in functions] + [b"abort"]
+    if lifecycle:
+        symbols.extend([b"dlopen", b"dlclose", b"dlsym", b"dlerror", b"dladdr"])
     for i, name in enumerate(symbols, 1):
         struct.pack_into("<IIIBBH", data, 704 + i*16, len(names), 0, 0, 0x12, 0, 0)
         struct.pack_into("<H", data, 896 + i*2, 1)
@@ -38,6 +40,8 @@ def fixture(functions, qnx, extra=(), *, library=None):
 
     records = [(1, 1), (1, len(library) + 2), (5, base + 448), (10, len(names)),
                (6, base + 704), (11, 16), (2, 8 * len(symbols)), (23, base + 928), (20, 17)]
+    if lifecycle:
+        records = records[1:]
     if not qnx:
         records.append((0x6ffffff0, base + 896))
         struct.pack_into("<II", data, 1152, 1, len(symbols)+1)
@@ -95,6 +99,18 @@ def tests():
     for mode, samples in ((False, linux), (True, qnx)):
         for role, sample in zip(ROLES, samples):
             check(sample, role, qnx=mode)
+        dynamic = fixture((), mode, lifecycle=True)
+        check(dynamic, "lifecycle", qnx=mode)
+        for bad in (samples[0], fixture(RESTORE, mode, lifecycle=True),
+                    fixture((), mode, [(1, 1)], lifecycle=True),
+                    fixture((), mode, [(29, 1)], lifecycle=True),
+                    dynamic.replace(b"dlclose", b"dlother"),
+                    dynamic.replace(b"libc.so.", b"libz.so.")):
+            try:
+                check(bad, "lifecycle", qnx=mode)
+            except CODE["PROFILE"]["Unconfirmed"]:
+                continue
+            raise AssertionError("Unexpected loader dependencies or missing entry point")
         flag = "--qnx" if mode else "--linux"
         restore = samples[2]
         assert CODE["check_restore"](restore, qnx=mode) is None

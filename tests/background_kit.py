@@ -1,6 +1,7 @@
 """Verify the ZIP against an independent inventory, then test only extracted inputs."""
+from contextlib import redirect_stdout
 from hashlib import sha256
-from io import BytesIO
+from io import BytesIO, StringIO
 import json
 import os
 from pathlib import Path
@@ -135,6 +136,83 @@ def check_extracted(folder, digest, guidance, recovery):
     print("Trusted kit checked against extracted and staged bytes. Standalone recovery linked without guidance.")
 
 
+def check_provider_link(stage, folder, digest, clean):
+    # Exercise the extracted script's command plan, then test only metadata
+    # and publication with a mock compiler. No QNX tool or program runs here.
+    caller = [sys.executable, "-I", "-B", "tests/loader_cycle.py", ".", digest]
+    dry = subprocess.check_output(caller + ["--qnx-plan"], cwd=folder, env=clean, text=True)
+    _, compile_cmd, link_cmd = dry.splitlines()
+    assert compile_cmd.split()[:2] == ["qcc", "-Vgcc_ntoarmv7le"]
+    assert {"-Wc,-std=c99", "-DF15_REQUIRE_QNX", "-DF15_REQUIRE_D16", "-D_QNX_SOURCE"} <= set(compile_cmd.split())
+    assert link_cmd == "qcc -Vgcc_ntoarmv7le client.o -o lifecycle"
+    assert "-ldl" not in dry and ".so" not in dry and "__QNXNTO__" not in dry
+    work, output = stage / "provider", stage / "caller"
+    work.mkdir()
+    module = runpy.run_path(str(ROOT / "tests/loader_cycle.py"))
+    link = module["provider"]
+    with patch.dict(os.environ, {}, clear=True):
+        refuse("absolute", link, work, Path("relative"))
+        refuse("QNX SDK", link, work, output)
+    profiles = runpy.run_path(str(ROOT / "tests/arm_profile.py"))
+    sample = runpy.run_path(str(ROOT / "tests/arm_clients.py"))["fixture"]
+    obj = profiles["elf"](kind=1, tags=profiles["PROFILE"])
+    image = sample((), True, lifecycle=True)
+    calls = []
+
+    def synthetic(args, *, check, cwd, env):
+        assert check and cwd == work and "CPATH" not in env
+        calls.append(" ".join(args))
+        assert calls[-1] == (compile_cmd if len(calls) == 1 else link_cmd)
+        (cwd / args[-1]).write_bytes(obj if len(calls) == 1 else image)
+
+    with patch.dict(os.environ, QNX_HOST="fixture", QNX_TARGET="fixture", CPATH="exclude"), \
+            patch.object(subprocess, "run", synthetic), redirect_stdout(StringIO()):
+        link(work, output)
+        refuse("absolute", link, work, output)
+    assert calls == [compile_cmd, link_cmd] and output.read_bytes() == image
+    assert not output.stat().st_mode & 0o111
+
+
+def check_loader(stage, folder, digest, records):
+    caller = [sys.executable, "-I", "-B", ROOT / "tests/loader_cycle.py"]
+    clean = TURN["build_environment"]()
+    bad = subprocess.run(caller + [folder, "0" * 64], env=clean, capture_output=True)
+    assert bad.returncode and b"does not match" in bad.stderr and not bad.stdout
+
+    check_provider_link(stage, folder, digest, clean)
+
+    # Valid external digest, valid product metadata, different consumer inputs.
+    # This checkout must never silently combine those two revisions.
+    files = KIT["inputs"](ROOT)
+    files["tests/dispatch.c"] += b"\n/* alternate test revision */\n"
+    pair = KIT["PAIR"]
+    alternate = pair["bench_bytes"](files, {name: records[name] for name in pair["PRODUCTS"]})
+    changed = stage / "alternate"
+    with ZipFile(BytesIO(alternate)) as z:
+        z.extractall(changed)
+    other = changed / "f15-arm-bench"
+    pin = sha256(alternate).hexdigest()
+    pair["verify"](other, pin)
+    mismatch = subprocess.run(caller + [other, pin], env=clean, capture_output=True)
+    assert mismatch.returncode and b"sources differ" in mismatch.stderr and not mismatch.stdout
+
+    # Neither a neighbouring file nor ambient compiler paths may supply headers.
+    checkout = stage / "reviewed"
+    paths = {f"{folder}/{item}" for folder, names in pair["INPUTS"].items() for item in names}
+    for name in paths:
+        copy = checkout / name
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / name, copy)
+    (checkout / "tests/f15_dispatch.h").write_text("#error unreviewed adjacent header\n")
+    caller = [sys.executable, "-I", "-B", checkout / "tests/loader_cycle.py"]
+    stray = stage / "stray"
+    stray.mkdir()
+    for name in ("dispatch.c", "stdio.h"):
+        (stray / name).write_text("#error outside the reviewed snapshot\n")
+    env = dict(clean, CPATH=str(stray), C_INCLUDE_PATH=str(stray))
+    subprocess.run(caller + [folder, digest], cwd=stray, check=True, env=env)
+
+
 def check_arm(stage, names, source_digest):
     prefix = "f15-arm-bench/"
     guidance, recovery = "lib/libf15_guidance.so.1", "lib/libf15_restore.so.1"
@@ -178,6 +256,7 @@ def check_arm(stage, names, source_digest):
     bad = subprocess.run(exits + ["0" * 64], capture_output=True, env=TURN["build_environment"]())
     assert bad.returncode and b"do not match" in bad.stderr and not bad.stdout
     subprocess.run(exits + [digest], check=True, env=TURN["build_environment"]())
+    check_loader(stage, folder, digest, records)
     check_extracted(folder, digest, guidance, recovery)
     for change in ("replace", "swap", "extra"):
         altered = records.copy()
@@ -200,6 +279,7 @@ def check(stage):
     files = {"src/" + name for name in portable}
     files.update({"tools/arm_profile.py", "tests/provider_abi.cpp", "tests/provider_layout.h", "tests/turn_pixels.py", "tests/card_caller.c", "tests/background.c", "tests/dispatch.c", "tests/instruction_reader.c",
                   "tests/instruction_drawing.h", "tests/dispatch_arm.c", "tests/update.c"})
+    files.update({"tests/loader_cycle.c", "tests/loader_cycle.py"})
     files.update({"tools/arm_pair.py", "tools/arm_clients.py", "tests/arm_clients.py", "tools/arm_library.py", "tests/freestanding.mk", "tests/metric_atlas.cpp",
                   "tests/arm_library.py", "tests/bytes.c", "tests/freestanding/string.h",
                   "tests/freestanding/restore.map", "tests/freestanding/exports.map",

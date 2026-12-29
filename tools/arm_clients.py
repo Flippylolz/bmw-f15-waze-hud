@@ -1,4 +1,4 @@
-"""Verify the dynamic links of our three bench callers. Never load a target image."""
+"""Verify the dynamic links of the Arm bench callers. Never load a target image."""
 from pathlib import Path
 import runpy
 import struct
@@ -14,6 +14,7 @@ CLIENTS = {
     "dispatch": (GUIDANCE, {name for name in GUIDANCE.exports if name.startswith(b"f15_dispatch_")}),
     "portable_restore": (RESTORE, RESTORE.exports),
 }
+LOADER_API = {b"dlopen", b"dlclose", b"dlsym", b"dlerror", b"dladdr"}
 # The C linker supplies the interpreter and libc. Unknown search, filter,
 # audit and dependency tags must not silently expand this bench profile.
 TAGS = {
@@ -29,8 +30,9 @@ def only(rows, kind):
 
 
 def check(data, role, *, qnx):
-    require(isinstance(qnx, bool) and role in CLIENTS)
-    product, expected = CLIENTS[role]
+    lifecycle = role == "lifecycle"
+    require(isinstance(qnx, bool) and (lifecycle or role in CLIENTS))
+    product, expected = (None, LOADER_API) if lifecycle else CLIENTS[role]
     if qnx:
         require(PROFILE["check"](data, relocatable=False, d16=True) == (1, 1))
         loader, libc = b"/usr/lib/ldqnx.so.2\0", b"libc.so.3"
@@ -68,7 +70,7 @@ def check(data, role, *, qnx):
     require(all(row == (0, 0) for row in records[null:]))
     needed = [value for tag, value in records[:null] if tag == 1]
     tags = {tag: value for tag, value in records[:null] if tag != 1}
-    require(len(needed) == 2 and len(tags) + 2 == null)
+    require(len(needed) == (1 if lifecycle else 2) and len(tags) + len(needed) == null)
     require({2, 5, 6, 10, 11, 20, 23} <= tags.keys() <= TAGS)
 
     # Cross-check the section sizes and offsets against the loadable tables.
@@ -80,7 +82,8 @@ def check(data, role, *, qnx):
     require(strings.addr == tags.get(5) and strings.start == position(strings.addr, strings.size))
     names = data[strings.start:strings.start + strings.size]
     require(names[0] == names[-1] == 0)
-    require({LIBRARY["string"](names, i) for i in needed} == {product.soname, libc})
+    dependencies = {libc} if lifecycle else {product.soname, libc}
+    require({LIBRARY["string"](names, i) for i in needed} == dependencies)
 
     table = data[symbols.start:symbols.start + symbols.size]
     require(table[:16] == bytes(16) and len(table) % 16 == 0)
@@ -93,13 +96,13 @@ def check(data, role, *, qnx):
     imports = {}
     for i, (offset, _, _, info, other, section) in enumerate(struct.iter_unpack("<IIIBBH", table)):
         name = LIBRARY["string"](names, offset)
-        if name.startswith(b"f15_"):
+        if name.startswith(b"f15_") or (lifecycle and name in LOADER_API):
             require(name not in imports and (info, other, section) == (0x12, 0, 0))  # GLOBAL FUNC UND
-            require(versions is None or versions[i] == 1)  # Unversioned F15 API
+            require(lifecycle or versions is None or versions[i] == 1)  # Unversioned F15 API
             imports[name] = i
     require(imports.keys() == expected)
 
-    # A name alone is insufficient. Every F15 function needs a distinct
+    # A name alone is insufficient. Every required function needs a distinct
     # ARM jump slot in the loader's actual DT_JMPREL table.
     require(tags.get(20) == 17 and tags.get(2, 0) % 8 == 0)  # DT_PLTREL == DT_REL
     size = tags[2]
