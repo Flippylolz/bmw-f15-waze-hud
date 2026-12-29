@@ -21,6 +21,13 @@ typedef struct {
     uint8_t fallback[32];       /* retained previous slot for this selection */
 } f15_update_marker;
 
+/* Mechanical precondition for preparing a new review. This leaves room for
+   checking, selection and a possible rollback. It never grants authority. */
+static inline int f15_update_reviewable(const f15_update_marker *m) {
+    return m && m->revision && m->revision <= (uint64_t)-1 - 3u && m->held_off == 1 &&
+           (m->phase == F15_UPDATE_STABLE || m->phase == F15_UPDATE_RESTORED);
+}
+
 typedef struct {
     f15_update_marker before;   /* exact prior selector, including version and suspension */
     uint8_t candidate[32];      /* SHA-256 of the separately verified, inactive package */

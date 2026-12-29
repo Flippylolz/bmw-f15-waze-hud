@@ -4,7 +4,7 @@ Build and exercise an offline reader and turn renderer with generated examples. 
 
 ## Create and verify the ZIP
 
-In the full repository, run `make background-kit`. It audits the pinned files and writes `build/f15-background-<digest>.zip`, where the filename uses the first 16 hexadecimal digits of the printed SHA-256. It compiles nothing. `make check-background-kit` tests reproducibility, changed and unexpected files, the three libraries and all six clients.
+In the full repository, run `make background-kit`. It audits the pinned files and writes `build/f15-background-<digest>.zip`, where the filename uses the first 16 hexadecimal digits of the printed SHA-256. It compiles nothing. `make check-background-kit` tests reproducibility, changed and unexpected files, the three libraries and all seven clients.
 
 Before extracting a received ZIP, use the matching trusted checkout to compare its entire contents, including member names and permissions. Replace the filename below with the actual path.
 
@@ -32,7 +32,7 @@ The independent `libf15_update.a` library implements selection and withdrawal fo
 Use `src/f15_update.h` and the small client in `tests/update.c`. The provider pins the prior selector revision, prior package, candidate package and SHA-256 of the reviewed change list. A zero prior package represents an empty slot. Each operator request needs a fresh review identity. The selector never loads an application.
 
 1. `f15_update_select` checks the suspended baseline. The provider must independently authenticate the entire plan, including all of the before-state, before every change. It must compare the complete expected marker and commit the new marker atomically. Retain the prior package. The new marker is initially `CHECKING`.
-2. The selector rechecks readiness after the first and final switches. A failed dependency check requests a guarded return to the exact previous selection. A confirmed, ready package returns `F15_UPDATE_HELD`. Guidance stays **off**. A separate supervised trial is still required.
+2. `f15_update_reviewable` checks the marker phase, suspension and remaining revision capacity. It grants no permissions. The selector rechecks readiness after the first and final switches. A failed dependency check requests a guarded return to the exact previous selection. A confirmed, ready package returns `F15_UPDATE_HELD`. Guidance stays **off**. A separate supervised trial is still required.
 3. Stop on `F15_UPDATE_UNKNOWN`. Do not retry or continue on restart. Have the independent host read back the durable marker. A lost acknowledgement can mean a successful change. Never overwrite another revision, including a newer change with the same package.
 4. `f15_update_restore` requires a separate authorized request and an exact pending or completed marker. It can select the previous package even if the candidate is unavailable. `F15_UPDATE_BACK` means the previous selection and its readiness were verified at that moment. `F15_UPDATE_BLOCKED` means this call requested no change. Inspect any unresolved state separately.
 
@@ -61,7 +61,7 @@ A specialist with a licensed, appropriately configured QNX Neutrino toolchain ca
 make qnx-link-check CC="$PROVIDER_CC" CXX="$PROVIDER_CXX" AR="$PROVIDER_AR"
 ```
 
-Run in a fresh directory. `tests/dispatch_arm.c` checks C99 and C++98 layout for the 32-bit little-endian Arm interface, including the 343,808-byte dispatch object. Both compilers must identify [QNX Neutrino](https://www.qnx.com/developers/docs/6.5.0SP1.update/com.qnx.doc.neutrino_prog/devel.html). Use the provider's equivalent strict floating point option via `FP_FLAGS` if required. The check links two generated test clients into `build-qnx` and never runs them. No QNX toolchain, signatures or vehicle loader are supplied. The project verified the layout using freestanding Clang and verified refusal of a host compiler. A successful QNX build and hardware acceptance remain outstanding.
+Use Python 3.9 or later for the metadata checks. Run in a fresh directory. `tests/dispatch_arm.c` checks C99 and C++98 layout for the 32-bit little-endian Arm interface, including the 343,808-byte dispatch object. Both compilers must identify [QNX Neutrino](https://www.qnx.com/developers/docs/6.5.0SP1.update/com.qnx.doc.neutrino_prog/devel.html). Use the provider's equivalent strict floating point option via `FP_FLAGS` if required. The check links seven generated clients into `build-qnx` and never runs them. The C++98 callback client links all three libraries with the C linker. The build checks each object and linked test for Armv7-A, little-endian 32-bit EABI5, base floating-point parameter passing and 32-bit enums and `wchar_t`. Missing or unsupported build attributes, including stripped attributes, leave this profile unconfirmed. Verify exact CPU features, runtime support, dependencies and authorization separately. No QNX toolchain, signatures or vehicle loader are supplied. The project verified the layout using freestanding Clang and verified refusal of a host compiler. A successful QNX build and hardware acceptance remain outstanding.
 
 ## Lower-level subscription tests
 

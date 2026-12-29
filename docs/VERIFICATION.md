@@ -48,7 +48,8 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | `make check-arm-background-link` | Statically link four provider tests and both portable turn clients for ARMv7 Linux. |
 | `make check-arm-card-link` | Also link the full renderer with C99 and C++98 clients and the generated Waze flow for ARMv7 Linux. |
 | `make check-arm-link` | Use Zig 0.15.2 to statically link seventeen [ARMv7 Linux test programs](#arm-compatibility), including those nine. |
-| `make check-arm-run` | Optionally run all seventeen programs on a local Docker builder that already supports 32-bit ARM Linux. |
+| `make check-arm-base-link` | Link seven [base calling convention](ARM_PROFILE.md) Linux clients and check their individual object files and final metadata. |
+| `make check-arm-run` | Optionally run all twenty-four programs on a local Docker builder that already supports 32-bit ARM Linux. |
 | `make card` | Build the [single-frame converter](FEATURES.md#2-convert-one-decoded-frame). |
 | `make test` or `make check` | Check linked imports and input hashes. Run suites in a temporary directory, compare all five output hashes and verify converter output. |
 | `make audit` | Reverse the host and Waze reader patches in disposable copies, verify upstream Git blob IDs and local SHA-256 values, then reapply the patches and compare every byte. |
@@ -136,7 +137,7 @@ The time models a [late report on an older F15](https://github.com/Metsavend/nbt
 
 ## ARM compatibility
 
-CI checks caller layout with Clang and links seventeen static test executables for the ARMv7 hard-float Linux ABI with musl. All inputs are generated. None of the executables belongs in a release package.
+CI checks caller layout and [24 compiler configurations](../tests/arm_compilers.py) with Clang and links seventeen static test executables for the ARMv7 hard-float Linux ABI with musl. All inputs are generated. None of the executables belongs in a release package.
 
 - Three link the portable C++14 CarPlay host without exceptions or RTTI to C99 and C++98 clients and the display arbitration test.
 - Four cover the pipe reader, writer, nonblocking provider and [visible banner provider](BANNER_PROVIDER.md). They include cancellation during a partial write, row padding and original picture deadlines.
@@ -145,7 +146,7 @@ CI checks caller layout with Clang and links seventeen static test executables f
 - Two link the [portable archive](PORTABLE_TURNS.md) to C99 and C++98 clients using the C linker. Run `make check-arm-turn-link` for these two alone. The full 6,000-image comparison runs on the host.
 - Four exercise [background guidance](BACKGROUND.md) and the supervised trial, the [separate instruction reader](../tests/instruction_reader.c), [display callbacks](../tests/dispatch.c) and [inactive release selection](../tests/update.c). Test assertions stay enabled in optimized ARM builds.
 
-For optional execution, use a trusted local Docker engine with Buildx and working `linux/arm/v7` support. The selected `default` or `desktop-linux` context must use an existing local Unix socket. Run `make check-arm-run`. Only the seventeen programs enter the build context. The build starts from scratch and runs the tests as an unprivileged user with networking disabled. It leaves local build cache and publishes no image. A missing runtime or unsupported architecture fails the target. No change to Docker is required for the normal CI suite.
+For optional execution, use a trusted local Docker engine with Buildx and working `linux/arm/v7` support. The selected `default` or `desktop-linux` context must use an existing local Unix socket. Run `make check-arm-run`. Only the seventeen hard-float programs and seven additional [base AAPCS clients](ARM_PROFILE.md) enter the build context. The build starts from scratch and runs the tests as an unprivileged user with networking disabled. It leaves local build cache and publishes no image. A missing runtime or unsupported architecture fails the target. No change to Docker is required for the normal CI suite.
 
 An earlier local ARM run passed 789 checks per CarPlay caller, 190 display checks, 259 sender checks, the incremental reader suite and 1,091 host checks including all six C++98 entry lifecycles. That result predates the five card and turn links. The clients exercise the callback boundary with a test decoder. Check the current release report for execution status. Mac VideoToolbox, QNX, target libraries, physical output and an iPhone session each need separate evidence.
 

@@ -1,9 +1,10 @@
 # Change log
 
-## F15 recovery and provider testing · 2026-12-28
+## F15 recovery and provider testing · 2026-12-29
 
 - Compare [proposed file changes](docs/PREFLIGHT.md#compare-proposed-file-changes) with the original archive records. Check a [separate copy](docs/RECOVERY_COPY.md) even when the originals are unavailable.
 - Add an [inactive release selector and supervised display callbacks](docs/BACKGROUND_KIT.md). Test interrupted switches, failed dependencies, competing updates and loss of display priority. Extend both C99 and C++98 ARM checks.
+- Compare [Arm build attributes](docs/ARM_PROFILE.md) from verified archives and generated clients. Exercise C++98 callbacks against all three libraries and keep the Linux calling conventions separate.
 - Document [what a workshop needs to establish](docs/VEHICLE_RECOVERY.md) before using a cable. Vehicle installation remains blocked.
 
 ## Mac upgrade and recovery rehearsal · 2026-12-28

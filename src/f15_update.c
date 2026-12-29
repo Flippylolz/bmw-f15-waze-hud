@@ -12,9 +12,7 @@ int f15_update_same(const f15_update_marker *a, const f15_update_marker *b) {
 
 static int suitable(const f15_update_host *h, const f15_update_plan *p) {
     return h && h->inspect && h->select && h->ready && p &&
-           p->before.revision && p->before.revision <= UINT64_MAX - 3 &&
-           p->before.held_off == 1 &&
-           (p->before.phase == F15_UPDATE_STABLE || p->before.phase == F15_UPDATE_RESTORED) &&
+           f15_update_reviewable(&p->before) &&
            memcmp(p->candidate, absent, 32) && memcmp(p->review, absent, 32) &&
            memcmp(p->candidate, p->before.package, 32) && memcmp(p->review, p->before.review, 32);
 }

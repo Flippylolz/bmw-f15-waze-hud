@@ -79,7 +79,7 @@ Read the result as follows.
 | `compared_bytes` and `distinct_paths` | Bytes counted once per distinct file path. The path total also includes directories, special objects and recorded absences. |
 | `directories`, `metadata_only` and `recorded_absent` | Distinct directories, special objects lacking contents and paths observed absent at capture time. These provide no file bytes. |
 | `multiple_links` and `without_equal_copy` | Regular files reporting more than one link, and the subset without even a second path of equal size and digest. [QNX distinguishes a link count from file identity](https://www.qnx.com/developers/docs/6.6.0.update/com.qnx.doc.neutrino.lib_ref/topic/s/stat_struct.html). The receipts lack device and inode pairs. Identical contents cannot establish a shared file. |
-| `elf_files` and `arm32_le_eabi5` | Files beginning with ELF magic and the subset reporting a little-endian 32-bit Arm executable or shared object with [Arm EABI version 5](https://github.com/ARM-software/abi-aa/blob/main/aaelf32/aaelf32.rst#elf-header). This reads header fields only. OS, CPU variant, calling convention, active software and loader compatibility remain unknown. |
+| `elf_files` and `arm32_le_eabi5` | Files beginning with ELF magic and the subset reporting a little-endian 32-bit Arm executable or shared object with [Arm EABI version 5](https://github.com/ARM-software/abi-aa/blob/main/aaelf32/aaelf32.rst#elf-header). This reads header fields only. For the separate [Arm calling convention check](ARM_PROFILE.md), use the full source checkout. Neither tool identifies the actual CPU, OS, active software or loader compatibility. |
 
 Use the [separate copy tool](RECOVERY_COPY.md) from the matching source checkout to create and check a second private copy.
 

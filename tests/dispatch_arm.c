@@ -9,11 +9,21 @@
 #error "F15 expects a 32-bit little-endian Arm toolchain"
 #endif
 
+#if !defined(__ARM_ARCH_7A__) && !(defined(__ARM_ARCH) && __ARM_ARCH == 7 && \
+    defined(__ARM_ARCH_PROFILE) && __ARM_ARCH_PROFILE == 'A')
+#error "F15 requires an Armv7-A provider build for this profile"
+#endif
+#if defined(__ARM_PCS_VFP)
+#error "F15 expects the base procedure call standard"
+#endif
+
 #define CHECK(name, value) typedef char f15_check_##name[(value) ? 1 : -1]
 #define WIDTH(type, bytes) CHECK(type##_size, sizeof(type) == (bytes))
 #define FIELD(type, field, bytes) CHECK(type##_##field, offsetof(type, field) == (bytes))
 
 CHECK(word, sizeof(size_t) == 4 && sizeof(void *) == 4);
+WIDTH(wchar_t, 4);
+WIDTH(f15_maneuver_direction, 4);
 WIDTH(f15_update_marker, 112);
 FIELD(f15_update_marker, fallback, 80);
 WIDTH(f15_update_plan, 176);

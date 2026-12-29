@@ -37,21 +37,37 @@ $(D)/background $(D)/instruction_reader $(D)/dispatch: $(D)/%: $(D)/%.o $(BACKGR
 check-turn-clients: $(D)/turn_client $(D)/turn_client98
 	$(D)/turn_client
 	$(D)/turn_client98
-$(D)/update: tests/update.c $(UPDATE) | $(D)
-	$(CC) $(COMMON) -std=c99 $(LDFLAGS) $^ -o $@
+$(D)/update.o: tests/update.c | $(D)
+	$(CC) $(COMMON) -std=c99 -c $< -o $@
+$(D)/update: $(D)/update.o $(UPDATE)
+	$(CC) $(LDFLAGS) $^ -o $@
+$(D)/provider_abi.o: tests/provider_abi.cpp | $(D)
+	$(CXX) $(COMMON) $(CPP98) -c $< -o $@
+$(D)/provider_abi: $(D)/provider_abi.o $(BACKGROUND) $(TURNS) $(UPDATE)
+	$(CC) $(LDFLAGS) $^ -lm -o $@
 check-update: $(D)/update
 	$(D)/update
-check-background: check-update $(D)/background $(D)/instruction_reader $(D)/dispatch
+check-background: check-update $(D)/background $(D)/instruction_reader $(D)/dispatch $(D)/provider_abi
 	$(D)/background
 	$(D)/instruction_reader
 	$(D)/dispatch
+	$(D)/provider_abi
 
-# Operator selects licensed compilers and archiver. Never run the output.
-.PHONY: qnx-link-check
+# Use the same flags for the probes, the libraries and their actual clients.
+# No target code executes on the build host.
+CLIENTS = $(addprefix $(D)/,turn_client turn_client98 background instruction_reader dispatch update provider_abi)
+$(D)/layout-c.o: tests/dispatch_arm.c | $(D)
+	$(CC) $(COMMON) -std=c99 $(TARGET_REQUIRED) -c $< -o $@
+$(D)/layout-cpp.o: tests/dispatch_arm.c | $(D)
+	$(CXX) $(COMMON) $(CPP98) $(TARGET_REQUIRED) -x c++ -c $< -o $@
+.PHONY: qnx-link-check arm-link-check
+arm-link-check: $(D)/layout-c.o $(D)/layout-cpp.o $(CLIENTS)
+	python3 -I -B tools/arm_profile.py --objects $(D)/*.o
+	python3 -I -B tools/arm_profile.py --images $(CLIENTS)
 qnx-link-check:
-	$(CC) -Isrc -std=c99 -DF15_REQUIRE_QNX -fsyntax-only tests/dispatch_arm.c
-	$(CXX) -Isrc $(CPP98) -DF15_REQUIRE_QNX -x c++ -fsyntax-only tests/dispatch_arm.c
+	$(CC) $(filter-out -MMD -MP,$(COMMON)) -std=c99 -DF15_REQUIRE_QNX -fsyntax-only tests/dispatch_arm.c
+	$(CXX) $(filter-out -MMD -MP,$(COMMON)) $(CPP98) -DF15_REQUIRE_QNX -x c++ -fsyntax-only tests/dispatch_arm.c
 	mkdir $(D)-qnx
-	$(MAKE) D=$(D)-qnx $(D)-qnx/dispatch $(D)-qnx/update
+	$(MAKE) D=$(D)-qnx TARGET_REQUIRED=-DF15_REQUIRE_QNX arm-link-check
 
 -include $(wildcard $(D)/*.d)

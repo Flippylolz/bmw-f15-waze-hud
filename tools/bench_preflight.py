@@ -311,7 +311,7 @@ def arm_header(stored):
             flags >> 24 == 5 and size == 52)
 
 
-def survey(body, root, scope, records, files, args, *, reader=snapshot):
+def survey(body, root, scope, records, files, args, *, reader=snapshot, inspect_elf=None):
     """Recover each file as a bounded in-memory stream from the transfer and compare it to source."""
     require(args[6:] == ["--survey"] or (len(args) == 10 and args[6] == "--changes"))
     formats = {}
@@ -324,6 +324,8 @@ def survey(body, root, scope, records, files, args, *, reader=snapshot):
                 require(not member.read(1))
             # Descriptive ELF fields only. An architecture match says nothing about the OS or loader.
             if stored[:4] == b"\x7fELF":
+                if inspect_elf is not None and name not in formats:
+                    inspect_elf(stored)
                 formats[name] = arm_header(stored)
 
         proof = originals(args[3:6], scope, records, compare, reader=reader)

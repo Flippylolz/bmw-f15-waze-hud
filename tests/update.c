@@ -54,6 +54,7 @@ static void reset(void) {
 }
 
 static void rejected(void) {
+    assert(!f15_update_reviewable(NULL));
     assert(!f15_update_same(NULL, &db.slot) && !f15_update_same(&db.slot, NULL));
     assert(!f15_update_select(NULL, &plan));
     assert(!f15_update_restore(&host, NULL));
@@ -71,6 +72,7 @@ static void rejected(void) {
         if (i == 8) plan.review[0] = 0;
         if (i == 9) plan.candidate[0] = plan.before.package[0];
         if (i == 10) plan.before.review[0] = 3;
+        assert(f15_update_reviewable(&plan.before) == (i < 3 || i > 6));
         assert(f15_update_select(&bad, &plan) == F15_UPDATE_BLOCKED);
         assert(f15_update_restore(&bad, &plan) == F15_UPDATE_BLOCKED);
         assert(!db.reads && !db.swaps);
@@ -118,6 +120,7 @@ static void lifecycle(void) {
            Neither the stale review nor the earlier restore can move the slot. */
         const f15_update_plan old = plan;
         plan.before = db.slot;
+        assert(f15_update_reviewable(&db.slot));
         assert(f15_update_select(&host, &plan) == F15_UPDATE_BLOCKED);
         plan.review[0] = 4;
         assert(f15_update_select(&host, &plan) == F15_UPDATE_HELD);

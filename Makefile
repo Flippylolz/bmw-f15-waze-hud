@@ -72,6 +72,7 @@ $(D)/host98 $(D)/deck_view $(D)/vehicle_dispatch: $(D)/%: $(D)/tests/%.o $(D)/li
 $(D)/vehicle_guidance: $(D)/tests/vehicle_guidance.o $(D)/libf15_host.a $(D)/libf15_carplay.a
 	@$(CXX) $(COMMON) $^ -o $@
 ARM_CP_FLAGS = --target=armv7-none-eabi -ffreestanding -nostdlib -Oz -Wall -Wextra -Werror -pedantic-errors -Isrc -I$(CH)/include
+ARM_PROFILE_FLAGS = $(ARM_CP_FLAGS) -march=armv7-a -mfloat-abi=soft -fno-short-enums
 check-arm:
 	@mkdir -p $(D)
 	@clang++ -std=c++14 -Wall -Wextra -Werror -pedantic-errors -Isrc --target=armv7-none-eabi \
@@ -81,8 +82,11 @@ check-arm:
 	@echo 'Compiled the independent My Vehicle entry caller for ARMv7.'
 	@clang $(ARM_CP_FLAGS) -std=c99 -c tests/carplay_arm.c -o $(D)/carplay-c-armv7.o
 	@clang++ $(ARM_CP_FLAGS) -std=c++98 -fno-rtti -fno-exceptions -x c++ -c tests/carplay_arm.c -o $(D)/carplay-cpp-armv7.o
-	@clang $(ARM_CP_FLAGS) -std=c99 -c tests/dispatch_arm.c -o $(D)/dispatch-c-armv7.o
-	@clang++ $(ARM_CP_FLAGS) -std=c++98 -fno-rtti -fno-exceptions -x c++ -c tests/dispatch_arm.c -o $(D)/dispatch-cpp-armv7.o
+	@clang $(ARM_PROFILE_FLAGS) -std=c99 -c tests/dispatch_arm.c -o $(D)/dispatch-c-armv7.o
+	@clang++ $(ARM_PROFILE_FLAGS) -std=c++98 -fno-rtti -fno-exceptions -x c++ -c tests/dispatch_arm.c -o $(D)/dispatch-cpp-armv7.o
+	@clang++ $(ARM_PROFILE_FLAGS) -std=c++98 -fno-rtti -fno-exceptions -c tests/provider_abi.cpp -o $(D)/client-armv7.o
+	@python3 -I -B tools/arm_profile.py --objects $(D)/dispatch-c-armv7.o $(D)/dispatch-cpp-armv7.o $(D)/client-armv7.o
+	@python3 -I -B tests/arm_compilers.py
 	@echo 'Checked 32-bit CarPlay and dispatch C99 and C++98 layouts (compile only).'
 $(D)/suite: $(D)/tests/suite.o $(D)/$(CH)/src/render/f15_6wa.o $(D)/libf15_host.a
 	@$(CXX) $(COMMON) $^ -o $@
@@ -438,8 +442,17 @@ check-arm-link: check-arm-card-link
 	@echo 'Linked the read-only My Vehicle C++98 entry with the C host for ARMv7 Linux.'
 	@echo 'Linked C99, C++98 and ownership tests for ARMv7 Linux with musl (no execution).'
 	@echo 'Linked the pipe reader and writer tests for ARMv7 Linux with musl.'
+# A second Linux build exercises base AAPCS. CPU selection is a test fixture.
+.PHONY: check-arm-base-link
+ARM_BASE_FLAGS = -target arm-linux-musleabi -mcpu=cortex_a7
+ARM_BASE_CLIENTS = turn_client turn_client98 background instruction_reader dispatch update provider_abi
+check-arm-base-link:
+	@test "$$($(ZIG) version)" = "0.15.2" || { echo 'The ARM link test requires Zig 0.15.2.'; exit 1; }
+	@$(MAKE) -f tests/background_kit.mk D=$(D)/arm-base CC="$(ZIG) cc $(ARM_BASE_FLAGS)" \
+	    CXX="$(ZIG) c++ $(ARM_BASE_FLAGS)" AR="$(ZIG) ar" \
+	    LDFLAGS="-static -Wl,--no-gc-sections,--no-undefined" arm-link-check
 # Optional local execution. Send just the test executables to a local builder.
-check-arm-run: check-arm-link
+check-arm-run: check-arm-link check-arm-base-link
 	@set -e; context=$$(docker context show); \
 	  case "$$context" in default|desktop-linux) ;; *) echo 'Select a local Docker context.'; exit 1 ;; esac; \
 	  endpoint=$$(docker context inspect "$$context" --format '{{ .Endpoints.docker.Host }}'); \
@@ -447,11 +460,13 @@ check-arm-run: check-arm-link
 	  test -S "$${endpoint#unix://}" || { echo 'No running local Docker socket.'; exit 1; }; \
 	  dir=$$(mktemp -d "$(D)/arm-tests.XXXXXXXX"); \
 	  trap 'for f in "$$dir"/*-arm-linux; do test ! -f "$$f" || unlink "$$f"; done; rmdir "$$dir"' EXIT; \
+	  for name in $(ARM_BASE_CLIENTS); do cp "$(D)/arm-base/$$name" "$$dir/base-$$name-arm-linux"; done; \
 	  cp $(D)/carplay-arm-linux $(D)/carplay98-arm-linux $(D)/arbiter-arm-linux "$$dir/"; \
 	  cp $(D)/card-arm-linux $(D)/card98-arm-linux $(D)/waze-flow-arm-linux $(D)/turn-arm-linux $(D)/turn98-arm-linux "$$dir/"; \
 	  cp $(D)/background-arm-linux $(D)/instruction-reader-arm-linux $(D)/dispatch-arm-linux $(D)/update-arm-linux "$$dir/"; \
 	  cp $(D)/reader-arm-linux $(D)/writer-arm-linux $(D)/provider-arm-linux $(D)/banner-provider-arm-linux $(D)/vehicle-arm-linux "$$dir/"; \
 	  printf '%s\n' 'FROM scratch' 'COPY *-arm-linux /' 'USER 65534:65534' \
+	    $(foreach name,$(ARM_BASE_CLIENTS),'RUN ["/base-$(name)-arm-linux"]') \
 	    'RUN ["/carplay-arm-linux"]' 'RUN ["/carplay98-arm-linux"]' 'RUN ["/arbiter-arm-linux"]' \
 	    'RUN ["/card-arm-linux"]' 'RUN ["/card98-arm-linux"]' 'RUN ["/waze-flow-arm-linux"]' 'RUN ["/turn-arm-linux"]' 'RUN ["/turn98-arm-linux"]' \
 	    'RUN ["/background-arm-linux"]' 'RUN ["/instruction-reader-arm-linux"]' 'RUN ["/dispatch-arm-linux"]' 'RUN ["/update-arm-linux"]' \

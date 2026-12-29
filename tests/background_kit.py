@@ -31,7 +31,7 @@ def check(stage):
         "f15_update.c", "f15_update.h", "f15_dispatch.c", "f15_dispatch.h", "f15_pilot.c", "f15_pilot.h", "f15_background.c", "f15_background.h",
         "f15_instruction_reader.c", "f15_instruction_reader.h")
     files = {"src/" + name for name in portable}
-    files.update({"tests/card_caller.c", "tests/background.c", "tests/dispatch.c", "tests/instruction_reader.c",
+    files.update({"tools/arm_profile.py", "tests/provider_abi.cpp", "tests/card_caller.c", "tests/background.c", "tests/dispatch.c", "tests/instruction_reader.c",
                   "tests/instruction_drawing.h", "tests/dispatch_arm.c", "tests/update.c"})
     files.update(f"vendor/{component}/{name}" for component in ("f15", "ftojke") for name in ("NOTICE", "LICENSE"))
     for path in files | {"tests/background_kit.mk", "docs/BACKGROUND_KIT.md", "docs/PILOT.md"}:
