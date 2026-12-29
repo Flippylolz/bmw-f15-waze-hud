@@ -50,7 +50,7 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | `make check-arm-link` | Use Zig 0.15.2 to statically link seventeen [ARMv7 Linux test programs](#arm-compatibility), including those nine. |
 | `make check-arm-base-link` | Link seven [base calling convention](ARM_PROFILE.md) Linux clients and check their individual object files and final metadata. |
 | `python3 -I -B tests/guest/check.py` | Run the [native restart exercises](GUEST_LAB.md) and negative controls for guest isolation, journals and incomplete reports. |
-| [Arm Linux guest job](GUEST_LAB.md#run-locally) | Verify 21 boots on one disposable disk and [six portable file-sync boots](GUEST_LAB.md#six-more-boots-using-writable-file-sync-only) on another. A separate pinned run is needed to claim results for a particular release. |
+| [Arm Linux guest job](GUEST_LAB.md#run-locally) | Verify 21 boots on one disposable disk and [six portable file-sync boots](GUEST_LAB.md#six-more-boots-using-writable-file-sync-only) on another. A [three-boot disk-full test](GUEST_LAB.md#three-boots-with-no-space-left) requires four real `ENOSPC` failures, persistent start accounting and rollback once space returns. A separate pinned run is needed to claim results for a particular release. |
 | `make check-arm-run` | Optionally run all twenty-four programs on a local Docker builder that already supports 32-bit ARM Linux. |
 | `make card` | Build the [single-frame converter](FEATURES.md#2-convert-one-decoded-frame). |
 | `make test` or `make check` | Check linked imports and input hashes. Run suites in a temporary directory, compare all five output hashes and verify converter output. |

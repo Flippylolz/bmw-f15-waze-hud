@@ -27,7 +27,16 @@ GUIDANCE = "lib/libf15_guidance.so.1"
 RESCUE = "lib/libf15_restore.so.1"
 PYTHON = "usr/bin/python3.11"
 BENCH = ("tools/bench_install.py", "tests/bench_restart.py", "tests/guest/power.py")
+SPACE_INPUTS = ("tools/bench_install.py", "tests/bench_restart.py", "tests/guest/pressure.py")
+SPACE_ERRORS = ("SPACE_FULL_CLOSE", "SPACE_FULL_INSTALL", "SPACE_FULL_START", "SPACE_FULL_ROLLBACK")
+SPACE_STEPS = {"space": ("exhaust", "rollback", "verify")}
+SPACE_FINISH = "SPACE_LAB_PASS enospc=4 ext4=clean reference=unchanged prior=restored os=Linux qnx=untested vehicle_install=blocked"
 BARRIERS = {"copy", "draft", "switch", "reverse"}
+EVIDENCE = {
+    "POWER_COPY_BARRIER": ("CANARY_READBACK_PASS",),
+    "POWER_DRAFT_BARRIER": ("CANARY_UNSYNCED_LOST", "CANARY_UNSYNCED_RETAINED"),
+    "POWER_RESOLVE_PASS": ("OBSERVED_BEFORE", "OBSERVED_INTERRUPTED_BEFORE", "OBSERVED_REQUESTED"),
+}
 FINISH = "GUEST_LAB_PASS ext4=clean reference=unchanged receipts=12 os=Linux qnx=untested vehicle_install=blocked"
 SCRATCH_FINISH = "SCRATCH_LAB_PASS ext4=clean reference=unchanged receipts=12 os=Linux qnx=untested vehicle_install=blocked"
 
@@ -35,6 +44,13 @@ SCRATCH_FINISH = "SCRATCH_LAB_PASS ext4=clean reference=unchanged receipts=12 os
 def require(ok, message):
     if not ok:
         raise RuntimeError(message)
+
+
+def profile(scratch, pressure):
+    require(type(scratch) is bool and type(pressure) is bool and not (scratch and pressure), "invalid profile")
+    if pressure:
+        return SPACE_STEPS, SPACE_FINISH
+    return (SCRATCH_STEPS, SCRATCH_FINISH) if scratch else (STEPS, FINISH)
 
 
 def command(*args):
@@ -106,9 +122,9 @@ def ramdisk(common, supplied, role):
     files = common.copy()
     if role == "storage":
         files["storage-test"] = supplied["storage-test"]
-    elif role == "bench":
+    elif role in ("bench", "space"):
         files.update(python_runtime())
-        files.update({name: supplied[name] for name in BENCH})
+        files.update({name: supplied[name] for name in (SPACE_INPUTS if role == "space" else BENCH)})
     else:
         library = RESCUE if role == "restore" else GUIDANCE
         program = role + "-restart"
@@ -146,7 +162,8 @@ def dirty():
 def serial(process, expected, final, replay):
     """Match complete serial lines in order. Never infer success from a timeout."""
     end = time.monotonic() + 90
-    pending = ["LAB_MOUNTED", expected]
+    failures = SPACE_ERRORS if expected == "SPACE_EXHAUST_PASS" else ()
+    pending = ["LAB_MOUNTED", *failures, expected]
     if not expected.endswith("_BARRIER"):
         pending.append("LAB_UNMOUNTED" if final else "LAB_CUT_READY")
     observed = None
@@ -167,19 +184,20 @@ def serial(process, expected, final, replay):
                 if "EXT4-fs (vda): recovery complete" in line:
                     require(not recovered and pending and pending[0] == "LAB_MOUNTED", "late or duplicate replay")
                     recovered = True
-                if line.startswith("OBSERVED_"):
-                    require(expected == "POWER_RESOLVE_PASS" and pending and pending[0] == expected and not observed and
-                            line in ("OBSERVED_BEFORE", "OBSERVED_INTERRUPTED_BEFORE", "OBSERVED_REQUESTED"),
-                            "unexpected outcome")
+                if line.startswith(("OBSERVED_", "CANARY_")):
+                    require(pending and pending[0] == expected and not observed and
+                            line in EVIDENCE.get(expected, ()), "unexpected outcome")
                     observed = line
-                if line.startswith(("LAB_", "STORAGE_", "BENCH_", "POWER_", "RESTART_", "PILOT_", "SCRATCH_")):
+                if line.startswith(("LAB_", "STORAGE_", "BENCH_", "POWER_", "RESTART_", "PILOT_", "SCRATCH_", "SPACE_")):
                     require(pending and line == pending.pop(0), "unexpected serial marker: " + line[:112])
                 elif "Kernel panic" in line or "Assertion" in line:
                     raise RuntimeError("guest failure: " + line[:112])
         require(recovered == replay, "journal replay did not match previous unclean exit")
-        require(bool(observed) == (expected == "POWER_RESOLVE_PASS"), "missing rename outcome")
+        require(bool(observed) == (expected in EVIDENCE), "missing phase evidence")
         if observed:
             print(observed, flush=True)
+        for failure in failures:
+            print(failure, flush=True)
 
 
 def boot(kernel, suite, phase, replay, scratch=False):
@@ -187,7 +205,7 @@ def boot(kernel, suite, phase, replay, scratch=False):
     suffix = "BARRIER" if phase in BARRIERS else "PASS"
     prefix = "SCRATCH_" if scratch else ""
     expected = prefix + f"{suite}_{phase}_{suffix}".upper()
-    action = (suite + "-" if suite in ("storage", "power") else "") + phase
+    action = (suite + "-" if suite in ("storage", "power", "space") else "") + phase
     argv = ["qemu-system-arm", "-no-user-config", "-nodefaults", "-no-reboot", "-display", "none",
             "-monitor", "none", "-serial", "stdio", "-nic", "none", "-machine", "virt,gic-version=2,highmem=off",
             "-accel", "tcg", "-smp", "1", "-cpu", "cortex-a15", "-m", "256M",
@@ -224,12 +242,50 @@ def pilot_audit(folder, pin):
                     "pilot receipt changed")
 
 
+def space_audit(root):
+    """Check a static bench-restart dump against a known tree independent of guest output."""
+
+    # Sorted ASCII paths including the root, NUL, then D or F + raw SHA-256.
+    # After a reviewed fixture change, recheck the bounds and regenerate with
+    # python3 -I -B tests/guest/space_audit_check.py --fingerprint
+    expected = "554205287672756c7e44dbf0bf0d1ba802dc55e0d8029e0eade8fe1caf7d092e"
+    rows = []
+
+    def collect(path):
+        relative = path.relative_to(root.parent)
+        if len(rows) >= 99 or len(relative.parts) > 4:
+            raise RuntimeError("Unexpected installer tree size")
+        key = relative.as_posix().encode("ascii") + b"\0"
+        info = path.lstat()
+        if stat.S_ISDIR(info.st_mode):
+            rows.append(key + b"D")
+            for child in path.iterdir():
+                collect(child)
+        elif stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and 0 < info.st_size <= 5120:
+            rows.append(key + b"F" + sha256(path.read_bytes()).digest())
+        else:
+            raise RuntimeError("Unexpected installer entry")
+
+    if not isinstance(root, Path) or root.name != "bench-restart":
+        raise RuntimeError("Unexpected installer root")
+    try:
+        collect(root)
+    except (OSError, ValueError) as error:
+        raise RuntimeError("Unreadable installer tree") from error
+    if sha256(b"".join(sorted(rows))).hexdigest() != expected:
+        raise RuntimeError("Installer tree changed")
+
+
 def audit(pin):
     command("e2fsck", "-fn", DISK)
     Path("readback").mkdir()
     command("debugfs", "-R", "rdump /reference readback", DISK)
-    command("debugfs", "-R", "rdump /run/pilot readback", DISK)
-    pilot_audit(Path("readback/pilot"), pin)
+    if pin is None:
+        command("debugfs", "-R", "rdump /run/bench-restart readback", DISK)
+        space_audit(Path("readback/bench-restart"))
+    else:
+        command("debugfs", "-R", "rdump /run/pilot readback", DISK)
+        pilot_audit(Path("readback/pilot"), pin)
 
     def contents(root):
         return {p.name: sha256(p.read_bytes()).digest() for p in (Path(root) / "reference").iterdir()}
@@ -247,10 +303,12 @@ def main():
               **runtime(("ld-linux.so.3", "libc.so.6"))}
     print(command("qemu-system-arm", "--version").splitlines()[0], kernel.name, flush=True)
     footprint(*request["footprint"])
-    scratch = request["scratch"]
-    require(type(scratch) is bool, "missing profile")
+    scratch, pressure = request["scratch"], request["pressure"]
+    steps, finish = profile(scratch, pressure)
+    if pressure:
+        require(set(supplied) == {"init", *SPACE_INPUTS}, "unexpected space test inputs")
     previous = None
-    for suite, phases in (SCRATCH_STEPS if scratch else STEPS).items():
+    for suite, phases in steps.items():
         for phase in phases:
             role = ("select" if phase == "prepare" else "restore") if suite == "restart" else suite
             if role == "power":
@@ -262,8 +320,8 @@ def main():
             boot(kernel, suite, phase, previous is not None, scratch)
             print(f"Verified {suite}/{phase} in {time.monotonic() - began:.1f}s", file=sys.stderr, flush=True)
             previous = role
-    audit(sha256(supplied[GUIDANCE]).digest())
-    print(SCRATCH_FINISH if scratch else FINISH, flush=True)
+    audit(None if pressure else sha256(supplied[GUIDANCE]).digest())
+    print(finish, flush=True)
 
 
 if __name__ == "__main__":

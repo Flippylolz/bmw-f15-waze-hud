@@ -1,6 +1,6 @@
 # Cold-boot recovery lab
 
-**Tested on Arm Linux. QNX execution and vehicle installation remain blocked.** This test boots a whole virtual machine 21 times. The same disposable disk survives 20 forced VM stops. It exercises the real [bench installer](../tools/bench_install.py) with inert payloads and the two [Arm libraries](ARM.md) with synthetic hosts. No vehicle, phone, backup, firmware or user account is needed.
+**Tested on Arm Linux. QNX execution and vehicle installation remain blocked.** The main test boots a whole virtual machine 21 times. Two further profiles use separate disks for six portable recovery boots and [three storage pressure boots](#three-boots-with-no-space-left). The same disposable disk survives 20 forced VM stops. It exercises the real [bench installer](../tools/bench_install.py) with inert payloads and the two [Arm libraries](ARM.md) with synthetic hosts. No vehicle, phone, backup, firmware or user account is needed.
 
 ## Can I boot the backup?
 
@@ -52,6 +52,13 @@ Optionally add `--footprint FILES BYTES` with only the `files` and `file_bytes` 
 | 16–17 | [One-use guidance approval](../tests/pilot_restart.c) | Across two simulated input types, 12 trials include eight interrupted approval paths. A later boot refuses spent, partial and changed requests and makes no display calls. |
 | 18–21 | [Selection and independent restore](../tests/selector_restart.c) | Six first selections and six upgrades exercise 42 killed child processes. Retain all 32 draft files, restore the prior selection or empty state, block replay and keep output held off. The last three boots have no guidance library. |
 
+Boots 10 and 11 also check whether we actually lost an unsaved write. Before the installation, the test creates two 4 KiB files outside the installer tree, syncs both files and their directory, then writes and syncs a new control value. Just before the cut during copying, it changes the second file without a sync. Both new values must be readable before `CANARY_READBACK_PASS`. The next boot must recover the saved control and one complete version of the second file.
+
+- `CANARY_UNSYNCED_LOST` means the earlier value returned despite successful readback.
+- `CANARY_UNSYNCED_RETAINED` means this interruption kept both changes. It provides no evidence of a lost write.
+
+A missing, mixed or stale control fails the test. The next phase removes only recognized test files and checks their absence after restart. A native process exit leaves the kernel running, so the native test must see the fresh value. The VM test allows either observed outcome. These checks do not simulate losing the physical flash controller's cache.
+
 The most ambiguous case is the unsynced rename. `OBSERVED_BEFORE` leaves the old revision selected. `OBSERVED_INTERRUPTED_BEFORE` leaves it selected with a reviewed draft that must be cancelled first. `OBSERVED_REQUESTED` means the switch has already taken effect. The fixture accepts only these states for the known pair, rereads both builds and retries the switch only when appropriate. The separate post-sync case requires the exact restored revision. The test pauses real installer functions at controlled boundaries. It never runs an installed payload.
 
 [QEMU's Arm virt machine](https://www.qemu.org/docs/master/system/arm/virt.html) runs a Cortex-A15 under software emulation. The launcher sends an allowlist of test artifacts over standard input. The container has no network, host mounts or added privileges. It uses a read-only root and private RAM-backed scratch. The guest has one generated 192 MiB ext4 disk, no network adapter, no host shares and no vehicle interfaces. Each boot starts a fresh kernel. Only the test init manages the virtual disk. Test callers run without root privileges on a non-executable data volume.
@@ -72,6 +79,26 @@ Omit the last two options for a local rebuild. The six boots reuse the same 12 o
 The selector checks all twelve prior pilot records before and after every phase, including the final verification without the guidance library. This run must finish with `SCRATCH_LAB_PASS`. The strict run must finish with `GUEST_LAB_PASS`. The transcripts are different and cannot be substituted for each other. Both require the final unmount, filesystem check and byte comparison of the generated reference. An ext4 pass cannot establish the durability of directory entries on other filesystems.
 
 [Native controls](../tests/guest/scratch_check.py) include aliases, unexpected files, invalid modes, inherited drafts, changed bytes and injected sync failures. If a sync fails after a rename, the new marker may already be visible. Stop and inspect the state before deciding what happened. Repeating a failed publication blindly can overwrite evidence.
+
+## Three boots with no space left
+
+Run the [storage pressure fixture](../tests/guest/pressure.py) through the launcher with a **separate disposable virtual disk**. Use only the local tools image built above.
+
+```sh
+python3 -I -B tests/guest/run.py --pressure --image "$lab_image"
+```
+
+This tests the real bench installer with three inert revisions. It uses no Arm kit, vehicle or private data. The allocator runs only as the unprivileged test child inside the dedicated Arm Linux guest. It checks the sentinel, parent, account, directory, block device and volume size before reserving any blocks. The allocation is bounded by the 192 MiB virtual disk. No host directory is mounted. Never induce a space shortage on the host or car.
+
+| Boot | Required result |
+| --- | --- |
+| 1 · Exhaust | Preinstall two revisions and finish writing a third source before the test. Charge one supervised start, then reserve the remaining space. A healthy close cannot clear that charge. A third install, another start and a rollback must also report `ENOSPC`. Require zero available blocks, the original two complete payloads, the unchanged source and one charged attempt after **each** error. Never enter the denied start. |
+| 2 · Recover | Observe journal replay, confirm the disk is still full and repeat the state checks. Release only the test reservation. Confirm available space, restore the previous build and check zero pending attempts. |
+| 3 · Verify | After another unclean stop, verify the restored selection and reject stale rollback. After unmount, run the filesystem check and audit the generated reference and entire installer tree independently from outside the guest. |
+
+The expected tree fingerprint covers four directories and 95 files, including both manifests and the exact selection marker. [Native controls](../tests/guest/space_audit_check.py) mutate and omit each file, add unexpected entries and change the selector. The external check uses the known fixture fingerprint. No stored manifest or guest success message can substitute for the final byte check.
+
+The supervisor requires `SPACE_FULL_CLOSE`, `SPACE_FULL_INSTALL`, `SPACE_FULL_START` and `SPACE_FULL_ROLLBACK` separately and in order. Only `SPACE_LAB_PASS` qualifies this profile. A generic I/O error, a charge reset, entry to an unreserved trial, a missing journal replay or a changed final file fails the run. The same [mandatory scan](VERIFICATION.md) requires all three profiles. A real device with insufficient space still needs the provider's recovery procedure. No automatic cleanup or blind retry is authorized.
 
 ## Next step for an authorized QNX lab
 

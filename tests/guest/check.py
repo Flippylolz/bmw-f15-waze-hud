@@ -1,5 +1,5 @@
 """Negative controls for cold-boot evidence, with no Docker or guest dependency."""
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
 import io
 import os
 from pathlib import Path
@@ -16,6 +16,8 @@ HOST = runpy.run_path(str(HERE / "run.py"))
 VM = HOST["VM"]
 REPLAY = "[    1.234567] EXT4-fs (vda): recovery complete"
 OUTCOMES = ("OBSERVED_REQUESTED", "OBSERVED_INTERRUPTED_BEFORE", "OBSERVED_BEFORE")
+READBACK = "CANARY_READBACK_PASS"
+CANARY = ("CANARY_UNSYNCED_LOST", "CANARY_UNSYNCED_RETAINED")
 
 
 def refused(func, *args, **kwargs):
@@ -41,8 +43,28 @@ def serial():
     body = start + [OUTCOMES[0], "POWER_RESOLVE_PASS", "LAB_CUT_READY"]
     for result in OUTCOMES:
         assert exercise(start + [result] + body[3:]) == result + "\n"
+    failures = ["SPACE_FULL_CLOSE", "SPACE_FULL_INSTALL", "SPACE_FULL_START", "SPACE_FULL_ROLLBACK"]
+    sequence = start + failures + ["SPACE_EXHAUST_PASS", "LAB_CUT_READY"]
+    assert exercise(sequence, name="SPACE_EXHAUST_PASS") == "".join(f + "\n" for f in failures)
+    for i in range(len(failures)):
+        pos = len(start) + i
+        refused(exercise, sequence[:pos] + sequence[pos+1:], name="SPACE_EXHAUST_PASS")
+        refused(exercise, sequence[:pos+1] + sequence[pos:], name="SPACE_EXHAUST_PASS")
+    exercise(start + ["SPACE_VERIFY_PASS", "LAB_UNMOUNTED"], name="SPACE_VERIFY_PASS", final=True)
+    refused(exercise, start + ["SPACE_VERIFY_PASS", "RESTART_VERIFY_PASS", "LAB_UNMOUNTED"],
+            name="RESTART_VERIFY_PASS", final=True)
     exercise(start + ["RESTART_VERIFY_PASS", "LAB_UNMOUNTED"], name="RESTART_VERIFY_PASS", final=True)
-    exercise(start + ["POWER_COPY_BARRIER"], name="POWER_COPY_BARRIER")
+    for phase, results in (("POWER_COPY_BARRIER", (READBACK,)), ("POWER_DRAFT_BARRIER", CANARY)):
+        for result in results:
+            assert exercise(start + [result, phase], name=phase) == result + "\n"
+            refused(exercise, [REPLAY, result, "LAB_MOUNTED", phase], name=phase)
+            refused(exercise, start + [result, result, phase], name=phase)
+        refused(exercise, start + [phase], name=phase)
+        refused(exercise, start + [*CANARY, phase], name=phase)
+        for unexpected in ("CANARY_OTHER", OUTCOMES[0], READBACK, *CANARY):
+            if unexpected not in results:
+                refused(exercise, start + [unexpected, phase], name=phase)
+    refused(exercise, start + [READBACK, "POWER_SWITCH_BARRIER"], name="POWER_SWITCH_BARRIER")
     exercise(["LAB_MOUNTED", "STORAGE_PUBLISH_PASS", "LAB_CUT_READY"],
              name="STORAGE_PUBLISH_PASS", replay=False)
     for i in range(len(body)):
@@ -71,6 +93,10 @@ def receipts():
     assert len(labels) == 21
     lines = ["QEMU emulator version 7 vmlinuz-example"]
     for index, name in enumerate(labels):
+        if name == "POWER_COPY":
+            lines.append(READBACK)
+        if name == "POWER_DRAFT":
+            lines.append(CANARY[0])
         if name == "POWER_RESOLVE":
             lines.append(OUTCOMES[0])
         suffix = "BARRIER" if name in ("POWER_COPY", "POWER_DRAFT", "POWER_SWITCH", "POWER_REVERSE") else "PASS"
@@ -80,6 +106,11 @@ def receipts():
     lines.append("GUEST_LAB_PASS ext4=clean reference=unchanged receipts=12 os=Linux qnx=untested vehicle_install=blocked")
     check = HOST["check_receipt"]
     check(lines)
+    check([CANARY[1] if line == CANARY[0] else line for line in lines])
+    index = lines.index(CANARY[0])
+    for unexpected in (["CANARY_UNKNOWN"], [READBACK], list(CANARY)):
+        refused(check, lines[:index] + unexpected + lines[index + 1:])
+    refused(check, [CANARY[0] if line == READBACK else line for line in lines])
     refused(check, [])
     for i in range(len(lines)):
         refused(check, lines[:i] + lines[i+1:])
@@ -92,6 +123,21 @@ def receipts():
              "SCRATCH_LAB_PASS ext4=clean reference=unchanged receipts=12 os=Linux qnx=untested vehicle_install=blocked"]
     short[1] = short[1].replace("replayed", "fresh")
     check(short, True)
+    # A full disk run uses an isolated Python fixture and cannot qualify either Arm kit.
+    pressure = [lines[0], "SPACE_FULL_CLOSE", "SPACE_FULL_INSTALL", "SPACE_FULL_START",
+                "SPACE_FULL_ROLLBACK", "SPACE_EXHAUST_PASS journal=fresh end=cut",
+                "SPACE_ROLLBACK_PASS journal=replayed end=cut", "SPACE_VERIFY_PASS journal=replayed end=clean",
+                "SPACE_LAB_PASS enospc=4 ext4=clean reference=unchanged prior=restored os=Linux qnx=untested vehicle_install=blocked"]
+    check(pressure, pressure=True)
+    refused(check, pressure)
+    refused(check, pressure, True)
+    refused(check, pressure, True, True)
+    refused(check, lines, pressure=True)
+    refused(check, short, pressure=True)
+    for i in range(len(pressure)):
+        refused(check, pressure[:i] + pressure[i+1:], pressure=True)
+        refused(check, pressure[:i+1] + pressure[i:], pressure=True)
+        refused(check, pressure[:i] + [lines[i+1]] + pressure[i+1:], pressure=True)
     refused(check, short)
     refused(check, lines, True)
     for i in range(len(short)):
@@ -125,6 +171,117 @@ def audit_after_recovery():
             item.unlink()
             item.write_bytes(original)
         verify(folder, pin)
+
+
+def canary_controls():
+    # Simulate both permitted on-disk results in native scratch. A native
+    # process exit alone would keep the kernel's cached writes available.
+    probe = runpy.run_path(str(HERE / "power.py"))
+    control, sample = Path(probe["CONTROL"]), Path(probe["SAMPLE"])
+    prepare, update, recover = (probe["canary_" + step] for step in ("prepare", "update", "recover"))
+
+    def rejected(function, *args):
+        with redirect_stdout(io.StringIO()) as out:
+            try:
+                function(*args)
+            except (AssertionError, OSError, ValueError):
+                pass
+            else:
+                raise AssertionError("Unexpected canary success")
+        assert not out.getvalue()
+
+    with tempfile.TemporaryDirectory() as work, ExitStack() as cleanup:
+        cleanup.callback(os.chdir, Path.cwd())
+        os.chdir(work)
+        for expected in CANARY:
+            with ExitStack() as files:
+                with patch("os.fsync", wraps=os.fsync) as fence:
+                    c, s = prepare(files)
+                synced = [call.args[0] for call in fence.call_args_list]
+                assert synced.count(c) == 2 and synced.count(s) == 1
+                assert control.read_bytes() == probe["SYNCED"] and sample.read_bytes() == probe["BEFORE"]
+                # Even a complete byte count is insufficient without matching readback.
+                for reported in (probe["BLOCK"] - 1, probe["BLOCK"]):
+                    with patch("os.pwrite", return_value=reported):
+                        rejected(update, c, s)
+                with patch("os.fsync") as fence, redirect_stdout(io.StringIO()) as out:
+                    update(c, s)
+                assert not fence.called and out.getvalue() == READBACK + "\n"
+                assert os.fstat(c).st_size == os.fstat(s).st_size == probe["BLOCK"]
+                assert sample.read_bytes() == probe["AFTER"]
+            if expected == "CANARY_UNSYNCED_LOST":
+                sample.write_bytes(probe["BEFORE"])
+            with redirect_stdout(io.StringIO()) as out:
+                recover()
+            assert out.getvalue() == expected + "\n" and not list(Path(".").iterdir())
+
+        with ExitStack() as files:
+            prepare(files)
+        for path, values in ((control, (probe["BASE"], b"")),
+                             (sample, (b"", probe["BEFORE"][:2048] + probe["AFTER"][2048:]))):
+            original = path.read_bytes()
+            for value in values:
+                path.write_bytes(value)
+                rejected(recover)
+                assert control.exists() and sample.exists() and path.read_bytes() == value
+            path.write_bytes(original)
+        sample.unlink()
+        rejected(recover)
+        assert control.read_bytes() == probe["SYNCED"]
+
+
+def pressure_controls():
+    # Keep all native disk tests read-only or in TemporaryDirectory. The actual
+    # allocator is NEVER exercised on the host, even for the refusal cases.
+    import errno
+    source = runpy.run_path(str(HERE / "pressure.py"))
+    for func in (source["reserve"], source["exhaust"], lambda: source["phase"]("rollback")):
+        with patch("os.getppid", return_value=12345), patch("os.open") as opened, \
+                patch("os.mkdir") as made, patch("os.unlink") as deleted:
+            try:
+                func()
+            except AssertionError:
+                pass
+            else:
+                raise AssertionError("Guest-only operation reached the host")
+            assert not (opened.called or made.called or deleted.called)
+
+    def wrong_io():
+        raise OSError(errno.EIO, "not a space failure")
+
+    def out_of_space():
+        raise OSError(errno.ENOSPC, "disk full")
+
+    fn = source["denied"]
+    with patch.dict(fn.__globals__, exhausted=lambda: effects.append("full"),
+                    inspect=lambda: effects.append("inspected")):
+        effects = []
+        try:
+            fn("START", wrong_io)
+        except OSError as exc:
+            assert exc.errno == errno.EIO
+        else:
+            raise AssertionError("Accepted an unrelated error")
+        try:
+            fn("START", lambda: None)
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError("Accepted a successful write")
+        assert not effects
+        with redirect_stdout(io.StringIO()) as out:
+            fn("START", out_of_space)
+        assert out.getvalue() == "SPACE_FULL_START\n"
+        assert effects == ["full", "inspected"]
+
+    # Incompatible inputs must stop before any compiler or engine call.
+    refused(HOST["build"], None, "kit", "pin", False, True)
+    refused(HOST["build"], None, None, None, True, True)
+    refused(VM["profile"], None, True)
+    refused(VM["profile"], False, 1)
+    assert set(VM["SPACE_INPUTS"]) == {
+        "tools/bench_install.py", "tests/bench_restart.py", "tests/guest/pressure.py"
+    }
 
 
 def restrictions():
@@ -283,13 +440,15 @@ if __name__ == "__main__":
     for script in ("bench_restart.py", "guest/power.py"):
         subprocess.run([sys.executable, "-I", "-B", HERE.parent / script], check=True, timeout=300)
     restart_controls(sys.argv[1:])
-    for script in ("scratch_check.py", "scratch_run.py"):
+    for script in ("scratch_check.py", "scratch_run.py", "space_audit_check.py"):
         args = sys.argv[1:] if script == "scratch_run.py" else []
         subprocess.run([sys.executable, "-I", "-B", HERE / script, *args], check=True, timeout=300)
     provider(sys.argv[1:])
     serial()
     receipts()
     audit_after_recovery()
+    canary_controls()
     restrictions()
+    pressure_controls()
     storage()
-    print("Cold-boot controls passed for storage, serial, isolation, journal and both profiles (21 + 6 boots).")
+    print("Cold-boot controls passed for storage, serial, isolation, journal and all profiles (21 + 6 + 3 boots).")

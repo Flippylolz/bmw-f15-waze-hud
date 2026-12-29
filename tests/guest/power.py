@@ -1,4 +1,5 @@
 """Stop a disposable installer while its transaction is still open."""
+from contextlib import ExitStack
 import os
 from pathlib import Path
 import runpy
@@ -16,6 +17,15 @@ new, newer = fixture["package"]("second")
 steps = ("copy", "draft", "switch", "resolve", "reverse", "inspect")
 cuts = {"copy", "draft", "switch", "reverse"}
 
+# Sibling fixtures outside the installer tree. Both files already have
+# allocated bytes before the final overwrites, so no length changes are needed.
+CONTROL, SAMPLE = "canary-control", "canary-sample"
+BLOCK = 4096
+BASE = b"F15 baseline control".ljust(BLOCK, b"c")
+SYNCED = b"F15 fresh control".ljust(BLOCK, b"C")
+BEFORE = b"F15 baseline sample".ljust(BLOCK, b"s")
+AFTER = b"F15 fresh sample".ljust(BLOCK, b"S")
+
 
 def sync(path):
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -23,6 +33,53 @@ def sync(path):
         os.fsync(fd)
     finally:
         os.close(fd)
+
+
+def overwrite(fd, data, *, fence):
+    check(os.pwrite(fd, data, 0) == BLOCK)
+    if fence:
+        os.fsync(fd)
+    check(os.pread(fd, BLOCK + 1, 0) == data)
+
+
+def canary_prepare(stack):
+    def create(name, data):
+        fd = os.open(name, os.O_CREAT | os.O_EXCL | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        stack.callback(os.close, fd)
+        overwrite(fd, data, fence=True)
+        return fd
+
+    control = create(CONTROL, BASE)
+    sample = create(SAMPLE, BEFORE)
+    sync(".")
+    # Keep every additional fence outside the transaction under test.
+    overwrite(control, SYNCED, fence=True)
+    return control, sample
+
+
+def canary_update(control, sample):
+    check(os.pread(control, BLOCK + 1, 0) == SYNCED)
+    check(os.pread(sample, BLOCK + 1, 0) == BEFORE)
+    overwrite(sample, AFTER, fence=False)
+    # Keep both descriptors open through the immediately following cut.
+    print("CANARY_READBACK_PASS", flush=True)
+
+
+def canary_recover():
+    # Require the fresh, synchronized value. The other write may or may not
+    # have reached the image. Never delete unrecognized or mixed evidence.
+    folder = os.open(".", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        installer["private"](os.fstat(folder), 0o700)
+        check(installer["read"](folder, CONTROL, BLOCK) == SYNCED)
+        value = installer["read"](folder, SAMPLE, BLOCK)
+        check(value in (BEFORE, AFTER))
+        for name in (CONTROL, SAMPLE):
+            os.unlink(name, dir_fd=folder)
+        os.fsync(folder)
+    finally:
+        os.close(folder)
+    print("CANARY_UNSYNCED_LOST" if value == BEFORE else "CANARY_UNSYNCED_RETAINED", flush=True)
 
 
 def phase(name, guest):
@@ -41,6 +98,7 @@ def phase(name, guest):
         written += 1
         if written == 3:
             check(len(newer) > written)
+            canary_update(*canary)
             barrier()
 
     def staged(folder, app, body, cleanup):
@@ -86,8 +144,10 @@ def phase(name, guest):
     elif name == "draft":
         check(installer["switch_status"](parent, old, new) == "BEFORE MISSING 0/3")
         fixture["status"](old, 0)
+        canary_recover()
         scope["prepare_marker"] = staged
     elif name == "switch":
+        check(not any(os.path.lexists(name) for name in (CONTROL, SAMPLE)))
         check(installer["switch_status"](parent, old, new) == "INTERRUPTED BEFORE 0/3")
         try:
             with fixture["start"](parent, old):
@@ -119,7 +179,10 @@ def phase(name, guest):
         for pin, files in ((old, older), (new, newer)):
             check({p.name: p.read_bytes() for p in (fixture["APP"] / pin).iterdir()} == files)
     if name in ("copy", "draft", "switch"):
-        fixture["install"](new, newer, old)
+        with ExitStack() as stack:
+            if name == "copy":
+                canary = canary_prepare(stack)
+            fixture["install"](new, newer, old)
     check(name not in cuts)
     print(f"POWER_{name.upper()}_PASS", flush=True)
 
@@ -131,10 +194,12 @@ def local():
             result = subprocess.run([sys.executable, "-I", "-B", SELF, "child", name],
                                     cwd=work, timeout=60, capture_output=True, text=True)
             suffix = "BARRIER" if name in cuts else "PASS"
-            prefix = "OBSERVED_REQUESTED\n" if name == "resolve" else ""
+            # A native process exit preserves the running kernel's page cache.
+            prefix = {"copy": "CANARY_READBACK_PASS\n", "draft": "CANARY_UNSYNCED_RETAINED\n",
+                      "resolve": "OBSERVED_REQUESTED\n"}.get(name, "")
             check(result.returncode == (79 if name in cuts else 0))
             check(result.stdout == f"{prefix}POWER_{name.upper()}_{suffix}\n" and not result.stderr)
-    print("Installer interruptions passed at copy, draft, rename and durable rollback.")
+    print("Native interruptions passed at copy, draft, rename and synced rollback.")
 
 
 if __name__ == "__main__":

@@ -74,6 +74,9 @@ static void exercise(const char *phase) {
         execl("/restore-restart", "restore-restart", phase, (char *)NULL);
     else if (!strcmp(phase, "consume") || !strcmp(phase, "replay"))
         execl("/pilot-restart", "pilot-restart", phase, (char *)NULL);
+    else if (!strncmp(phase, "space-", 6))
+        execl("/usr/bin/python3.11", "/usr/bin/python3.11", "-I", "-B",
+              "/tests/guest/pressure.py", phase + 6, (char *)NULL);
     else if (!strncmp(phase, "power-", 6))
         execl("/usr/bin/python3.11", "/usr/bin/python3.11", "-I", "-B",
               "/tests/guest/power.py", "guest", phase + 6, (char *)NULL);
@@ -94,7 +97,7 @@ int main(int argc, char **argv) {
     if (pid == 0) exercise(argv[1]);
     int status;
     REQUIRE(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0);
-    if (!strcmp(argv[1], "verify")) {
+    if (!strcmp(argv[1], "verify") || !strcmp(argv[1], "space-verify")) {
         REQUIRE(umount("/state") == 0);
         puts("LAB_UNMOUNTED");
     } else {

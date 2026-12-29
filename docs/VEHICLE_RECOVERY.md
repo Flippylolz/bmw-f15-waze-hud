@@ -9,7 +9,7 @@
 3. **Identify the fitted parts.** [BMW service information, page 1](https://static.nhtsa.gov/odi/tsbs/2015/MC-10147831-9999.pdf#page=1) distinguishes 0610 (head-up display), 06WA (extended cluster) and 06WB (multifunctional instrument display). A factory turn on the windshield establishes where that instruction appeared. Compare the original options with any retrofit invoice or later component record. Keep the actual cluster unknown if records disagree.
 4. **Identify the existing CarPlay installation.** Obtain the installer or supplier’s package record, exact build, settings export, controller and startup owner, and recovery instructions. If an old BimmerCode error is already available, check its number privately. [BCE-009 and BCE-011](https://bimmercode.app/faq/) share the same wording and have different causes. No new diagnostic app session is required.
 
-Use the [guest inventory](GUEST_EVIDENCE.md) to check for possible OS inputs without expanding the archives. The [21-boot recovery test and independent six-boot portable test](GUEST_LAB.md) use generated files and a disposable Arm Linux system. They can verify the project's local decisions while a second copy is in progress. A provider still has to demonstrate recovery on the correct hardware and filesystem.
+Use the [guest inventory](GUEST_EVIDENCE.md) to check for possible OS inputs without expanding the archives. The [21-boot recovery test, six portable boots and three disk-full boots](GUEST_LAB.md) use generated files and disposable Arm Linux systems. They can verify the project's local decisions while a second copy is in progress. A provider still has to demonstrate recovery on the correct hardware and filesystem.
 
 ## Ask the provider for three specific answers
 
