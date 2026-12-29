@@ -138,10 +138,12 @@ A message such as `Bench check failed. Synthetic session stream end eof output` 
 
 For example, `eof output` means the client lost the stream and the receiver recorded an output failure. These labels narrow the investigation. They do not identify the root cause. When a trial fails, leave the prior build selected and investigate before trying another upgrade.
 
-The test clients in formats 5 and 6 distinguish these timing failures without logging times or input bytes. The last label may be `unknown` when the test client stops first.
+The secondary test client in this build also distinguishes an interrupted picture exchange from a failed final handback. An older client can still return `eof` or `pipe` during either phase. The labels describe the point where the client detected the failure. They contain no times or input bytes. The last label may be `unknown` when the test client stops first.
 
 | Third label | What the client observed |
 | --- | --- |
+| `frame-eof` or `frame-io` | The stream closed or an I/O operation failed during picture exchange, before handback |
+| `finish-eof` or `finish-io` | The stream closed or an I/O operation failed while sending the final event or waiting for the reply |
 | `expiry` | An unexpected expiry or a failed banner expiry check |
 | `dropped` | An image expired before the reader could present it |
 | `revoked` | The secondary provider retired the session, which can include stale observations |

@@ -118,7 +118,8 @@ def check_timing_labels(home, work):
                    cwd=work, check=True)
     labels = runpy.run_path(str(PACK["CHECKER"]))["CALLER_STOPS"]
     assert labels[22] == "wake" and labels[23] == "refresh"
-    for label in ("expiry", "dropped", "revoked", "wrong-deadline", "late-check", "visibility"):
+    for label in ("expiry", "dropped", "revoked", "wrong-deadline", "late-check", "visibility",
+                  "eof", "pipe", "frame-eof", "frame-io", "finish-eof", "finish-io"):
         result = subprocess.run([str(caller), label], cwd=work, timeout=5, stdin=subprocess.DEVNULL,
                                 capture_output=True)
         assert not result.stdout and not result.stderr
@@ -130,7 +131,8 @@ def session_summary(result):
     # in an assertion. Only the generated labels are useful to a reviewer.
     code = re.fullmatch(r"Bench check failed\. Synthetic session (smoke|stream) (end|factory|yield|banner|paired) "
                         r"(eof|handshake|timer|pipe|expiry|pixels|protocol|client|timeout|launch|receiver|"
-                        r"dropped|revoked|wrong-deadline|late-check|visibility|wake|refresh) "
+                        r"dropped|revoked|wrong-deadline|late-check|visibility|wake|refresh|"
+                        r"frame-eof|frame-io|finish-eof|finish-io) "
                         r"(setup|source|clock|input|decode|encode|render|output|display|shutdown|unknown)\n",
                         result.stderr)
     if code:

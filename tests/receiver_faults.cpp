@@ -219,6 +219,37 @@ void initial_plan() {
   ms=0;
 }
 
+void delayed_handback() {
+  // Time held by decoder teardown or descheduling is not time spent
+  // writing the reply. Never accept a reply past the original event.
+  for (const auto kind:{Cancel,Factory,Preempted}) {
+    for (const uint64_t delay:{uint64_t(WriteBudget+1),uint64_t(MaxAgeMs-1),uint64_t(MaxAgeMs)}) {
+      for (const bool blocked:{false,true}) {
+        std::unique_ptr<Bench> s(new Bench);
+        s->now=ms=s->in.stamp=1;
+        s->in.flag=1;
+        s->in.session=8;
+        s->start();
+        const uint8_t view[Receipt]={1,1,1,1,1,32,0,150,1,30,0,150,0,0,0,0};
+        std::memcpy(s->in.data,view,Receipt);
+        s->observation();
+        assert(s->ready);
+        s->in.type=kind;
+        s->in.flag=0;
+        s->now=s->in.stamp=++ms;
+        ms+=delay;
+        if (blocked) output_poll=5;
+        if (blocked || delay>=MaxAgeMs) fails([&]{ s->finish(); },F15_STAGE_OUTPUT);
+        else s->finish();
+        const uint64_t elapsed=blocked ? std::min(delay+WriteBudget,uint64_t(MaxAgeMs)) : delay;
+        assert(ms==s->in.stamp+elapsed && !s->published);
+        output_poll=0;
+      }
+    }
+  }
+  ms=0;
+}
+
 void interrupted_picture() {
   // Force a write failure after a successful conversion. A decoder success
   // cannot make a partially delivered preview valid.
@@ -344,6 +375,7 @@ int main() {
   boundaries();
   banner_failures();
   initial_plan();
+  delayed_handback();
   interrupted_picture();
   exact_pairs();
   check_ownership();

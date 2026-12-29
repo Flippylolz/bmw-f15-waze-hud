@@ -9,6 +9,14 @@ int main(int argc, char **argv) {
     static uint8_t surface[F15_READ_BYTES];
     size_t x, y;
     if (argc != 2 || FAIL_WAKE != 22 || FAIL_REFRESH != 23) return 1;
+    for (unsigned i = 0; i < 6; ++i) {
+        static const char *labels[] = {"eof","pipe","frame-eof","frame-io","finish-eof","finish-io"};
+        if (!strcmp(argv[1], labels[i])) {
+            phase = i < 2 ? PLANNED : i < 4 ? READY : NEXT_TURN;
+            finishing = i >= 4;
+            check(0, i % 2 ? FAIL_IO : FAIL_EOF);
+        }
+    }
     memset(&result, 0, sizeof result);
     if (!strcmp(argv[1], "expiry")) result.display.event = F15_READ_EXPIRED;
     else if (!strcmp(argv[1], "dropped")) result.display.event = F15_READ_DROPPED;
