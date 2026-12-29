@@ -133,6 +133,14 @@ Run `make build/waze_flow && build/waze_flow`. The [paired owner test](../tests/
 
 The time models a [late report on an older F15](https://github.com/Metsavend/nbt-aacp/issues/2#issuecomment-8111423301). It sets no startup waiting period. The test supplies the status explicitly. [Detecting a layout change and clearing real displays](TARGET_READINESS.md#recheck-the-layout-after-startup) remain bench requirements.
 
+### Delay before presentation
+
+A [reported distance lag on an F36 with 6WB](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/issues/555) prompted a check at the last handoff. The car, source and physical display path differ from our F15 target. The test clock models delay before presentation. A real display owner must also enforce the original deadline after accepting a picture.
+
+Run `make check-dispatch-delay` in the complete checkout for the [660 cases in CI](../tests/dispatch_delay.c). Then run `build/dispatch_delay --sweep` for 12,603 cases. Both use a direct report, a dark instruction image and a centered black instruction image. The sweep adds 0 through 4,000 ms of delay in 1 ms increments to the earliest presentation attempt. It keeps the original timer running.
+
+With the simulated source, 3,579 attempts arrived in time and 8,424 expired. All timely submissions retired at the original deadline. All 600 cancellation, priority and changed-display cases suppressed the prepared turn. These include BMW guidance and warnings, unknown speed or sign protection, camera and media priority, a changed step, a changed picture area and Stop. A late completion after closure must never revive the picture. The counts measure synthetic decisions. They cannot establish actual HUD latency.
+
 ### Display timing in a separate process
 
 `make receiver-test` also runs a [display worker](../tests/display_isolation.py) against a [local client](../tests/display_isolation.cpp). Sixteen generated cases use 17 client processes. They exercise stop and end of stream, partial delivery, priority before and after a handoff, old callbacks, recovery and stalls. The worker times the erasure of a local buffer even if the client hangs. A deliberate stall of the worker itself must expose a late erasure. The measured margin only applies to that run. Timing and actual disappearance on a physical display need separate tests on the matching bench.

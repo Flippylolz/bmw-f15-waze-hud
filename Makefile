@@ -229,11 +229,14 @@ $(UPDATE_LIB): $(D)/turns/f15_update.o
 $(BG_OBJECTS) $(D)/turns/f15_update.o: $(D)/turns/%.o: src/%.c
 	@mkdir -p $(@D)
 	@$(CC) $(TURN_COMMON) -std=c99 -pedantic-errors -MMD -MP -c $< -o $@
-$(addprefix $(D)/tests/,$(addsuffix .o,$(BG_TESTS) pilot_process update update_process)): $(D)/tests/%.o: tests/%.c
+$(addprefix $(D)/tests/,$(addsuffix .o,$(BG_TESTS) dispatch_delay pilot_process update update_process)): $(D)/tests/%.o: tests/%.c
 	@mkdir -p $(@D)
 	@$(CC) $(TURN_COMMON) -std=c99 -pedantic-errors -MMD -MP -c $< -o $@
-$(BG_CLIENTS): $(D)/%: $(D)/tests/%.o $(BG_LIB) $(TURN_LIB)
+$(BG_CLIENTS) $(D)/dispatch_delay: $(D)/%: $(D)/tests/%.o $(BG_LIB) $(TURN_LIB)
 	@$(CC) $(TURN_COMMON) $(TURN_LDFLAGS) $^ -lm -o $@
+.PHONY: check-dispatch-delay
+check-dispatch-delay: $(D)/dispatch_delay
+	@$(D)/dispatch_delay
 # The independent selector must be usable without the Waze app or renderer.
 .PHONY: update-lib check-update check-update-process
 update-lib: $(UPDATE_LIB)
@@ -371,7 +374,7 @@ ci: ci-macos preview-browser
 ci-macos:
 	# Independent objects and subdirectories. Keep process and timing trials serial.
 	@$(MAKE) -j 4 check-arm check-freestanding check-arm-link $(D)/pilot_process $(D)/update_process
-	@$(MAKE) check-pilot-process check-update-process
+	@$(MAKE) check-pilot-process check-update-process check-dispatch-delay
 	@$(MAKE) -j 4 D=build-memory SAN=1 verify receiver window-test
 	@$(MAKE) -j 4 D=build-memory SAN=1 receiver-test
 	@$(MAKE) -j 4 video bench-package window-test

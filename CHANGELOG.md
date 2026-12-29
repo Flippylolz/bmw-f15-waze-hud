@@ -2,6 +2,7 @@
 
 ## Standalone Arm libraries · 2026-12-29
 
+- Exercise [delayed display decisions](docs/VERIFICATION.md#delay-before-presentation) in CI, including cancellation, BMW warnings and the original expiry boundary. Run local SDK checks [after the Mac banner handback](docs/BANNER_STREAM.md#run-the-synthetic-test) to prevent a false startup timeout.
 - Exercise [independent loading and unloading](docs/VERIFICATION.md#load-and-release-each-library) from an isolated Arm Linux test caller. Check the exact source revision and require a separate recovery decision after guidance closes. Include the same client in the Arm kit and support a [QNX link check](docs/ARM.md#test-a-client-that-starts-with-neither-library) without either F15 library on the link line.
 - Parallelize independent build and coverage tasks. Keep the live pipe suite serial, pace 14 frames against one clock and report relative observation ages on failure. Keep the same deadlines and 100% gates.
 - Bound the [Mac handback reply](docs/RECEIVER.md#timing-output-and-failures) from the end of decoder shutdown, keeping the original event expiry. Distinguish failed picture and handback I/O in [synthetic test reports](docs/BENCH_INSTALL.md#if-playback-stops).
