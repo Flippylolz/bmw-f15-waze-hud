@@ -168,6 +168,41 @@ static void short_head(void) {
     reject();
 }
 
+/* Preserve the original integer percentage at each threshold. Grow
+   connected strokes without changing the box or number of holes. */
+static void ink_thresholds(void) {
+    int n, i;
+    for (n = 0; n <= 17; ++n) {
+        draw(10);
+        patch(53, 82, 1, 5, 247);
+        patch(53, 87, 1, n, 247); /* under the lower wing */
+        if (100*n/(25*17) <= 3) expect(width, F15_MANEUVER_LEFT, 10);
+        else reject();
+    }
+    for (n = 9; n <= 45; ++n) {
+        draw(10);
+        patch(65, 94, 13, 10, 37);
+        patch(73, 94, 1, 10, 247); /* last stem pixel is outside the probe */
+        for (i = 9; i < n; ++i) patch(73+i/9, 94+i%9, 1, 1, 247);
+        if (100*n/(13*9) >= 25) expect(width, F15_MANEUVER_LEFT, 10);
+        else reject();
+    }
+    for (n = 0; n <= 12; ++n) {
+        draw(10);
+        patch(117, 89, 3, 4, 37); /* lower right cell of the 1 */
+        for (i = 0; i < n; ++i) patch(117+i%3, 89+i/3, 1, 1, 247);
+        if (100*n/12 >= 23) expect(width, F15_MANEUVER_LEFT, 10);
+        else reject();
+    }
+    for (n = 0; n <= 16; ++n) {
+        draw(10);
+        patch(132, 77, 4, 1, 247); /* extend into the center of the 0 */
+        for (i = 0; i < n; ++i) patch(136+i%4, 77+i/4, 1, 1, 247);
+        if (100*n/16 <= 28) expect(width, F15_MANEUVER_LEFT, 10);
+        else reject();
+    }
+}
+
 static void invalid_view(void) {
     instruction_pen low = {view, width, 36, 61, 1};
     int i;
@@ -527,6 +562,7 @@ int main(void) {
     curved_turns();
     inset_numbers();
     short_head();
+    ink_thresholds();
     invalid_view();
     invalid_label();
     erased_numerals();

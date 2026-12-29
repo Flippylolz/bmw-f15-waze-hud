@@ -215,7 +215,9 @@ BG_LIB = $(D)/libf15_background.a
 UPDATE_LIB = $(D)/libf15_update.a
 BG_TESTS = background instruction_reader background_model dispatch
 BG_CLIENTS = $(addprefix $(D)/,$(BG_TESTS))
-.PHONY: background-lib check-background background-kit check-background-kit check-pilot-process
+.PHONY: background-lib check-background background-kit arm-kit check-background-kit check-pilot-process
+arm-kit: audit
+	@python3 -I -B tools/background_kit.py --arm
 background-kit: audit
 	@python3 -I -B tools/background_kit.py
 check-background-kit:
@@ -341,7 +343,7 @@ $(D)/profiles: $(patsubst %.c,$(D)/%.o,$(PROFILES)) $(D)/$(CH)/src/maneuver/mane
 	@$(CC) $(COMMON) $^ -o $@
 $(D)/most: $(OBJ) $(D)/$(CH)/tests/most/test_most.o
 	@$(CC) $(COMMON) $^ -o $@
-test check: all check-vehicle check-evidence check-turn-core check-background
+test check: all check-vehicle check-evidence check-turn-core check-background check-portable-host
 	@python3 -I -B tests/run.py $(D)
 check-evidence:
 	@python3 -I -B tests/startup_model.py
@@ -367,7 +369,7 @@ $(D)/fixturegen $(D)/fixture_faults:
 	@$(CC) $(COMMON) $^ -framework CoreGraphics -framework CoreText -framework CoreFoundation -o $@
 ci: ci-macos preview-browser
 ci-macos:
-	@$(MAKE) check-arm
+	@$(MAKE) check-arm check-freestanding
 	@$(MAKE) check-arm-link
 	@$(MAKE) check-pilot-process check-update-process
 	@$(MAKE) -j 4 D=build-memory SAN=1 verify receiver window-test
@@ -508,4 +510,6 @@ preview: test
 	@python3 -I -B tools/preview.py $(D) --write
 check-preview: test
 	@python3 -I -B tools/preview.py $(D) --check
+# The turn-only isolation build deliberately omits the optional kit.
+-include tests/freestanding.mk
 -include $(shell if test -d $(D); then find $(D) -name '*.d'; fi)

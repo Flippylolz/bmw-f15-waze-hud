@@ -35,10 +35,13 @@ def verify(program):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (2, 3) or sys.argv[2:] not in ([], ["--full"]):
-        raise SystemExit("Expected the local test build directory and optional --full")
+    if len(sys.argv) not in (2, 3) or sys.argv[2:] not in ([], ["--full"], ["--metric"]):
+        raise SystemExit("Expected the local test build directory and optional --full or --metric")
     folder = Path(sys.argv[1]).resolve(strict=True)
-    if len(sys.argv) == 3:
-        verify(folder / "turn_match")
-    for client in ("turn_client", "turn_client98"):
-        verify(folder / client)
+    if sys.argv[2:] == ["--metric"]:
+        verify(folder / "metric_turn")
+    else:
+        if len(sys.argv) == 3:
+            verify(folder / "turn_match")
+        for client in ("turn_client", "turn_client98"):
+            verify(folder / client)

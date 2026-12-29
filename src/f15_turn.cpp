@@ -2,8 +2,7 @@
 // independent of pixel extraction and exception handling.
 #include "f15_turn.hpp"
 #include "f15_card_private.h"
-#include <algorithm>
-#include <cstring>
+#include <string.h>
 
 namespace {
 // Unsigned conversion yields the maximum even on a C++98 library
@@ -19,14 +18,14 @@ f15_provider_result confirm(f15_card &s, const Reading &next, bool same_step,
     // A changed distance, unit, layout or maneuver needs a fresh second
     // picture too. Never leave a previously confirmed turn underneath.
     const bool match = same_step && s.direction == next.direction && s.unit == next.unit &&
-                       s.layout == next.layout && std::strcmp(s.digits, next.digits) == 0;
+                       s.layout == next.layout && strcmp(s.digits, next.digits) == 0;
     if (!match) {
         if (s.showing) result = event(F15_READ_CLEAR, true);
         f15_forget_card(&s);
         s.direction = next.direction;
         s.unit = next.unit;
         s.layout = next.layout;
-        std::memcpy(s.digits, next.digits, sizeof s.digits);
+        memcpy(s.digits, next.digits, sizeof s.digits);
     } else if (!s.showing) {
         if (!draw_turn(next, s.surface)) {
             f15_forget_card(&s);
@@ -50,7 +49,7 @@ using f15card::event;
 
 f15_provider_result f15_card_stop(f15_card *s, uint32_t reason) {
     if (!s || !s->session) return event(F15_READ_CLOSED, true);
-    std::memset(s, 0, sizeof *s);
+    memset(s, 0, sizeof *s);
     return event(reason >= F15_READ_END && reason <= F15_READ_REVOKED ?
                  reason : uint32_t(F15_READ_INVALID), true);
 }
@@ -72,7 +71,7 @@ f15_provider_result f15_card_tick(f15_card *s, uint64_t now) {
 int f15_maneuver_open(f15_maneuver_session *s, uint64_t now, uint64_t session,
                       uint64_t generation) {
     if (!s) return 0;
-    std::memset(s, 0, sizeof *s);
+    memset(s, 0, sizeof *s);
     if (!now || now > latest || !session || !generation) return 0;
     s->card.session = session;
     s->generation = generation;
@@ -83,7 +82,7 @@ int f15_maneuver_open(f15_maneuver_session *s, uint64_t now, uint64_t session,
 f15_provider_result f15_maneuver_stop(f15_maneuver_session *s, uint32_t reason) {
     if (!s) return event(F15_READ_CLOSED, true);
     const f15_provider_result result = f15_card_stop(&s->card, reason);
-    std::memset(s, 0, sizeof *s);
+    memset(s, 0, sizeof *s);
     return result;
 }
 
@@ -92,7 +91,7 @@ f15_provider_result f15_maneuver_tick(f15_maneuver_session *s, uint64_t now,
     if (!s) return event(F15_READ_CLOSED, true);
     const f15_provider_result result = f15_card_tick(&s->card, now);
     if (f15_read_terminal(result.display.event)) {
-        std::memset(s, 0, sizeof *s);
+        memset(s, 0, sizeof *s);
         return result;
     }
     if (!status || status->session != s->card.session || status->generation != s->generation)
@@ -146,6 +145,10 @@ f15_provider_result f15_maneuver_push(f15_maneuver_session *s, uint64_t now,
     next.unit = f15card::artwork::Metres;
     unsigned n = 0;
     for (unsigned m = sample->distance_m; m; m /= 10) next.digits[n++] = char('0' + m % 10);
-    std::reverse(next.digits, next.digits + n);
+    for (unsigned i = 0; i < n / 2; ++i) {
+        const char tmp = next.digits[i];
+        next.digits[i] = next.digits[n - 1 - i];
+        next.digits[n - 1 - i] = tmp;
+    }
     return f15card::confirm(card, next, same_step, result);
 }

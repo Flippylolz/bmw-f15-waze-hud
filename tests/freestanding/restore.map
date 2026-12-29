@@ -1,0 +1,6 @@
+{
+    global:
+        f15_update_same;
+        f15_update_restore;
+    local: *;
+};

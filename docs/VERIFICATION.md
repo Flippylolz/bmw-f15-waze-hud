@@ -135,6 +135,14 @@ The time models a [late report on an older F15](https://github.com/Metsavend/nbt
 
 `make receiver-test` also runs a [display worker](../tests/display_isolation.py) against a [local client](../tests/display_isolation.cpp). Sixteen generated cases use 17 client processes. They exercise stop and end of stream, partial delivery, priority before and after a handoff, old callbacks, recovery and stalls. The worker times the erasure of a local buffer even if the client hangs. A deliberate stall of the worker itself must expose a late erasure. The measured margin only applies to that run. Timing and actual disappearance on a physical display need separate tests on the matching bench.
 
+## Freestanding Arm libraries
+
+`make check-freestanding` builds the [shared guidance and recovery libraries](ARM.md), checks their metadata and compiles seven dynamic test clients. CI links the Arm clients and runs native selection, recovery and restart processes. The recovery process also links independently when the guidance file is missing. `make check-background-kit` reconstructs the optional ZIP twice from isolated snapshots. Local checks also cover invalid role assignments, unexpected payloads, incomplete loader evidence, unwanted imports and runtime paths. The original source-only kit carries no generated binaries. The exact pair test reconstructs the trusted archive digest and checks the inputs again after linking. Tests reject a changed byte with valid ELF metadata, stale static archive members, unlisted headers and modified records.
+
+The optional `make run-freestanding` test uses a trusted armel runtime. A local Armv7 Linux rehearsal passed with Zig 0.15.2 callers. A separate GNU 4.4.2 caller build passed against the same two Clang-built libraries. Both runs compared every byte of 6,000 synthetic cards through the dispatch API and transferred six generated records to an isolated restore process. Its separate restore tests mutated each of 112 record bytes across four starting states, then exercised competing selection, read failure, lost acknowledgment and failed qualification. In each rehearsal a third process reloaded the restored selection and rejected a second rollback. Both rehearsals used emulation.
+
+The compiler's Linux import libraries are link-time aids. An early attempt to use one as the runtime interpreter failed before the host test started. The runner now checks for an executable entry in both real Linux runtime files. QNX execution and production display behavior remain unverified.
+
 ## ARM compatibility
 
 CI checks caller layout and [24 compiler configurations, four packing cases, ten instruction profiles and twelve divide settings](../tests/arm_compilers.py) with Clang and links seventeen static test executables for the ARMv7 hard-float Linux ABI with musl. All inputs are generated. None of the executables belongs in a release package.

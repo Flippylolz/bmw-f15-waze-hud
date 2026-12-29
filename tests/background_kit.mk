@@ -5,7 +5,8 @@ DEPFLAGS = -MMD -MP
 COMMON = $(BASE_FLAGS) $(DEPFLAGS)
 FORCE_CXX = -x c++
 FP_FLAGS = -ffp-contract=off
-CPP98 = -std=c++98 -fno-exceptions -fno-rtti $(FP_FLAGS)
+CPP98_BASE = -std=c++98 -fno-exceptions -fno-rtti
+CPP98 = $(CPP98_BASE) $(FP_FLAGS)
 TURNS = $(D)/libf15_turns.a
 BACKGROUND = $(D)/libf15_background.a
 UPDATE = $(D)/libf15_update.a
@@ -27,8 +28,13 @@ UPDATE_OBJECTS = $(D)/f15_update.o
 $(TURNS): $(TURN_OBJECTS)
 $(BACKGROUND): $(BACKGROUND_OBJECTS)
 $(UPDATE): $(UPDATE_OBJECTS)
-$(TURNS) $(BACKGROUND) $(UPDATE):
-	ZERO_AR_DATE=1 $(AR) rcs $@ $^
+$(TURNS) $(BACKGROUND) $(UPDATE): FORCE_AR
+	@set -e; temp=$$(mktemp -d "$(D)/archive.XXXXXXXX"); \
+	  trap 'if test -f "$$temp/lib.a"; then unlink "$$temp/lib.a"; fi; rmdir "$$temp"' EXIT; \
+	  ZERO_AR_DATE=1 $(AR) rcs "$$temp/lib.a" $(filter %.o,$^); \
+	  mv "$$temp/lib.a" "$@"
+.PHONY: FORCE_AR
+FORCE_AR:
 
 $(D)/turn_client.o: tests/card_caller.c | $(D)
 	$(CC) $(COMMON) -std=c99 -DF15_EXPLICIT_ONLY -c $< -o $@
@@ -72,7 +78,7 @@ $(D)/layout-cpp.o: tests/dispatch_arm.c tests/provider_layout.h | $(D)
 PROBES = $(D)/layout-c.o $(D)/layout-cpp.o
 OBJECTS = $(PROBES) $(addsuffix .o,$(CLIENTS)) $(TURN_OBJECTS) $(BACKGROUND_OBJECTS) $(UPDATE_OBJECTS)
 
-.PHONY: qnx-object-check qnx-link-check arm-object-check arm-link-check
+.PHONY: qnx-probe qnx-probe-c qnx-restore-check qnx-object-check qnx-link-check qnx-shared-check arm-object-check arm-link-check
 arm-object-check: $(OBJECTS)
 	python3 -I -B tools/arm_profile.py --d16 --objects $(OBJECTS)
 arm-link-check: arm-object-check $(CLIENTS)
@@ -80,12 +86,60 @@ arm-link-check: arm-object-check $(CLIENTS)
 
 # Refuse host drivers before allocating the clean target directory. Compile
 # real objects even with drivers that have no syntax-only pass.
-qnx-object-check qnx-link-check:
+qnx-probe qnx-probe-c:
 	@set -e; temp=$$(mktemp -d ./f15-probe.XXXXXXXX); \
 	  trap 'for f in "$$temp"/c.o "$$temp"/cpp.o; do test ! -f "$$f" || unlink "$$f"; done; rmdir "$$temp"' EXIT; \
 	  $(CC) $(BASE_FLAGS) -std=c99 -DF15_REQUIRE_QNX -c tests/dispatch_arm.c -o "$$temp/c.o"; \
-	  $(CXX) $(BASE_FLAGS) $(CPP98) -DF15_REQUIRE_QNX $(FORCE_CXX) -c tests/dispatch_arm.c -o "$$temp/cpp.o"
+	  if test "$@" = qnx-probe; then \
+	    $(CXX) $(BASE_FLAGS) $(CPP98_BASE) -DF15_REQUIRE_QNX $(FORCE_CXX) -c tests/dispatch_arm.c -o "$$temp/cpp.o"; fi
+
+qnx-object-check qnx-link-check: qnx-probe
 	mkdir $(D)-qnx
 	$(MAKE) D=$(D)-qnx TARGET_REQUIRED=-DF15_REQUIRE_QNX $(patsubst qnx-%,arm-%,$@)
 
+# The external digest covers the original ZIP including both roles and sources.
+# Run the two extracted products without rebuilding either one.
+.PHONY: check-arm-kit run-arm-kit run-arm-restore
+KIT_CHECK = python3 -I -B tools/arm_pair.py . "$(ARM_KIT_SHA256)"
+check-arm-kit:
+	$(KIT_CHECK)
+run-arm-kit: check-arm-kit
+	@test -n "$(ARM_SYSROOT)" || { echo 'Set ARM_SYSROOT to a trusted local Linux armel sysroot.'; exit 1; }
+	mkdir $(D)-oracle
+	$(MAKE) D=$(D)-oracle $(HOST_TOOLS) check-turn-clients
+	python3 -I -B tests/portable_pixels.py $(D)-oracle/turn_client $(D)-oracle/reference.bin
+	python3 -I -B tests/portable_run.py --zig "$(ZIG)" --sysroot "$(ARM_SYSROOT)" \
+	    --pixels $(D)-oracle/reference.bin --kit-sha256 "$(ARM_KIT_SHA256)" lib
+run-arm-restore:
+	@test -n "$(ARM_SYSROOT)" || { echo 'Set ARM_SYSROOT to a trusted local Linux armel sysroot.'; exit 1; }
+	python3 -I -B tests/portable_run.py --zig "$(ZIG)" --sysroot "$(ARM_SYSROOT)" \
+	    --restore-only --restore-sha256 "$(ARM_RESTORE_SHA256)" lib
+
+# Independent C caller. No guidance library, prior build directory or C++ driver.
+RESTORE_CHECK = python3 -I -B tools/arm_pair.py --restore-only . "$(ARM_RESTORE_SHA256)"
+qnx-restore-check: qnx-probe-c
+	$(RESTORE_CHECK) --stage $(D)-rescue
+	$(CC) $(BASE_FLAGS) -std=c99 -DF15_REQUIRE_QNX -DF15_REQUIRE_D16 -include tests/provider_layout.h \
+	    -c tests/portable_restore.c -o $(D)-rescue/restore.o
+	python3 -I -B tools/arm_profile.py --d16 --objects $(D)-rescue/restore.o
+	$(CC) $(LDFLAGS) $(D)-rescue/restore.o "$(D)-rescue/libf15_restore.so.1" -o $(D)-rescue/restore
+	python3 -I -B tools/arm_clients.py --qnx --restore-only $(D)-rescue/restore
+	$(RESTORE_CHECK) --staged $(D)-rescue
+
+# Link verified private copies only. Never run the QNX target on the build host.
+qnx-shared-check: qnx-probe
+	$(KIT_CHECK) --stage $(D)-qnx
+	$(CC) $(BASE_FLAGS) -std=c99 -DF15_REQUIRE_QNX -include tests/provider_layout.h \
+	    -c tests/dispatch.c -o $(D)-qnx/dispatch.o
+	$(CC) $(BASE_FLAGS) -std=c99 -DF15_REQUIRE_QNX -include tests/provider_layout.h \
+	    -c tests/portable_restore.c -o $(D)-qnx/restore.o
+	$(CXX) $(BASE_FLAGS) $(CPP98_BASE) -DF15_REQUIRE_QNX -c tests/provider_abi.cpp -o $(D)-qnx/provider.o
+	python3 -I -B tools/arm_profile.py --d16 --objects $(D)-qnx/provider.o $(D)-qnx/dispatch.o $(D)-qnx/restore.o
+	$(CC) $(LDFLAGS) $(D)-qnx/provider.o "$(D)-qnx/libf15_guidance.so.1" -o $(D)-qnx/provider
+	$(CC) $(LDFLAGS) $(D)-qnx/dispatch.o "$(D)-qnx/libf15_guidance.so.1" -o $(D)-qnx/dispatch
+	$(CC) $(LDFLAGS) $(D)-qnx/restore.o "$(D)-qnx/libf15_restore.so.1" -o $(D)-qnx/restore
+	python3 -I -B tools/arm_clients.py --qnx $(D)-qnx/provider $(D)-qnx/dispatch $(D)-qnx/restore
+	$(KIT_CHECK) --staged $(D)-qnx
+
+include tests/freestanding.mk
 -include $(wildcard $(D)/*.d)

@@ -2,9 +2,11 @@
 
 Build and exercise an offline reader and turn renderer with generated examples. A host must supply an independent, authorized Waze source and a separate display monitor. The kit cannot discover that source, pair a phone, access a vehicle or prove that Waze keeps sending instructions behind another app.
 
+For a separate pair of passive shared libraries see [the Arm bench kit](ARM.md). The optional `make arm-kit` target builds a clean copy of these sources. A checked kit can also link three test programs against the exact shared libraries with a provider's QNX toolchain. Use the verified full archive digest for `check-arm-kit` and `qnx-shared-check` as described in the Arm guide. Vehicle loading remains unverified.
+
 ## Create and verify the ZIP
 
-In the full repository, run `make background-kit`. It audits the pinned files and writes `build/f15-background-<digest>.zip`, where the filename uses the first 16 hexadecimal digits of the printed SHA-256. It compiles nothing. `make check-background-kit` tests reproducibility, changed and unexpected files, the three libraries and all seven clients.
+In the full repository, run `make background-kit`. It audits the pinned files and writes `build/f15-background-<digest>.zip`, where the filename uses the first 16 hexadecimal digits of the printed SHA-256. It compiles nothing. `make check-background-kit` tests reproducibility, changed and unexpected files, the three static libraries and all seven clients. It also checks the optional shared-library kit and therefore requires its Clang and Zig prerequisites.
 
 Before extracting a received ZIP, use the matching trusted checkout to compare its entire contents, including member names and permissions. Replace the filename below with the actual path.
 
