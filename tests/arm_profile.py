@@ -28,6 +28,15 @@ def elf(kind=3, flags=0x05000002, tags=TAGS, first=False):
     return header + (attributes + sections if first else sections + attributes)
 
 
+def linked(name, count=1, kind=3):
+    raw = bytearray(elf(kind=2))
+    start = len(raw)
+    struct.pack_into("<I", raw, 28, start)
+    struct.pack_into("<HH", raw, 42, 32, count)
+    entry = struct.pack("<8I", kind, start + 32 * count, 0, 0, len(name), 0, 0, 0)
+    return bytes(raw) + entry * count + name
+
+
 def exercise(args, code, text, tool=TOOL):
     output = io.StringIO()
     with patch.object(sys, "argv", [str(tool), *map(str, args)]), redirect_stdout(output), redirect_stderr(output):
@@ -59,7 +68,13 @@ def tests():
     check(elf(kind=2, flags=0x05000200, tags=PROFILE + b"\x1c\0", first=True), relocatable=False)
     check(elf(kind=1, flags=0x05000000), relocatable=True)
     valid = elf()
+    qnx = linked(b"/usr/lib/ldqnx.so.2\0")
+    assert check(qnx, relocatable=False) == (1, 1)
+    assert check(linked(b"/other\0"), relocatable=False) == (1, 0)
+    assert check(linked(b"other\0", kind=1), relocatable=False) == (0, 0)
     for data in (
+        linked(b"bad"), linked(b"/bad\0path\0"), linked(b"/two\0", count=2),
+        qnx[:-1], qnx[:-23], qnx[:42] + b"\x01" + qnx[43:],
         *[valid[:n] for n in range(len(valid))],
         elf(kind=1), elf(flags=0x05000400), elf(flags=0x04000002),
         *[valid[:i] + bytes([valid[i] ^ 1]) + valid[i+1:]
@@ -81,10 +96,10 @@ def tests():
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp).resolve()
         image, obj, alias = (folder / ("private-" + name) for name in ("img", "obj", "link"))
-        image.write_bytes(valid)
+        image.write_bytes(qnx)
         obj.write_bytes(elf(1))
         alias.symlink_to(image)
-        exercise(["--images", image, image], 0, "MATCH files=2")
+        exercise(["--images", image, image], 0, "interpreters=2 ldqnx2=2")
         exercise(["--objects", obj], 0, "MATCH files=1")
         for index, args in ((0, []), (0, ["--raw", obj]), (1, ["--images", alias]),
                             (1, ["--objects", image]), (1, ["--objects", folder / "missing"]),
@@ -99,7 +114,7 @@ def tests():
                 raise AssertionError
 
         exercise([], 2, "UNCONFIRMED", REFERENCE)
-        for payload in (None, valid, elf(flags=0x05000400)):
+        for payload in (None, qnx, elf(flags=0x05000400)):
             data = FIXTURE["fixture"](replace={"/saved/reference": payload} if payload else None)
             inputs = [folder / f"private-{i}" for i in range(3)]
             for path, body in zip(inputs, FIXTURE["originals"](data)):
@@ -107,8 +122,8 @@ def tests():
             transfer = FIXTURE["pack"](data)
             image.write_bytes(transfer)
             args = [image, sha256(transfer).hexdigest(), "--originals", *inputs]
-            if payload == valid:
-                exercise_reference(args, 0, "MATCH files=1")
+            if payload == qnx:
+                exercise_reference(args, 0, "interpreters=1 ldqnx2=1")
                 inputs[2].write_bytes(b"invalid")
             exercise_reference(args, 2, "UNCONFIRMED")
     print("Arm build profile passed. Generated object, image, archive, convention and corruption checks.")

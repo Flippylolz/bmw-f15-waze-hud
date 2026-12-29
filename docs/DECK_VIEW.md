@@ -106,6 +106,8 @@ make receiver
 python3 -I -B tests/deck_compat.py /path/to/iDriveDeck/source/native
 ```
 
+To test the second supported fixture, use the [installer-v0.8.1 source](https://github.com/inotbarnacle/iDriveDeck/tree/06931b40211482b0e99132efbc12626d4975e34a/source) and append `0.8.1` to that command. The only test source changes are an SDK string accessor and property change callbacks. The [fake callbacks](https://github.com/inotbarnacle/iDriveDeck/blob/06931b40211482b0e99132efbc12626d4975e34a/source/native/tests/fake_bmw.cpp) are empty. The simulation verifies the view and handoff without establishing access to live vehicle data, startup or uninstall. It fetches no upstream installer or binary. Keep the four files and license together for the selected release.
+
 To retrieve just the four pinned files over HTTPS, use the download option.
 
 ```sh
@@ -113,6 +115,7 @@ make host-lib carplay-lib
 # On macOS only
 make receiver
 python3 -I -B tests/deck_compat.py --download
+python3 -I -B tests/deck_compat.py --download 0.8.1
 ```
 
 The [test runner](../tests/deck_compat.py) checks SHA-256 digests before compiling in temporary storage. It uses the [MIT license](https://github.com/inotbarnacle/iDriveDeck/blob/ce31e123ec4a20b44a8579f2da3d5a0af8463de1/source/LICENSE), [SDK subset](https://github.com/inotbarnacle/iDriveDeck/blob/ce31e123ec4a20b44a8579f2da3d5a0af8463de1/source/native/sdk/bmw_list.h), [fake declarations](https://github.com/inotbarnacle/iDriveDeck/blob/ce31e123ec4a20b44a8579f2da3d5a0af8463de1/source/native/tests/fake_bmw.h) and [fake implementation](https://github.com/inotbarnacle/iDriveDeck/blob/ce31e123ec4a20b44a8579f2da3d5a0af8463de1/source/native/tests/fake_bmw.cpp#L29-L92). Only the upstream fake translation unit receives its required private-member access flag. Each fake app runs independently because the fake dispatcher stores global handlers. The test verifies delegate dispatch, text transcripts, page wraparound, blank rows, inactive controls, visibility changes, deactivation and late events after finalization. No implicit reads or timers are scheduled.

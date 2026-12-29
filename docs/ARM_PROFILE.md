@@ -27,6 +27,12 @@ Base AAPCS describes **how arguments cross a function boundary**. Both software 
 
 Stripped metadata, overrides, tags outside the supported subset, noncanonical encodings and conflicting evidence all return unconfirmed. A valid toolchain can produce a file outside this narrow format. This tool is a compatibility check for known builds, never an authenticity or executable integrity check.
 
+### Identify the requested runtime loader
+
+The `interpreters` field counts linked images that declare a `PT_INTERP` entry. The `ldqnx2` field counts exact requests for the [documented QNX runtime linker](https://www.qnx.com/developers/docs/6.6.0.update/com.qnx.doc.neutrino.building/topic/config_Shared_libraries.html). The tool compares the name in memory. It never follows it. A shared library or static executable may have no interpreter.
+
+Compare both counts with the provider’s link results and ask the provider to explain any differences. These are observations only. An Arm match can coexist with a different loader. The linker name cannot distinguish a specific QNX release. Check the [Arm distribution](https://www.qnx.com/developers/docs/6.5.0SP1.update/com.qnx.doc.neutrino_technotes/QNX_for_ARMv7_Cortex_Processors.html), CPU features, runtime library versions and packaging on the matched bench.
+
 ## Compare the provider build
 
 The [source kit](BACKGROUND_KIT.md#check-a-provider-toolchain) checks the selected ABI on the real compiled objects and linked tests. In a trusted build directory you can also check individual files.

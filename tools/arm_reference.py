@@ -9,11 +9,13 @@ PROFILE = runpy.run_path(str(TOOLS / "arm_profile.py"))
 
 
 def main(args):
-    count = 0
+    count = loaders = qnx = 0
 
     def inspect(data):
-        nonlocal count
-        PROFILE["check"](data, relocatable=False)
+        nonlocal count, loaders, qnx
+        declared, matched = PROFILE["check"](data, relocatable=False)
+        loaders += declared
+        qnx += matched
         count += 1
 
     try:
@@ -26,7 +28,8 @@ def main(args):
         print("ARM_REFERENCE_UNCONFIRMED recovery=unverified vehicle_install=blocked")
         return 2
     print("ARM_REFERENCE_MATCH files=%d armv7_a le32 eabi5 base_pcs enum32 wchar32 "
-          "os=unverified recovery=unverified vehicle_install=blocked" % count)
+          "interpreters=%d ldqnx2=%d os=unverified recovery=unverified vehicle_install=blocked"
+          % (count, loaders, qnx))
     return 0
 
 

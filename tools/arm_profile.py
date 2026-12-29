@@ -43,6 +43,24 @@ def attributes(raw):
     require(tags.get(28, 0) == 0)                          # Base AAPCS, independent of FP hardware
 
 
+def interpreter(data):
+    """Report only whether a program requests the documented ldqnx.so.2 name."""
+    offset, size, count = struct.unpack_from("<I10xHH", data, 28)
+    if not count:
+        return 0, 0
+    require(size == 32 and 52 <= offset and count <= 1024 and offset + size * count <= len(data))
+    requests = []
+    for kind, start, _, _, length, _, _, _ in struct.iter_unpack(
+            "<8I", data[offset:offset + size * count]):
+        if kind == 3:  # PT_INTERP
+            require(1 < length <= 4096 and 52 <= start and start + length <= len(data))
+            raw = bytes(data[start:start + length])
+            require(raw[-1] == 0 and b"\0" not in raw[:-1])
+            requests.append(raw == b"/usr/lib/ldqnx.so.2\0")
+    require(len(requests) <= 1)
+    return len(requests), sum(requests)
+
+
 def check(data, *, relocatable):
     """Match selected attributes only. A match does not establish OS or CPU compatibility."""
     require(len(data) >= 52 and data[:7] == b"\x7fELF\x01\x01\x01")
@@ -65,6 +83,7 @@ def check(data, *, relocatable):
     require(header <= start < end <= len(data) and end - start <= 4096)
     require(end <= offset or table_end <= start)
     attributes(bytes(data[start:end]))
+    return (0, 0) if relocatable else interpreter(data)
 
 
 def stamp(info):
@@ -84,16 +103,18 @@ def local(name):
 
 
 def main(args):
-    index = 0
+    index = loaders = qnx = 0
     try:
         require(len(args) >= 2 and args[0] in ("--objects", "--images"))
         for index, name in enumerate(args[1:], 1):
-            check(local(name), relocatable=args[0] == "--objects")
+            declared, matched = check(local(name), relocatable=args[0] == "--objects")
+            loaders += declared
+            qnx += matched
     except (Exception, KeyboardInterrupt):
         print("ARM_PROFILE_UNCONFIRMED item=%d vehicle_install=blocked" % index)
         return 2
     print("ARM_PROFILE_MATCH files=%d armv7_a le32 eabi5 base_pcs enum32 wchar32 "
-          "os=unverified vehicle_install=blocked" % index)
+          "interpreters=%d ldqnx2=%d os=unverified vehicle_install=blocked" % (index, loaders, qnx))
     return 0
 
 
