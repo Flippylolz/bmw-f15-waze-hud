@@ -59,12 +59,11 @@ static void expand(unsigned page, unsigned start) {
     }
 }
 
-int main(void) {
+static int compare(uint32_t source, int centered, const char *description) {
     const uint32_t directions[DIRECTIONS] = {
         F15_MANEUVER_LEFT, F15_MANEUVER_RIGHT, F15_MANEUVER_UTURN_LEFT, F15_MANEUVER_UTURN_RIGHT
     };
-    load();
-    reset(F15_BG_MANEUVER);
+    reset(source);
     assert(f15_dispatch_open(&app, &pilot, &request, &host) && spent);
     for (unsigned i = 0; i < DIRECTIONS; ++i) {
         expand(i, 0);
@@ -72,20 +71,31 @@ int main(void) {
             const unsigned step = i * DISTANCES + m;
             const uint64_t base = (step - 1) * 600u;
             observation.watch.display.step = step;
-            assert(turn(base + 10, directions[i], m).event == F15_READ_CLEAR);
-            assert(turn(base + 310, directions[i], m).queued);
+            uint32_t d = directions[i];
+            assert(submit(base + 10, d, m, centered, d, m).event == F15_READ_CLEAR);
+            if (!submit(base + 310, d, m, centered, d, m).queued) {
+                fprintf(stderr, "%s rejected direction %u, %u m\n", description, d, m);
+                return 1;
+            }
             assert(tick(base + 312).event == F15_READ_READY);
             assert(show(base + 313).event == F15_READ_BITMAP);
             assert(shown.step == step && shown.direction == directions[i] && shown.distance_m == m);
             expand(DIRECTIONS + m - 1, HALF);
             if (memcmp(expected, pixels, sizeof pixels) != 0) {
-                fprintf(stderr, "BGRA mismatch at direction %u, %u m\n", directions[i], m);
+                fprintf(stderr, "%s BGRA mismatch at direction %u, %u m\n", description, d, m);
                 return 1;
             }
         }
     }
     ended(f15_dispatch_stop(&app, F15_READ_END), F15_READ_END);
     assert(copies == DIRECTIONS * DISTANCES && shows == copies && retires == copies);
-    puts("Dispatch matched all 6000 complete BGRA cards.");
+    printf("Dispatch matched all 6000 complete BGRA cards for %s.\n", description);
     return 0;
+}
+
+int main(void) {
+    load();
+    return compare(F15_BG_MANEUVER, 0, "maneuver reports") ||
+           compare(F15_BG_INSTRUCTION, 0, "dark instruction images") ||
+           compare(F15_BG_INSTRUCTION, 1, "centered black instruction images");
 }
