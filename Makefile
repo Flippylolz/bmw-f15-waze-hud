@@ -72,6 +72,7 @@ $(D)/host98 $(D)/deck_view $(D)/vehicle_dispatch: $(D)/%: $(D)/tests/%.o $(D)/li
 $(D)/vehicle_guidance: $(D)/tests/vehicle_guidance.o $(D)/libf15_host.a $(D)/libf15_carplay.a
 	@$(CXX) $(COMMON) $^ -o $@
 ARM_CP_FLAGS = --target=armv7-none-eabi -ffreestanding -nostdlib -Oz -Wall -Wextra -Werror -pedantic-errors -Isrc -I$(CH)/include
+ARM_PROFILE_FLAGS = $(ARM_CP_FLAGS) -march=armv7-a -mfloat-abi=soft -fno-short-enums
 check-arm:
 	@mkdir -p $(D)
 	@clang++ -std=c++14 -Wall -Wextra -Werror -pedantic-errors -Isrc --target=armv7-none-eabi \
@@ -81,7 +82,12 @@ check-arm:
 	@echo 'Compiled the independent My Vehicle entry caller for ARMv7.'
 	@clang $(ARM_CP_FLAGS) -std=c99 -c tests/carplay_arm.c -o $(D)/carplay-c-armv7.o
 	@clang++ $(ARM_CP_FLAGS) -std=c++98 -fno-rtti -fno-exceptions -x c++ -c tests/carplay_arm.c -o $(D)/carplay-cpp-armv7.o
-	@echo 'Checked the 32-bit CarPlay C99 and C++98 caller layouts (compile only).'
+	@clang $(ARM_PROFILE_FLAGS) -std=c99 -c tests/dispatch_arm.c -o $(D)/dispatch-c-armv7.o
+	@clang++ $(ARM_PROFILE_FLAGS) -std=c++98 -fno-rtti -fno-exceptions -x c++ -c tests/dispatch_arm.c -o $(D)/dispatch-cpp-armv7.o
+	@clang++ $(ARM_PROFILE_FLAGS) -std=c++98 -fno-rtti -fno-exceptions -c tests/provider_abi.cpp -o $(D)/client-armv7.o
+	@python3 -I -B tools/arm_profile.py --objects $(D)/dispatch-c-armv7.o $(D)/dispatch-cpp-armv7.o $(D)/client-armv7.o
+	@python3 -I -B tests/arm_compilers.py
+	@echo 'Checked 32-bit CarPlay and dispatch C99 and C++98 layouts (compile only).'
 $(D)/suite: $(D)/tests/suite.o $(D)/$(CH)/src/render/f15_6wa.o $(D)/libf15_host.a
 	@$(CXX) $(COMMON) $^ -o $@
 $(D)/controls $(D)/faults $(D)/idrive: $(D)/%: $(D)/tests/%.o
@@ -93,7 +99,7 @@ carplay-lib: $(D)/libf15_carplay.a
 # Apple's ar records each input mode even with ZERO_AR_DATE. Normalize
 # private staging copies only. Never change the compiler outputs or umask.
 $(D)/libf15_carplay.a: $(CP_OBJECTS)
-$(D)/libf15_carplay.a $(D)/libf15_turns.a $(D)/libf15_background.a:
+$(D)/libf15_carplay.a $(D)/libf15_turns.a $(D)/libf15_background.a $(D)/libf15_update.a:
 	@set -e; temp=$$(mktemp -d "$(@D)/cp-lib.XXXXXXXX"); \
 	  trap 'rm -f "$$temp/"*.o "$$temp/$(@F)"; rmdir "$$temp"' 0; \
 	  set --; for object in $^; do \
@@ -205,7 +211,8 @@ check-turn-core: check-turn-clients $(D)/turn_rows.hpp $(D)/turn_match $(D)/turn
 # A separate card subscription must never become part of the window reader.
 # Link these archives in order. The turn-only build has no OCR dependency.
 BG_LIB = $(D)/libf15_background.a
-BG_TESTS = background instruction_reader background_model
+UPDATE_LIB = $(D)/libf15_update.a
+BG_TESTS = background instruction_reader background_model dispatch
 BG_CLIENTS = $(addprefix $(D)/,$(BG_TESTS))
 .PHONY: background-lib check-background background-kit check-background-kit check-pilot-process
 background-kit: audit
@@ -213,17 +220,29 @@ background-kit: audit
 check-background-kit:
 	@python3 -I -B tests/background_kit.py
 background-lib: $(BG_LIB) $(TURN_LIB)
-BG_OBJECTS = $(addprefix $(D)/turns/,f15_background.o f15_instruction_reader.o f15_pilot.o)
+BG_OBJECTS = $(addprefix $(D)/turns/,f15_background.o f15_instruction_reader.o f15_pilot.o f15_dispatch.o)
 $(BG_LIB): $(BG_OBJECTS)
-$(BG_OBJECTS): $(D)/turns/%.o: src/%.c
+$(UPDATE_LIB): $(D)/turns/f15_update.o
+$(BG_OBJECTS) $(D)/turns/f15_update.o: $(D)/turns/%.o: src/%.c
 	@mkdir -p $(@D)
 	@$(CC) $(TURN_COMMON) -std=c99 -pedantic-errors -MMD -MP -c $< -o $@
-$(addprefix $(D)/tests/,$(addsuffix .o,$(BG_TESTS) pilot_process)): $(D)/tests/%.o: tests/%.c
+$(addprefix $(D)/tests/,$(addsuffix .o,$(BG_TESTS) pilot_process update update_process)): $(D)/tests/%.o: tests/%.c
 	@mkdir -p $(@D)
 	@$(CC) $(TURN_COMMON) -std=c99 -pedantic-errors -MMD -MP -c $< -o $@
 $(BG_CLIENTS): $(D)/%: $(D)/tests/%.o $(BG_LIB) $(TURN_LIB)
 	@$(CC) $(TURN_COMMON) $(TURN_LDFLAGS) $^ -lm -o $@
-check-background: $(BG_CLIENTS)
+# The independent selector must be usable without the Waze app or renderer.
+.PHONY: update-lib check-update check-update-process
+update-lib: $(UPDATE_LIB)
+$(D)/update: $(D)/tests/update.o $(UPDATE_LIB)
+	@$(CC) $(TURN_COMMON) $(TURN_LDFLAGS) $^ -o $@
+check-update: $(D)/update
+	@LLVM_PROFILE_FILE="$(D)/profraw/update-%m-%p.profraw" $<
+$(D)/update_process: $(D)/tests/update_process.o $(UPDATE_LIB)
+	@$(CC) $(TURN_COMMON) $(TURN_LDFLAGS) $^ -lsqlite3 -o $@
+check-update-process: $(D)/update_process
+	@python3 -I -B tests/update_process.py $<
+check-background: check-update $(BG_CLIENTS)
 	@set -e; for t in $(BG_TESTS); do LLVM_PROFILE_FILE="$(D)/profraw/$$t-%m-%p.profraw" $(D)/$$t; done
 	@echo 'Checked supervised starts, independent Waze subscription, card reader, priority and withdrawal.'
 # Only the disposable host fixture links SQLite. No storage code in the kit.
@@ -349,7 +368,7 @@ ci: ci-macos preview-browser
 ci-macos:
 	@$(MAKE) check-arm
 	@$(MAKE) check-arm-link
-	@$(MAKE) check-pilot-process
+	@$(MAKE) check-pilot-process check-update-process
 	@$(MAKE) -j 4 D=build-memory SAN=1 verify receiver window-test
 	@$(MAKE) -j 4 D=build-memory SAN=1 receiver-test
 	@$(MAKE) -j 4 video bench-package window-test
@@ -381,10 +400,12 @@ check-arm-turn-link:
 	@cp $(D)/arm-turns/turn_client98 $(D)/turn98-arm-linux
 	@echo 'Linked C99 and C++98 clients against the standalone ARMv7 Linux turn archive (no execution).'
 check-arm-background-link: check-arm-turn-link
-	@$(ARM_TURN_BUILD) $(D)/arm-turns/background $(D)/arm-turns/instruction_reader
+	@$(ARM_TURN_BUILD) $(D)/arm-turns/background $(D)/arm-turns/instruction_reader $(D)/arm-turns/dispatch $(D)/arm-turns/update
 	@cp $(D)/arm-turns/background $(D)/background-arm-linux
 	@cp $(D)/arm-turns/instruction_reader $(D)/instruction-reader-arm-linux
-	@echo 'Linked the ARMv7 Linux background subscription and instruction-card tests (no execution).'
+	@cp $(D)/arm-turns/dispatch $(D)/dispatch-arm-linux
+	@cp $(D)/arm-turns/update $(D)/update-arm-linux
+	@echo 'Linked ARMv7 Linux background, instruction-card, dispatch and selector tests (no execution).'
 # Keep the renderer's C++ exception boundary. These are Linux test programs only.
 check-arm-card-link: check-arm-background-link
 	@$(ZIG) c++ $(CP_LINUX_FLAGS) -std=c++14 -fno-rtti -ffp-contract=off -Ivendor/ftojke/src -isystem vendor/f15/src \
@@ -421,8 +442,17 @@ check-arm-link: check-arm-card-link
 	@echo 'Linked the read-only My Vehicle C++98 entry with the C host for ARMv7 Linux.'
 	@echo 'Linked C99, C++98 and ownership tests for ARMv7 Linux with musl (no execution).'
 	@echo 'Linked the pipe reader and writer tests for ARMv7 Linux with musl.'
+# A second Linux build exercises base AAPCS. CPU selection is a test fixture.
+.PHONY: check-arm-base-link
+ARM_BASE_FLAGS = -target arm-linux-musleabi -mcpu=cortex_a7
+ARM_BASE_CLIENTS = turn_client turn_client98 background instruction_reader dispatch update provider_abi
+check-arm-base-link:
+	@test "$$($(ZIG) version)" = "0.15.2" || { echo 'The ARM link test requires Zig 0.15.2.'; exit 1; }
+	@$(MAKE) -f tests/background_kit.mk D=$(D)/arm-base CC="$(ZIG) cc $(ARM_BASE_FLAGS)" \
+	    CXX="$(ZIG) c++ $(ARM_BASE_FLAGS)" AR="$(ZIG) ar" \
+	    LDFLAGS="-static -Wl,--no-gc-sections,--no-undefined" arm-link-check
 # Optional local execution. Send just the test executables to a local builder.
-check-arm-run: check-arm-link
+check-arm-run: check-arm-link check-arm-base-link
 	@set -e; context=$$(docker context show); \
 	  case "$$context" in default|desktop-linux) ;; *) echo 'Select a local Docker context.'; exit 1 ;; esac; \
 	  endpoint=$$(docker context inspect "$$context" --format '{{ .Endpoints.docker.Host }}'); \
@@ -430,14 +460,16 @@ check-arm-run: check-arm-link
 	  test -S "$${endpoint#unix://}" || { echo 'No running local Docker socket.'; exit 1; }; \
 	  dir=$$(mktemp -d "$(D)/arm-tests.XXXXXXXX"); \
 	  trap 'for f in "$$dir"/*-arm-linux; do test ! -f "$$f" || unlink "$$f"; done; rmdir "$$dir"' EXIT; \
+	  for name in $(ARM_BASE_CLIENTS); do cp "$(D)/arm-base/$$name" "$$dir/base-$$name-arm-linux"; done; \
 	  cp $(D)/carplay-arm-linux $(D)/carplay98-arm-linux $(D)/arbiter-arm-linux "$$dir/"; \
 	  cp $(D)/card-arm-linux $(D)/card98-arm-linux $(D)/waze-flow-arm-linux $(D)/turn-arm-linux $(D)/turn98-arm-linux "$$dir/"; \
-	  cp $(D)/background-arm-linux $(D)/instruction-reader-arm-linux "$$dir/"; \
+	  cp $(D)/background-arm-linux $(D)/instruction-reader-arm-linux $(D)/dispatch-arm-linux $(D)/update-arm-linux "$$dir/"; \
 	  cp $(D)/reader-arm-linux $(D)/writer-arm-linux $(D)/provider-arm-linux $(D)/banner-provider-arm-linux $(D)/vehicle-arm-linux "$$dir/"; \
 	  printf '%s\n' 'FROM scratch' 'COPY *-arm-linux /' 'USER 65534:65534' \
+	    $(foreach name,$(ARM_BASE_CLIENTS),'RUN ["/base-$(name)-arm-linux"]') \
 	    'RUN ["/carplay-arm-linux"]' 'RUN ["/carplay98-arm-linux"]' 'RUN ["/arbiter-arm-linux"]' \
 	    'RUN ["/card-arm-linux"]' 'RUN ["/card98-arm-linux"]' 'RUN ["/waze-flow-arm-linux"]' 'RUN ["/turn-arm-linux"]' 'RUN ["/turn98-arm-linux"]' \
-	    'RUN ["/background-arm-linux"]' 'RUN ["/instruction-reader-arm-linux"]' \
+	    'RUN ["/background-arm-linux"]' 'RUN ["/instruction-reader-arm-linux"]' 'RUN ["/dispatch-arm-linux"]' 'RUN ["/update-arm-linux"]' \
 	    'RUN ["/reader-arm-linux"]' 'RUN ["/writer-arm-linux"]' 'RUN ["/provider-arm-linux"]' 'RUN ["/banner-provider-arm-linux"]' 'RUN ["/vehicle-arm-linux"]' | \
 	    docker --context "$$context" buildx build --builder "$$context" --no-cache --network=none \
 	      --progress=plain --platform=linux/arm/v7 --output=type=cacheonly -f - "$$dir"

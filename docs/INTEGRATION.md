@@ -80,6 +80,8 @@ A working cable proves neither display ownership nor live Waze availability. Eve
 
 ## What blocks a vehicle installer
 
+Use the [modified F15 recovery guide](VEHICLE_RECOVERY.md) to identify existing software, review each proposed change and agree on a return to the previous state. The [provider kit](BACKGROUND_KIT.md) includes an independent release selector. It assumes verified staged packages, durable storage and a provider with its own way to recover when the main system is unavailable.
+
 The [Mac trial](BENCH_INSTALL.md#try-a-build-before-selecting-it) can identify a bad package before an upgrade. It cannot observe an iDrive restart. Before any vehicle work, a matching hardware bench needs to demonstrate safe startup, withdrawal on loss of the receiver and recovery even if the BMW menu never becomes available.
 
 ### Upstream installer notes reviewed on 22 December 2026

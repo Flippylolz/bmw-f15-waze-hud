@@ -35,6 +35,10 @@ Stop before any write if power, communication, the proposed changes, backups or 
 
 If a later authorised operation fails, preserve the session record and follow the tool’s documented failure procedure with the responsible specialist. Avoid repeated restarts or interrupting an active write. If the normal menu is unavailable, the recovery plan must work without it. Avoid donor-unit swaps. [BMW SIB 65 13 16](https://static.nhtsa.gov/odi/tsbs/2023/MC-10241369-9999.pdf#page=1) describes component protection and the need for authorised restoration of enabling codes on affected head units. The Mac `recover`, `abort-switch` and `rollback` commands cannot recover iDrive.
 
+### Make an independent development copy
+
+If you have the four reviewed ZIPs, use the [private recovery copy](RECOVERY_COPY.md). Keep a trusted transfer digest and the means to unlock the second drive available separately. Verify from the second medium after reconnecting it with the original storage unavailable. The [archive survey and change check](PREFLIGHT.md#check-restoration-evidence) identify which operations still lack recovery evidence. Ask the provider for the minimum records that cover those gaps.
+
 ### Verify the development copy separately
 
 If you have the three original ZIPs, use the [four-archive comparison](PREFLIGHT.md#compare-the-three-original-zips) against the reviewed transfer. Keep the originals and the checksum record on separate, private storage. A match can confirm that a file survived assembly. A recorded absence or metadata-only entry has no restorable bytes. Matching archives on the same disk share a single point of failure.

@@ -1,5 +1,12 @@
 # Refreshing upstream sources
 
+## Display reports from 29 December 2026
+
+- [F36 with 6WB and a HUD](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/issues/555) reported roughly three to four seconds of countdown delay on CarPlay and Android Auto. On a matching bench, time the same change independently at the phone, provider input, application output and display. A recent local timestamp cannot correct delay that occurred upstream.
+- [Waze on an X3 with RC6](https://github.com/ftojke/BMW-iDrive6-CarPlay-HUD/issues/12#issuecomment-8156727284) showed a straight arrow for a roundabout and sometimes lost the cue. Check the [synthetic roundabout cases](../tests/visual_review.cpp) against the provider’s exact input layout. Withhold an unsupported maneuver and confirm the next recognized, current cue can appear.
+
+These are reports on other cars. Neither confirms the same behavior on an F15. No upstream code or channel changed in response.
+
 ## Instruction Card and BMW displays · 28 December 2026
 
 The [new phone check](INSTRUCTION_CARD.md) distinguishes the content of a separate CarPlay display from the Navigation data panel. None of the following projects establishes an installation path for this particular NBT Evo, cluster and windshield.

@@ -8,23 +8,32 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PIN = "ce31e123ec4a20b44a8579f2da3d5a0af8463de1"
-BASE = f"https://raw.githubusercontent.com/inotbarnacle/iDriveDeck/{PIN}/source/"
 FILES = {
     "LICENSE": "24df2844c820d956a289637d518974a2baf1dedbebf2d6973307f8be999f6b81",
     "native/sdk/bmw_list.h": "9b12697ea4842c2da6d084b9615a0070830f174546216707fd61c41485e8e9e9",
     "native/tests/fake_bmw.h": "46d725886767919b420cf65e81b46f64f459fb64239a81dbb118c88618fc5a27",
     "native/tests/fake_bmw.cpp": "201f7ece9d90207e8aad25eb3f37d3ec49122073826a7512c14fa00850ab5456",
 }
+RELEASES = {
+    "0.7.20": (PIN, FILES),
+    "0.8.1": ("06931b40211482b0e99132efbc12626d4975e34a", {
+        **FILES,
+        "native/sdk/bmw_list.h": "5c3d2b39cf403090fafaae6821e13b1ff60a8ccf97e0513fb1b9217aae8d4387",
+        "native/tests/fake_bmw.cpp": "b4c90ef3f76ae917edcdd1d449f4f8bb1bab20bd74cf2a8de255178b9d1cb05a",
+    }),
+}
 
 
-def fetch(name):
+def fetch(pin, name):
+    base = f"https://raw.githubusercontent.com/inotbarnacle/iDriveDeck/{pin}/source/"
     return subprocess.run(
         ["curl", "-q", "--proto", "=https", "--fail", "--silent", "--show-error",
-         "--retry", "3", "--max-time", "35", "--max-filesize", "131072", BASE + name],
+         "--retry", "3", "--max-time", "35", "--max-filesize", "131072", base + name],
         stdout=subprocess.PIPE, check=True).stdout
 
 
-def run(option):
+def run(option, release="0.7.20"):
+    pin, files = RELEASES[release]
     local = None if option == "--download" else Path(option).resolve()
     library = ROOT / "build/libf15_host.a"
     carplay = ROOT / "build/libf15_carplay.a"
@@ -33,8 +42,8 @@ def run(option):
         raise SystemExit("Run make host-lib carplay-lib first. On macOS also run make receiver.")
     with tempfile.TemporaryDirectory(prefix="f15-hmi-") as tmp:
         folder = Path(tmp).resolve()
-        for name, digest in FILES.items():
-            data = (local.parent / name).read_bytes() if local else fetch(name)
+        for name, digest in files.items():
+            data = (local.parent / name).read_bytes() if local else fetch(pin, name)
             if sha256(data).hexdigest() != digest:
                 raise SystemExit("Unexpected iDriveDeck fixture content in " + name)
             copy = folder / name
@@ -88,10 +97,10 @@ def run(option):
                       "banner-source.o", library, carplay, *frameworks, "-o", "banner"])
             session(receiver, folder / "banner", "banner", settings)
             print("Mac banner reader to pinned HMI passed five turns, five withdrawals and BMW priority.")
-    print("Verified the pinned iDriveDeck test HMI at " + PIN)
+    print("Verified the pinned iDriveDeck test HMI at " + pin)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("Pass --download or a local path to iDriveDeck/source/native.")
-    run(sys.argv[1])
+    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in RELEASES):
+        raise SystemExit("Pass --download or a local path to iDriveDeck/source/native, optionally followed by 0.7.20 or 0.8.1.")
+    run(*sys.argv[1:])
