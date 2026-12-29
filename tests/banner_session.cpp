@@ -184,8 +184,8 @@ void selected_units() {
         check(f15_card_stop(&card,F15_READ_END).display.clear,Protocol);
     }
 }
-// An isolated SDK check before the private banner pipe starts. The actual
-// owner and monitor must provide their own observations independently.
+// An isolated SDK check. The actual owner and monitor must provide
+// their own observations independently.
 void simulated_owner() {
     static f15_maneuver_session source;
     static f15_owner monitor;
@@ -240,8 +240,6 @@ void simulated_owner() {
 
 int main(int argc,char **) {
     check(argc==1,Protocol);
-    selected_units();
-    simulated_owner();
     limit=now_ms()+10000;
     check(signal(SIGPIPE,SIG_IGN)!=SIG_ERR,Pipe);
     for(int fd:{STDIN_FILENO,STDOUT_FILENO}) {
@@ -261,5 +259,11 @@ int main(int argc,char **) {
           finish.size==F15_CARD_HEADER && !finish.oldest_ms,Protocol);
     send_bytes(finish.data,finish.size,finish.oldest_ms);
     reply(F15_READ_FACTORY,limit);
+
+    // The receiver's startup deadline already runs when we enter main.
+    // Keep CPU-only exercises off the live pipe. The parent still requires
+    // both checks to pass before it can count this session as healthy.
+    selected_units();
+    simulated_owner();
     return 0;
 }

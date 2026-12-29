@@ -116,6 +116,16 @@ typedef struct {
     uint8_t x0, x1, y0, y1, least, most;
 } probe;
 
+/* Compare floor(100*count/area) to [least, most] without a runtime
+   divide. The upper bound is exclusive at most+1. A zero-area probe
+   therefore fails, too. The box checks below limit count <= area <=
+   50*56 and most <= 100, so every product fits in a 32-bit int. */
+static int compare_ink(int count, int area, int least, int most) {
+    if (100*count < least*area) return -1;
+    if (100*count >= (most+1)*area) return 1;
+    return 0;
+}
+
 static int pattern(plane p, box b, int flip, const probe *rule) {
     for (; rule->x1; ++rule) {
         int l = rule->x0*b.w/100, r = rule->x1*b.w/100;
@@ -124,7 +134,7 @@ static int pattern(plane p, box b, int flip, const probe *rule) {
         for (y = t; y < d; ++y)
             for (x = l; x < r; ++x)
                 count += ink(p, b.x + (flip ? b.w-1-x : x), b.y + y);
-        if (!within(count*100/((r-l)*(d-t)), rule->least, rule->most)) return 0;
+        if (compare_ink(count, (r-l)*(d-t), rule->least, rule->most)) return 0;
     }
     return 1;
 }
@@ -237,22 +247,6 @@ static int metres(plane p, box b) {
    grid. '#' requires a stroke, '.' a gap and spaces are unconstrained.
    Do not guess the closest match when no set of conditions holds. */
 static int digit(plane p, box b, const placement *row) {
-    /* Retain distinct straight stems and arm ends. A damaged loop can
-       otherwise change the topology and resemble another numeral. */
-    static const probe oval[] = {
-        {0,12,39,61,72,100}, {88,100,39,61,72,100}, {0,0,0,0,0,0}
-    };
-    static const probe two[] = {
-        {78,100,61,75,0,18}, {0,100,92,100,70,100}, {0,0,0,0,0,0}
-    };
-    /* A partly covered 8 can resemble a 3. Both forms require the
-       same opening down to the lower arm and the same middle bar. */
-    static const probe three[] = {
-        {0,12,66,81,8,100}, {90,100,41,53,0,23},
-        {25,44,39,58,8,100}, {42,67,44,55,65,100},
-        {0,39,34,68,0,0},
-        {0,0,0,0,0,0}
-    };
     static const probe outer_arm[] = {
         {0,8,10,37,8,100}, {0,0,0,0,0,0}
     };
@@ -263,39 +257,43 @@ static int digit(plane p, box b, const placement *row) {
         {60,81,42,46,75,100}, {81,86,42,46,75,100},
         {96,100,66,70,75,100}, {70,80,70,85,90,100}, {0,0,0,0,0,0}
     };
-    static const probe five[] = {
-        {23,39,0,7,70,100}, {0,0,0,0,0,0}
-    };
-    static const probe six[] = {
-        {0,12,39,61,72,100}, {0,0,0,0,0,0}
-    };
-    /* A 3 superimposed on an 8 can leave two holes but fill in
-       much of the lower opening. Require it to be mostly clear. */
-    static const probe eight[] = {
-        {20,80,65,85,0,32}, {0,0,0,0,0,0}
-    };
-    static const probe nine[] = {
-        {88,100,39,61,72,100}, {0,0,0,0,0,0}
-    };
-    static const probe none[] = {{0,0,0,0,0,0}};
+    /* Inline the probes, including a zero sentinel, so every rule stays
+       read-only without any loader relocations. */
     static const struct {
-        const probe *detail;
         int narrow, low, high;
         char regions[36];
+        probe detail[6];
     } rules[] = {
-        {oval, 0, 0, 0, " ### " "#   #" "# . #" "# . #" "# . #" "#   #" " ### "},
-        {none, 1, 4, 4, "   ##" "## ##" "   ##" ".. ##" ".. ##" ".. ##" ".. ##"},
-        {two, 0, 4, 4, " ### " "#   #" "  . #" ".  # " ". #  " " #   " "#####"},
-        {three, 0, 4, 4, " ### " "#   #" "  . #" ". ## " " .  #" "#   #" " ### "},
-        {none, 0, 0, 4, ".  # " ".  # " "   # " " # # " "#### " "   # " ".. # "},
-        {five, 0, 4, 4, " ### " " #   " "#   ." " ### " " .  #" "#   #" " ### "},
-        {six, 0, 0, 0, " ### " "#    " "#   ." "###  " "# . #" "#   #" " ### "},
-        {none, 0, 4, 4, "#####" "    #" ".. # " "..   " ".   ." ". # ." ".# .."},
-        {eight,0,-4,-4, " ### " "#   #" "#   #" " ### " "#   #" "#   #" " ### "},
-        {nine, 0, 0, 0, " ### " "#   #" "# . #" "  ###" ".   #" "    #" " ### "}
+        {0, 0, 0, " ### " "#   #" "# . #" "# . #" "# . #" "#   #" " ### ",
+         {{0,12,39,61,72,100}, {88,100,39,61,72,100}, {0,0,0,0,0,0}}},
+        {1, 4, 4, "   ##" "## ##" "   ##" ".. ##" ".. ##" ".. ##" ".. ##",
+         {{0,0,0,0,0,0}}},
+        {0, 4, 4, " ### " "#   #" "  . #" ".  # " ". #  " " #   " "#####",
+         {{78,100,61,75,0,18}, {0,100,92,100,70,100}, {0,0,0,0,0,0}}},
+        /* A partly covered 8 can resemble a 3. Require both the
+           opening down to the lower arm and the middle bar. */
+        {0, 4, 4, " ### " "#   #" "  . #" ". ## " " .  #" "#   #" " ### ",
+         {{0,12,66,81,8,100}, {90,100,41,53,0,23},
+           {25,44,39,58,8,100}, {42,67,44,55,65,100},
+           {0,39,34,68,0,0},
+           {0,0,0,0,0,0}}},
+        {0, 0, 4, ".  # " ".  # " "   # " " # # " "#### " "   # " ".. # ",
+         {{0,0,0,0,0,0}}},
+        {0, 4, 4, " ### " " #   " "#   ." " ### " " .  #" "#   #" " ### ",
+         {{23,39,0,7,70,100}, {0,0,0,0,0,0}}},
+        {0, 0, 0, " ### " "#    " "#   ." "###  " "# . #" "#   #" " ### ",
+         {{0,12,39,61,72,100}, {0,0,0,0,0,0}}},
+        {0, 4, 4, "#####" "    #" ".. # " "..   " ".   ." ". # ." ".# ..",
+         {{0,0,0,0,0,0}}},
+        /* A 3 over an 8 can leave two holes. Require the lower
+           opening to be mostly clear. */
+        {0,-4,-4, " ### " "#   #" "#   #" " ### " "#   #" "#   #" " ### ",
+         {{20,80,65,85,0,32}, {0,0,0,0,0,0}}},
+        {0, 0, 0, " ### " "#   #" "# . #" "  ###" ".   #" "    #" " ### ",
+         {{88,100,39,61,72,100}, {0,0,0,0,0,0}}}
     };
     int shape, i, j, matches = 0, candidate = -1;
-    uint8_t cells[35];
+    signed char cells[35];
     if (!within(b.w, 11, 24) || !within(b.h, 23, 31)) return -1;
     shape = topology(p, b);
     for (j = 0; j < 35; ++j) {
@@ -305,15 +303,16 @@ static int digit(plane p, box b, const placement *row) {
         for (y = t; y < d; ++y)
             for (x = l; x < r; ++x)
                 count += ink(p, b.x+x, b.y+y);
-        cells[j] = (uint8_t)(100*count/((r-l)*(d-t)));
+        /* 23 through 28 percent can satisfy either a stroke or a gap. */
+        cells[j] = (signed char)compare_ink(count, (r-l)*(d-t), 23, 28);
     }
     for (i = 0; i < 10; ++i) {
         if (rules[i].narrow != (b.w*100 < b.h*54)) continue;
         if (!within(shape, rules[i].low, rules[i].high)) continue;
         for (j = 0; j < 35; ++j) {
             int c = rules[i].regions[j];
-            if (c == '#' && cells[j] < 23) break;
-            if (c == '.' && cells[j] > 28) break;
+            if (c == '#' && cells[j] < 0) break;
+            if (c == '.' && cells[j] > 0) break;
         }
         if (j != 35 || !pattern(p, b, 0, rules[i].detail)) continue;
         if (i == 3 && !pattern(p, b, 0, outer_arm) &&

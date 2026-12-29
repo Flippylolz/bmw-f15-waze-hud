@@ -1,6 +1,18 @@
 # F15 installer and recovery comparison
 
-**Withhold the optional HUD cue whenever the active state is uncertain.** A completed file copy, a healthy startup and correct guidance on the display are three separate checks. This review covers public sources through 28 December 2026. The rehearsal runs on the host only.
+**Withhold the optional HUD cue whenever the active state is uncertain.** A completed file copy, a healthy startup and correct guidance on the display are three separate checks. This review covers public sources through 29 December 2026. The rehearsal runs on the host only.
+
+## How the builds differ
+
+Both projects use a freestanding Clang and LLD cross-build. This is useful for compiling the portable code without distributing the QNX SDK or firmware. The resulting libraries still need a compatible host.
+
+| Evidence | What it establishes | Decision for this project |
+| --- | --- | --- |
+| [sukhk527 v1.1.0 build](https://github.com/sukhk527/F15-X5-CarPlay-Plus/blob/ee2334a9e2af999d408ca72ea38e0fef0a70b505/build.sh#L1-L13) and [6WA variants](https://github.com/sukhk527/F15-X5-CarPlay-Plus/blob/ee2334a9e2af999d408ca72ea38e0fef0a70b505/build.sh#L113-L125) | Armv7-A position-independent code, base floating-point calling convention and link-time stand-ins for symbols provided at runtime. The [F15 test car](https://github.com/sukhk527/F15-X5-CarPlay-Plus/blob/ee2334a9e2af999d408ca72ea38e0fef0a70b505/RELEASE-NOTES.md#L5-L16) lacked a windshield HUD. | Reuse the compiler approach. Keep vehicle-specific runtime dependencies out of the portable modules. Verify windshield geometry and priority separately. |
+| [st1ng RC.1 build](https://github.com/st1ng/nbtevo-carplay-advanced/blob/3351152ff998bb1462a4e81aaaca3c0340f02262/build.sh#L1-L13), [companion service](https://github.com/st1ng/nbtevo-carplay-advanced/blob/3351152ff998bb1462a4e81aaaca3c0340f02262/build.sh#L110-L117) and [release protocol](https://github.com/st1ng/nbtevo-carplay-advanced/blob/3351152ff998bb1462a4e81aaaca3c0340f02262/docs/UPDATE_PROTOCOL.md#L29-L35) | Pinned LLVM, companion artifacts and a detached signature for a tagged ZIP. Some products can be retained when sibling sources are absent. | Rebuild our two libraries from a fixed source inventory in a clean directory. Give the kit its own name. Require a trusted full archive digest when testing extracted products. This project has no upstream signing identity. |
+| [st1ng add-on contract](https://github.com/st1ng/nbtevo-carplay-advanced/blob/3351152ff998bb1462a4e81aaaca3c0340f02262/src/cpa_addon.h#L47-L77), [Waze description](https://github.com/st1ng/nbtevo-carplay-advanced/blob/3351152ff998bb1462a4e81aaaca3c0340f02262/docs/DETAILS.md#L124-L133) and [display families](https://github.com/st1ng/clusterhud-service/blob/a6d981583e57cee558a0fb5e39ec9899650bedac/docs/FAMILIES.md#L113-L124) | A host can provide route state and draw images. The route structure alone does not establish a fresh Waze card or a verified F15 bitmap area. | Require source identity, a capture clock, expiry, cancellation and a display owner that protects the entire BMW layer. Avoid publishing these binaries as a drop-in add-on. |
+
+Our [Arm bench ZIP](ARM.md) includes a guidance module and a smaller independent restore module. Each has an explicit C interface. Both reject external imports at link and inspection time. The provider owns the real display, storage and activation interfaces. The provider's QNX caller and recovery service must still be tested on a matching bench.
 
 ## What changed between releases
 

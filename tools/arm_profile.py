@@ -49,6 +49,7 @@ def attributes(raw, *, d16):
         # WMMX, SIMD, WMMX arguments, unaligned access, half-precision
         # instructions, MP extensions and virtualization extensions.
         require(all(tags.get(key, 0) == 0 for key in (11, 12, 29, 34, 36, 42, 68)))
+    return tags
 
 
 def interpreter(data):

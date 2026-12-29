@@ -215,7 +215,9 @@ BG_LIB = $(D)/libf15_background.a
 UPDATE_LIB = $(D)/libf15_update.a
 BG_TESTS = background instruction_reader background_model dispatch
 BG_CLIENTS = $(addprefix $(D)/,$(BG_TESTS))
-.PHONY: background-lib check-background background-kit check-background-kit check-pilot-process
+.PHONY: background-lib check-background background-kit arm-kit check-background-kit check-pilot-process
+arm-kit: audit
+	@python3 -I -B tools/background_kit.py --arm
 background-kit: audit
 	@python3 -I -B tools/background_kit.py
 check-background-kit:
@@ -227,11 +229,14 @@ $(UPDATE_LIB): $(D)/turns/f15_update.o
 $(BG_OBJECTS) $(D)/turns/f15_update.o: $(D)/turns/%.o: src/%.c
 	@mkdir -p $(@D)
 	@$(CC) $(TURN_COMMON) -std=c99 -pedantic-errors -MMD -MP -c $< -o $@
-$(addprefix $(D)/tests/,$(addsuffix .o,$(BG_TESTS) pilot_process update update_process)): $(D)/tests/%.o: tests/%.c
+$(addprefix $(D)/tests/,$(addsuffix .o,$(BG_TESTS) dispatch_delay pilot_process update update_process)): $(D)/tests/%.o: tests/%.c
 	@mkdir -p $(@D)
 	@$(CC) $(TURN_COMMON) -std=c99 -pedantic-errors -MMD -MP -c $< -o $@
-$(BG_CLIENTS): $(D)/%: $(D)/tests/%.o $(BG_LIB) $(TURN_LIB)
+$(BG_CLIENTS) $(D)/dispatch_delay: $(D)/%: $(D)/tests/%.o $(BG_LIB) $(TURN_LIB)
 	@$(CC) $(TURN_COMMON) $(TURN_LDFLAGS) $^ -lm -o $@
+.PHONY: check-dispatch-delay
+check-dispatch-delay: $(D)/dispatch_delay
+	@$(D)/dispatch_delay
 # The independent selector must be usable without the Waze app or renderer.
 .PHONY: update-lib check-update check-update-process
 update-lib: $(UPDATE_LIB)
@@ -341,7 +346,7 @@ $(D)/profiles: $(patsubst %.c,$(D)/%.o,$(PROFILES)) $(D)/$(CH)/src/maneuver/mane
 	@$(CC) $(COMMON) $^ -o $@
 $(D)/most: $(OBJ) $(D)/$(CH)/tests/most/test_most.o
 	@$(CC) $(COMMON) $^ -o $@
-test check: all check-vehicle check-evidence check-turn-core check-background
+test check: all check-vehicle check-evidence check-turn-core check-background check-portable-host
 	@python3 -I -B tests/run.py $(D)
 check-evidence:
 	@python3 -I -B tests/startup_model.py
@@ -367,9 +372,9 @@ $(D)/fixturegen $(D)/fixture_faults:
 	@$(CC) $(COMMON) $^ -framework CoreGraphics -framework CoreText -framework CoreFoundation -o $@
 ci: ci-macos preview-browser
 ci-macos:
-	@$(MAKE) check-arm
-	@$(MAKE) check-arm-link
-	@$(MAKE) check-pilot-process check-update-process
+	# Independent objects and subdirectories. Keep process and timing trials serial.
+	@$(MAKE) -j 4 check-arm check-freestanding check-arm-link $(D)/pilot_process $(D)/update_process
+	@$(MAKE) check-pilot-process check-update-process check-dispatch-delay
 	@$(MAKE) -j 4 D=build-memory SAN=1 verify receiver window-test
 	@$(MAKE) -j 4 D=build-memory SAN=1 receiver-test
 	@$(MAKE) -j 4 video bench-package window-test
@@ -508,4 +513,6 @@ preview: test
 	@python3 -I -B tools/preview.py $(D) --write
 check-preview: test
 	@python3 -I -B tools/preview.py $(D) --check
+# The turn-only isolation build deliberately omits the optional kit.
+-include tests/freestanding.mk
 -include $(shell if test -d $(D); then find $(D) -name '*.d'; fi)

@@ -40,10 +40,11 @@ enum {
     FAIL_EOF = 10, FAIL_HANDSHAKE = 11, FAIL_DEADLINE = 12, FAIL_IO = 13,
     FAIL_EXPIRY = 14, FAIL_PIXELS = 15, FAIL_EVENT = 16,
     FAIL_DROPPED = 17, FAIL_REVOKED = 18, FAIL_STAMP = 19,
-    FAIL_LATE = 20, FAIL_VISIBILITY = 21, FAIL_WAKE = 22, FAIL_REFRESH = 23
+    FAIL_LATE = 20, FAIL_VISIBILITY = 21, FAIL_WAKE = 22, FAIL_REFRESH = 23,
+    FAIL_FRAME_EOF = 24, FAIL_FRAME_IO = 25, FAIL_FINISH_EOF = 26, FAIL_FINISH_IO = 27
 };
 static uint8_t input[64800];
-static int compressed, sustained, paired, waiting_clear;
+static int compressed, sustained, paired, waiting_clear, finishing;
 
 /* Two synthetic frames from paint() in tests/mac_decoder.cpp and --emit.
    Only SPS/PPS, one IDR and one P-picture. Supplemental metadata removed. */
@@ -91,6 +92,12 @@ static void check(int ok, int code) {
     if (!ok) {
         visible_until = 0;
         (void)f15_provider_abort(&provider, code == FAIL_EOF ? F15_READ_EOF : F15_READ_IO_ERROR);
+        /* Report only the local test phase. Keep the provider's original
+           abort reason and never log the failing fragment or destination. */
+        if (phase >= READY) {
+            if (code == FAIL_EOF) code = finishing ? FAIL_FINISH_EOF : FAIL_FRAME_EOF;
+            else if (code == FAIL_IO) code = finishing ? FAIL_FINISH_IO : FAIL_FRAME_IO;
+        }
         exit(code);
     }
 }
@@ -420,6 +427,7 @@ int main(int argc, char **argv) {
     end = sample();
     accept_result(f15_provider_finish(&provider, now_ms(), terminal, &end));
     check(io.display.clear && !visible_until && !io.display.bgra && !io.display.expires_ms && io.length, FAIL_EVENT);
+    finishing = 1;
     pump(STOPPED, 0);
     return 0;
 }

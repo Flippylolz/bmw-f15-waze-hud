@@ -58,6 +58,7 @@ def incident(work, build_id, expected):
 class Sender:
     def __init__(self, process):
         self.proc = process
+        self.continuity = None
         os.set_blocking(process.stdin.fileno(), False)
 
     def write(self, data):
@@ -339,6 +340,7 @@ def run(build, work, receiver=None):
         if supervised:
             args = [*args, "--supervised"]
         with subprocess.Popen(args, stdin=PIPE, stdout=PIPE, stderr=PIPE, bufsize=0, **settings) as proc:
+            sender = None
             try:
                 sender = Sender(proc)
                 if announce:
@@ -355,11 +357,20 @@ def run(build, work, receiver=None):
                 # Never dump raw bytes from the stream into a failure log.
                 report = work / ".f15-recovery/last-incident.json"
                 stage = "unavailable"
+                details = ""
                 if report.is_file():
-                    recorded = json.loads(report.read_bytes()).get("stage")
+                    info = json.loads(report.read_bytes())
+                    recorded = info.get("stage")
                     if recorded in ("setup", "input", "source", "output", "clock", "decode", "render"):
                         stage = recorded
-                raise AssertionError(f"Child exit {proc.poll()}, incident stage {stage}") from exc
+                    # Report only synthetic indices and relative times. A queued
+                    # receipt can still be unread when the previous one expires.
+                    if sender and sender.continuity and str(info.get("tick_ms", "")).isdigit():
+                        index, prior, latest = sender.continuity
+                        tick = int(info["tick_ms"])
+                        details = (f", frame {index}, ages at incident in ms "
+                                   f"previous={tick-prior}, latest={tick-latest}")
+                raise AssertionError(f"Child exit {proc.poll()}, incident stage {stage}{details}") from exc
             finally:
                 if proc.poll() is None:
                     proc.kill()
@@ -426,15 +437,19 @@ def run(build, work, receiver=None):
     with live(pixels=True) as s:
         start = observed = s.ready()
         for i, name in enumerate(("approach",) * 3 + ("near",) * 5 + ("turn",) * 4 + ("next",) * 2):
+            # Schedule real captures against one clock. Avoid charging two
+            # pipe round trips and two full sleeps to a single observation.
+            # The fragmented case above requires two displays per receipt.
+            prior = observed
             if i:
-                time.sleep(0.19)
-            if i % 2:
-                observed = now()
-                s.write(record(2, 1, SCREEN, stamp=observed))
+                time.sleep(max(0, start + 190*i - now()) / 1000)
+                observed = next_receipt(s)
+            s.continuity = (i, prior, observed)
             body, expected = frames[name]
             s.frame(body)
             s.expect(b"bitmap\n" + struct.pack(">Q", observed + 1200) + expected)
         assert now() - start > 2400
+        s.continuity = None
         s.frame(blank)
         s.expect(b"clear\n")
         s.write(record(5))

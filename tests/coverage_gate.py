@@ -3,6 +3,7 @@
 The input tree is copied so that fixture generation and intentional negative
 tests cannot modify the checkout. No network access is needed after provisioning the test environment.
 """
+from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from pathlib import Path
 import os
@@ -25,6 +26,7 @@ BINS = ("lab", "most", "profiles", "card", "fixturegen", "card_faults", "fixture
         "waze_card_faults", "f15-card", "banner_provider", "banner_owner_session", "owner_watchdog", "display_isolation", "owner_trace", "owner_model",
         "turn_client", "turn_client98", "turn_match", "turn_model", "turn_atlas",
         "background", "instruction_reader", "background_model", "dispatch", "update",
+        "bytes", "metric_emit", "metric_check", "metric_turn", "portable_restore",
         "visual_review", "standard", "window_sample", "window_source", "window_app", "window_fixture")
 
 
@@ -92,22 +94,35 @@ def function_counts(record, counters, name, exe):
         yield start[symbol], base, symbol, int(n)
 
 
+def native_report(exe, profdata, llvm_cov):
+    """Only this worker writes this executable's merged profile."""
+    raw = sorted(Path("build/profraw").glob(exe + "-*.profraw"))
+    require(raw, f"no raw profiles for {exe}")
+    profile = f"build/{exe}.profdata"
+    # A sparse merge drops real, uncalled functions. Keep the complete
+    # counter inventory, including functions whose counts are all zero.
+    command(profdata, "merge", *map(str, raw), "-o", profile)
+    text = command(profdata, "show", "--all-functions", "--text", profile, capture=True)
+    counters = set(re.findall(r"^(.+)\n# Func Hash:$", text, re.M))
+    require(counters, f"missing function counters in {exe}")
+    info = command(llvm_cov, "export", "-format=lcov",
+                   "-instr-profile=" + profile, "build/" + exe, capture=True)
+    return exe, counters, info
+
+
 def native_counts(executables):
     """Pool hits by source and symbol across executables, keeping TU prefixes."""
     hits, definitions, functions, branches = {}, {}, {}, {}
     root = Path.cwd().resolve()
-    for exe in executables:
-        raw = sorted(Path("build/profraw").glob(exe + "-*.profraw"))
-        require(raw, f"no raw profiles for {exe}")
-        profile = f"build/{exe}.profdata"
-        # A sparse merge drops real, uncalled functions. Keep the complete
-        # counter inventory, including functions whose counts are all zero.
-        command("xcrun", "llvm-profdata", "merge", *map(str, raw), "-o", profile)
-        text = command("xcrun", "llvm-profdata", "show", "--all-functions", "--text", profile, capture=True)
-        counters = set(re.findall(r"^(.+)\n# Func Hash:$", text, re.M))
-        require(counters, f"missing function counters in {exe}")
-        info = command("xcrun", "llvm-cov", "export", "-format=lcov",
-                       "-instr-profile=" + profile, "build/" + exe, capture=True)
+    names = tuple(executables)
+    require(names and len(set(names)) == len(names), "empty or duplicate coverage targets")
+    profdata = command("xcrun", "--find", "llvm-profdata", capture=True).strip()
+    llvm_cov = command("xcrun", "--find", "llvm-cov", capture=True).strip()
+    # Export independent reports concurrently. Consume every result in the
+    # original order. Only the main thread combines counters and checks hits.
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        reports = list(pool.map(lambda exe: native_report(exe, profdata, llvm_cov), names))
+    for exe, counters, info in reports:
         for record in info.split("end_of_record"):
             record = record.strip()
             if not record:
@@ -204,7 +219,7 @@ def measured_python():
     execute("build_id.py")
     for suite in ("upstream.py", "refresh_pr.py", "scan_cases.py", "route_check.py", "backup_check.py",
                   "bench_install.py", "bench_interruptions.py", "bench_preflight.py", "recovery_copy.py", "bench_package.py",
-                  "window_package.py", "background_kit.py", "arm_profile.py",
+                  "window_package.py", "background_kit.py", "arm_profile.py", "arm_library.py", "arm_clients.py",
                   "menu_descriptors.py", "menu_profile.py",
                   "startup_model.py", "banner_evidence.py"):
         runpy.run_path(str((Path("tests") / suite).resolve()), run_name="__main__")

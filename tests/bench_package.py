@@ -118,7 +118,8 @@ def check_timing_labels(home, work):
                    cwd=work, check=True)
     labels = runpy.run_path(str(PACK["CHECKER"]))["CALLER_STOPS"]
     assert labels[22] == "wake" and labels[23] == "refresh"
-    for label in ("expiry", "dropped", "revoked", "wrong-deadline", "late-check", "visibility"):
+    for label in ("expiry", "dropped", "revoked", "wrong-deadline", "late-check", "visibility",
+                  "eof", "pipe", "frame-eof", "frame-io", "finish-eof", "finish-io"):
         result = subprocess.run([str(caller), label], cwd=work, timeout=5, stdin=subprocess.DEVNULL,
                                 capture_output=True)
         assert not result.stdout and not result.stderr
@@ -130,12 +131,36 @@ def session_summary(result):
     # in an assertion. Only the generated labels are useful to a reviewer.
     code = re.fullmatch(r"Bench check failed\. Synthetic session (smoke|stream) (end|factory|yield|banner|paired) "
                         r"(eof|handshake|timer|pipe|expiry|pixels|protocol|client|timeout|launch|receiver|"
-                        r"dropped|revoked|wrong-deadline|late-check|visibility|wake|refresh) "
+                        r"dropped|revoked|wrong-deadline|late-check|visibility|wake|refresh|"
+                        r"frame-eof|frame-io|finish-eof|finish-io) "
                         r"(setup|source|clock|input|decode|encode|render|output|display|shutdown|unknown)\n",
                         result.stderr)
     if code:
         return "Synthetic exchange stopped. " + " ".join(code.groups())
     return "Mac check failed, exit " + str(result.returncode)
+
+
+def banner_record(path):
+    # Only the temporary installation used by this test. Never log the body.
+    try:
+        with path.open("rb") as stream:
+            return stream.read(513)
+    except OSError:
+        return b""
+
+
+def banner_diagnosis(module, code, before, after):
+    why = module["CALLER_STOPS"].get(code, "unknown")
+    stage = "unknown"
+    if before != after and 0 < len(after) <= 512:
+        try:
+            record = json.loads(after)
+            if (isinstance(record, dict) and record.get("area") == "carplay"
+                    and record.get("stage") in module["RECEIVER_STAGES"]):
+                stage = record["stage"]
+        except ValueError:
+            pass
+    return f"Installed banner exchange stopped. Client {why}, receiver {stage}"
 
 
 def check_diagnostics(tool, args, work):
@@ -146,6 +171,15 @@ def check_diagnostics(tool, args, work):
     folder = work / ".f15-recovery"
     folder.mkdir(mode=0o700)
     path = folder / "last-incident.json"
+    assert not banner_record(path)
+    known = b'{"area":"carplay","stage":"source"}'
+    path.write_bytes(known)
+    assert banner_diagnosis(module, 13, b"", banner_record(path)).endswith("pipe, receiver source")
+    for record in (b"", known, b"bad", b"[]", b'{"area":"other","stage":"input"}',
+                   b'{"area":"carplay","stage":"private-example.zip"}', known + b" " * 512):
+        path.write_bytes(record)
+        assert banner_diagnosis(module, -1, known, banner_record(path)) == (
+            "Installed banner exchange stopped. Client unknown, receiver unknown")
     private = "private-example.zip"
     for error, why in (
             (OSError(private), "launch"), (ValueError(private), "receiver"),
@@ -280,13 +314,20 @@ def check_supervision(checker, source, target, expected, home, work):
                         str(home / "libf15_carplay.a"), "-framework", "CoreFoundation",
                         "-framework", "CoreVideo", "-framework", "CoreMedia", "-framework", "VideoToolbox",
                         "-o", str(client)], cwd=work, check=True, timeout=60)
+        report = target / ".f15-recovery" / "last-incident.json"
+        previous = banner_record(report)
         with subprocess.Popen([*cmd, "--banner"], cwd=work, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE) as proc:
             try:
-                subprocess.run([str(client)], stdin=proc.stdout, stdout=proc.stdin, cwd=work,
-                               timeout=12, check=True)
+                trial = subprocess.run([str(client)], stdin=proc.stdout, stdout=proc.stdin,
+                                       stderr=subprocess.DEVNULL, cwd=work, timeout=12)
                 proc.stdin.close()
-                assert proc.wait(timeout=5) == 0 and not proc.stdout.read(1) and not proc.stderr.read(1)
+                receiver = proc.wait(timeout=5)
+                if trial.returncode or receiver:
+                    module = runpy.run_path(str(tool))
+                    raise AssertionError(banner_diagnosis(module, trial.returncode,
+                                                         previous, banner_record(report)))
+                assert not proc.stdout.read(1) and not proc.stderr.read(1)
             finally:
                 if proc.poll() is None:
                     proc.kill()
@@ -371,7 +412,12 @@ def check_supervision(checker, source, target, expected, home, work):
     pipe([], False)
     pipe(["--banner"], False)
     status(1)
-    banner_exchange()
+    try:
+        banner_exchange()
+    except subprocess.TimeoutExpired:
+        raise AssertionError("Installed banner exchange timed out") from None
+    except (OSError, subprocess.SubprocessError):
+        raise AssertionError("Installed banner build or launch failed") from None
     status(0)
     sample(b"short", False)
     status(1)

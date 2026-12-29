@@ -3,6 +3,9 @@
 #undef NDEBUG
 #include "f15_dispatch.h"
 #include "instruction_drawing.h"
+#ifdef F15_REQUIRE_QNX
+#include "provider_layout.h"
+#endif
 #include <assert.h>
 #include <string.h>
 
@@ -114,7 +117,9 @@ static void clock_at(uint64_t ms) {
     observation.watch.display.owner.route_ms = ms - 1;
 }
 
-static f15_dispatch_result turn(uint64_t ms, uint32_t direction, uint32_t metres) {
+/* Keep the independently reported facts separate from the pixels. */
+static f15_dispatch_result submit(uint64_t ms, uint32_t direction, uint32_t metres,
+        int centered, uint32_t drawn_direction, uint32_t drawn_metres) {
     clock_at(ms);
     f15_background_report r = {.binding = 0};
     r.owner = observation.watch.display.owner;
@@ -129,11 +134,16 @@ static f15_dispatch_result turn(uint64_t ms, uint32_t direction, uint32_t metres
     r.distance_m = metres;
     if (r.kind == F15_BG_INSTRUCTION) {
         r.stride = F15_INSTRUCTION_WIDTH;
-        instruction_draw(plane, r.stride, r.direction, metres);
+        if (centered) instruction_black(plane, r.stride, drawn_direction, drawn_metres, 42, 97, 35);
+        else instruction_draw(plane, r.stride, drawn_direction, drawn_metres);
         r.luma = plane;
         r.size = sizeof plane;
     }
     return f15_dispatch_push(&app, &r);
+}
+
+static f15_dispatch_result turn(uint64_t ms, uint32_t direction, uint32_t metres) {
+    return submit(ms, direction, metres, 0, direction, metres);
 }
 
 static f15_dispatch_result push(uint64_t ms, uint32_t metres) {
@@ -198,6 +208,34 @@ static void lifecycle(uint32_t source) {
     assert(push(2400, 0).event == F15_READ_CLEAR && retires == 3);
     ended(f15_dispatch_stop(&app, F15_READ_END), F15_READ_END);
     assert(!f15_dispatch_open(&app, &pilot, &request, &host)); /* spent */
+}
+
+/* Countdown on one independent step. A conflicting image must retire an
+   already visible turn as well as a queued replacement. Two clean samples
+   are again required, and cancellation must clear without another picture. */
+static void countdown(int centered, int wrong_symbol) {
+    const uint32_t right = F15_MANEUVER_RIGHT;
+    const uint32_t ink = wrong_symbol ? F15_MANEUVER_LEFT : right;
+    const unsigned metres = wrong_symbol ? 30u : 300u;
+    visible(F15_BG_INSTRUCTION);
+    assert(submit(610, right, 40, centered, right, 40).queued);
+    assert(shown.distance_m == 40 && app.queued.distance_m == 40);
+    f15_dispatch_result r = submit(710, right, 30, centered, ink, metres);
+    assert(r.event == F15_READ_CLEAR && !r.queued && !r.visible_until && retires == 1);
+    assert(!shown.ticket.revision && !hidden.ticket.revision && !app.queued.ticket.revision);
+    assert(!submit(1010, right, 30, centered, ink, metres).queued);
+    assert(!submit(1310, right, 30, centered, right, 30).queued && copies == 1);
+    assert(submit(1610, right, 30, centered, right, 30).queued);
+    assert(tick(1612).event == F15_READ_READY && show(1613).event == F15_READ_BITMAP);
+    assert(shown.distance_m == 30 && shown.step == 1 && shows == 2);
+    /* A fresh same-step change can arrive before the first cue expires. */
+    assert(!submit(1910, right, 20, centered, right, 20).queued);
+    assert(submit(2210, right, 20, centered, right, 20).queued);
+    assert(tick(2212).event == F15_READ_READY && show(2213).event == F15_READ_BITMAP);
+    assert(shown.step == 1 && shown.distance_m == 20 && shows == 3 && retires == 2);
+    observation.watch.display.owner.waze_guiding = 0;
+    ended(tick(2214), F15_READ_REVOKED);
+    assert(retires == 3);
 }
 
 static void superseded_turn(uint32_t source) {
@@ -334,6 +372,10 @@ static void failures(void) {
 int main(void) {
     lifecycle(F15_BG_MANEUVER);
     lifecycle(F15_BG_INSTRUCTION);
+    for (int centered = 0; centered <= 1; ++centered) {
+        countdown(centered, 0);
+        countdown(centered, 1);
+    }
     superseded_turn(F15_BG_MANEUVER);
     superseded_turn(F15_BG_INSTRUCTION);
     replacements();

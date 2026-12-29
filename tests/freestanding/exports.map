@@ -1,0 +1,13 @@
+{
+    global:
+        f15_dispatch_open;
+        f15_dispatch_push;
+        f15_dispatch_tick;
+        f15_dispatch_present;
+        f15_dispatch_stop;
+        f15_update_same;
+        f15_update_select_confirmed;
+        f15_update_matches;
+        f15_update_restore;
+    local: *;
+};

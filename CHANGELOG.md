@@ -1,5 +1,18 @@
 # Change log
 
+## Standalone Arm libraries · 2026-12-29
+
+- Exercise [delayed display decisions](docs/VERIFICATION.md#delay-before-presentation) in CI, including cancellation, BMW warnings and the original expiry boundary. Run local SDK checks [after the Mac banner handback](docs/BANNER_STREAM.md#run-the-synthetic-test) to prevent a false startup timeout.
+- Exercise [independent loading and unloading](docs/VERIFICATION.md#load-and-release-each-library) from an isolated Arm Linux test caller. Check the exact source revision and require a separate recovery decision after guidance closes. Include the same client in the Arm kit and support a [QNX link check](docs/ARM.md#test-a-client-that-starts-with-neither-library) without either F15 library on the link line.
+- Parallelize independent build and coverage tasks. Keep the live pipe suite serial, pace 14 frames against one clock and report relative observation ages on failure. Keep the same deadlines and 100% gates.
+- Bound the [Mac handback reply](docs/RECEIVER.md#timing-output-and-failures) from the end of decoder shutdown, keeping the original event expiry. Distinguish failed picture and handback I/O in [synthetic test reports](docs/BENCH_INSTALL.md#if-playback-stops).
+- Build the [guidance and recovery pair](docs/ARM.md) with Clang and LLD. Generate distance lettering on the host. Require exact public functions, 4 KiB segment alignment and no runtime imports or relocations.
+- Rebuild the [Arm bench ZIP](docs/ARM.md#build-and-verify) in isolation. Keep the standard kit source-only. Reject replaced, swapped and extra payloads, even with recalculated internal checksums.
+- Compare every channel of 6,000 cards in an Arm Linux process using each of three inputs. Cover a simulated countdown, cancellation and repeated image disagreements. Hand off six selection records to a second process without the candidate. Verify lost acknowledgments, permission checks, rollback and stale requests.
+- Rehearse [134 process interruptions](docs/VERIFICATION.md#process-exits-during-a-change) during selection and rollback. Check the full saved record and reject stale retries even when guidance is absent.
+- Add [QNX compiler driver settings](docs/ARM.md#route-options-through-qcc) for all four provider checks. Test the command layout for GCC and `qcc` without treating a dry run as target qualification.
+- Compare both libraries to a [checksum-verified private export](docs/ARM_PROFILE.md#compare-a-private-reference) without running its contents. Add joint and recovery-only QNX provider link tests. Hardware, supported installation and recovery remain open.
+
 ## Arm provider build · 2026-12-29
 
 - Check [object files separately from final links](docs/BACKGROUND_KIT.md#check-a-provider-toolchain) and verify alignment inside provider adapters. Reject incompatible instruction attributes in the conservative Arm build.

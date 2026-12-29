@@ -24,6 +24,7 @@ CALLER_STOPS = {
     14: "expiry", 15: "pixels", 16: "protocol",
     17: "dropped", 18: "revoked", 19: "wrong-deadline", 20: "late-check",
     21: "visibility", 22: "wake", 23: "refresh",
+    24: "frame-eof", 25: "frame-io", 26: "finish-eof", 27: "finish-io",
 }
 RECEIVER_STAGES = ("setup", "source", "clock", "input", "decode", "encode",
                    "render", "output", "display", "shutdown")

@@ -12,6 +12,15 @@ python3 -I -B tools/arm_reference.py "$transfer" "$expected" --originals "$core"
 
 The check repeats the [survey](PREFLIGHT.md#check-restoration-evidence) in memory. It requires the expected application references, the three original ZIPs, at least one linked ELF file and a match for **every** distinct ELF path. No code from the archives is extracted, loaded or executed. Only an aggregate count and profile appear on success. A failure leaves the reference unconfirmed. Verify the archive survey first. An unfamiliar attribute format requires separate review.
 
+To compare a fresh [Arm bench build](ARM.md) against all the same reference files, add `--pair` and point to a local directory containing the two products. Use a trusted build and approved reference inputs.
+
+```sh
+make check-freestanding
+python3 -I -B tools/arm_reference.py "$transfer" "$expected" --originals "$core" "$layouts" "$theme" --pair build/portable
+```
+
+`ARM_PAIR_MATCH` requires both libraries to pass their separate product checks. Every reference image and both products must declare 4 KiB alignment for each load segment and a file-backed SysV hash table. At least one reference image must request an interpreter, and all interpreter requests must use the documented QNX name. The products are passive libraries and require no interpreter of their own. An unsupported layout, ambiguous evidence or incomplete input produces `ARM_REFERENCE_UNCONFIRMED`. The comparison never grants permission to install or restore anything.
+
 ## What counts as a match
 
 The [reader](../tools/arm_profile.py) recognizes a narrow subset of [Arm’s ELF specification](https://github.com/ARM-software/abi-aa/blob/main/aaelf32/aaelf32.rst#elf-header) and [Arm build attributes](https://github.com/ARM-software/abi-aa/blob/main/addenda32/addenda32.rst). It checks the following facts.

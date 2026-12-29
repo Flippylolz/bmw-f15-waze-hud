@@ -2,8 +2,12 @@
 // The host checks the entire atlas and every complete picture independently.
 #include "f15_turn.hpp"
 #include "f15_turn_rows.hpp"
+#include <string.h>
+#ifdef F15_FREESTANDING
+#include "f15_metric.hpp"
+#else
 #include "f15_card_distance.hpp"
-#include <cstring>
+#endif
 
 namespace {
 // The checked-in runs and shared lettering require this exact stride.
@@ -13,7 +17,7 @@ template <size_t N>
 void paint_symbol(uint8_t *surface, const f15card::artwork::Band (&bands)[N], bool mirror) {
     for (size_t i = 0; i < N; ++i) {
         const f15card::artwork::Band &b = bands[i];
-        std::memset(surface + 4 * (F15_READ_WIDTH * b.row + b.x(mirror)),
+        memset(surface + 4 * (F15_READ_WIDTH * b.row + b.x(mirror)),
                     255, 4 * (b.end - b.start));
     }
 }
@@ -21,7 +25,7 @@ void paint_symbol(uint8_t *surface, const f15card::artwork::Band (&bands)[N], bo
 
 bool f15card::draw_turn(const Reading &next, uint8_t *surface) {
     if (!surface || next.unit != artwork::Metres || next.exit_number) return false;
-    std::memset(surface, 0, F15_READ_BYTES);
+    memset(surface, 0, F15_READ_BYTES);
     switch (next.direction) {
     case artwork::Left: case artwork::Right:
         paint_symbol(surface, artwork::turn, next.direction == artwork::Left);
@@ -32,5 +36,9 @@ bool f15card::draw_turn(const Reading &next, uint8_t *surface) {
     default:
         return false;
     }
+#ifdef F15_FREESTANDING
+    return paint_metres(next.digits, surface);
+#else
     return paint_distance(next.digits, next.unit, surface);
+#endif
 }

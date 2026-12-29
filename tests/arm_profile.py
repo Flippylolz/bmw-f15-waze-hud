@@ -62,6 +62,43 @@ def exercise_reference(args, code, text):
     assert text in result
 
 
+def compare_pair(folder):
+    library = runpy.run_path(str(ROOT / "tests/arm_library.py"))
+    full, recovery = folder / "libf15_guidance.so.1", folder / "libf15_restore.so.1"
+    full.write_bytes(library["image"]())
+    backup = library["image"](names=library["RESTORE"], library=b"libf15_restore.so.1")
+    recovery.write_bytes(backup)
+    # A metadata fixture only. Replace the stack descriptor with a program
+    # interpreter request in the synthetic reference, never in either product.
+    sample = bytearray(full.read_bytes())
+    request = b"/usr/lib/ldqnx.so.2\0"
+    sample[1400:1400 + len(request)] = request
+    struct.pack_into("<8I", sample, 52 + 6*32, 3, 1400, 0, 0, len(request), 0, 0, 1)
+
+    def inputs(payload):
+        data = FIXTURE["fixture"](replace={"/saved/reference": bytes(payload)})
+        parts = [folder / f"private-{i}" for i in range(3)]
+        for path, body in zip(parts, FIXTURE["originals"](data)):
+            path.write_bytes(body)
+        transfer = FIXTURE["pack"](data)
+        path = folder / "private-transfer"
+        path.write_bytes(transfer)
+        return [path, sha256(transfer).hexdigest(), "--originals", *parts, "--pair", folder]
+
+    args = inputs(sample)
+    exercise_reference(args, 0, "load_alignment=4096 sysv_hash=present")
+    exercise_reference(args[:-1], 2, "UNCONFIRMED")
+    exercise_reference([*args[:-2], "--unknown", folder], 2, "UNCONFIRMED")
+    recovery.write_bytes(full.read_bytes())
+    exercise_reference(args, 2, "UNCONFIRMED")
+    recovery.write_bytes(backup)
+    exercise_reference(inputs(full.read_bytes()), 2, "UNCONFIRMED")  # no documented interpreter
+    for where in (1401, 52 + 32 + 28, 480, sample.index(struct.pack("<II", 4, 480))):
+        bad = sample.copy()
+        bad[where] ^= 1
+        exercise_reference(inputs(bad), 2, "UNCONFIRMED")
+
+
 def tests():
     check = CODE["check"]
     check(elf(), relocatable=False)
@@ -126,6 +163,7 @@ def tests():
                 raise AssertionError
 
         exercise([], 2, "UNCONFIRMED", REFERENCE)
+        compare_pair(folder)
         for payload in (None, qnx, elf(flags=0x05000400)):
             data = FIXTURE["fixture"](replace={"/saved/reference": payload} if payload else None)
             inputs = [folder / f"private-{i}" for i in range(3)]

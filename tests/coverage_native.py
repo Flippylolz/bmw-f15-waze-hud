@@ -4,6 +4,7 @@ import io
 import os
 from pathlib import Path
 import runpy
+import shutil
 import subprocess
 import tempfile
 
@@ -66,6 +67,16 @@ int branch(int n) { return n == 1 ? 2 : 3; }
     _, _, emitted, arms = GATE["native_counts"](["probe"])
     assert emitted["helper.h", 1, "b.c:pick"]
     assert sorted(n for k, n in arms.items() if k[:2] == ("c.c", 3)) == [1, 1]
+    # Use two distinct profiles with identical contents. Both must count.
+    collect = GATE["native_counts"]
+    shutil.copyfile("build/probe", "build/second")
+    for profile in Path("build/profraw").glob("probe-*.profraw"):
+        shutil.copyfile(profile, profile.with_name(profile.name.replace("probe-", "second-", 1)))
+    single = collect(["probe"])
+    both = collect(["probe", "second"])
+    assert both == tuple({k: 2 * n for k, n in values.items()} for values in single)
+    refuses("no raw profiles for missing", collect, ["probe", "missing"])
+    refuses("duplicate coverage targets", collect, ["probe", "probe"])
     print("Clang probe distinguished empty mappings, uncalled copies and missed branches.")
 
 

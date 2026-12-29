@@ -28,6 +28,8 @@ python3 -I -B bench_check.py "$parent" "$active"
 
 The [test client](../tests/banner_session.cpp) sends 11 original pictures through two private pipes. It checks all five returned 286 × 150 bitmaps, six clear replies, local and receiver expiry and the final handback to BMW. A trial or upgrade runs the same test. A source checkout can also run `make -j 4 receiver-test` to exercise damaged records, stalled input and output, all four handbacks and the secondary protocol.
 
+The receiver starts its three-second input timer before the client can read the greeting. The test now completes the live exchange first. It runs its 40 local recognition checks and simulated ownership checks after the BMW handback acknowledgement, before reporting success. This keeps local preparation time out of the input deadline. A real stall after the greeting still stops the receiver. The installed test reports only a fixed failure category and the stage from a changed incident record.
+
 ## Check timing at the two upstream rates
 
 After building the Mac receiver, run `python3 -I -B tests/banner_cadence.py` from the checkout. The [cadence test](../tests/banner_cadence.py) uses the [RC7 default rate](https://github.com/ftojke/BMW-iDrive6-CarPlay-HUD/blob/c803d18c03e77c09e36f431811e6d553e2958c1e/src/waze_daemon.cpp#L584-L605) and its [idle rule](https://github.com/ftojke/BMW-iDrive6-CarPlay-HUD/blob/c803d18c03e77c09e36f431811e6d553e2958c1e/src/waze_daemon.cpp#L762-L772). It starts empty at 333 ms intervals. After 15 consecutive misses without a held result, it uses 1,000 ms intervals until a new turn appears. Then it resumes 333 ms sampling.

@@ -342,6 +342,21 @@ struct Bench final : Pipe {
       next_tick=now+Tick;
     }
   }
+  void finish() {
+    const char* reply="end\n";
+    const bool competing=in.type==Factory || in.type==Preempted;
+    if (competing) {
+      display.takeover(in.type==Factory);
+      reply=in.type==Factory ? "factory\n" : "yield\n";
+    }
+    auto route=competing ? F15_CP_WAZE_ACTIVE : F15_CP_INACTIVE;
+    result(f15_cp_step(&host,now,route,nullptr));
+    // Decoder shutdown can block before the reply exists. Hand back
+    // ownership first. Bound the write by both the normal output budget
+    // and the original terminal event, even after a slow shutdown.
+    line(reply,std::min(time_ms()+WriteBudget,in.stamp+MaxAgeMs));
+  }
+
   void run(bool want_pixels,bool announce) {
     started=time_ms();
     pixels=want_pixels;
@@ -358,15 +373,7 @@ struct Bench final : Pipe {
       if (in.type==Observation) observation();
       else if (in.type==FrameData && in.size) frame();
       else {
-        const char* reply="end\n";
-        const bool competing=in.type==Factory || in.type==Preempted;
-        if (competing) {
-          display.takeover(in.type==Factory);
-          reply=in.type==Factory ? "factory\n" : "yield\n";
-        }
-        auto route=competing ? F15_CP_WAZE_ACTIVE : F15_CP_INACTIVE;
-        result(f15_cp_step(&host,now,route,nullptr));
-        line(reply,now+WriteBudget);
+        finish();
         return;
       }
     }

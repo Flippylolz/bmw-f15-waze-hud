@@ -66,6 +66,8 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | `make preview-browser` | Test the exact offline download and the English and Russian My Vehicle lists at nine viewport sizes. These include all four saved center-screen candidates from the [backup check](PREFLIGHT.md). |
 | `make ci` | Run both `ci-macos` and `preview-browser` locally. |
 
+The [receiver clock test](../tests/receiver_faults.cpp) checks 18 terminal replies. For Stop, BMW takeover and yield it simulates 121, 1,199 and 1,200 ms between accepting the event and preparing the reply. Each runs with a writable and a stalled pipe. The reply deadline is the earlier of event expiry and 120 ms after the reply becomes ready. A prior Mac job stopped with `stream factory eof output`. Pausing the synthetic reader mid-picture for 170 ms reproduced that label locally. This establishes one possible cause. The older label did not identify the failing record. The [updated test client](BENCH_INSTALL.md#if-playback-stops) separates frame exchange from handback while keeping the receiver limits intact.
+
 The Mac job checks executable imports and runs the four independent command-line playback suites in groups of up to four workers. Two workers split the synthetic Dashboard positions. A separate writer streams each generated pair through a pipe while the test reads replies. The tests still use separate processes and require every result. Real-time receiver tests, video decoding and supervised trials run separately from those groups.
 
 After testing, `build/frames/` contains five 286 × 150 raw BGRA files and `sequence.json` with the measured image sizes and surface sequence. With a custom build directory, use that directory in place of `build`. The test binary uses private temporary preference files. Run it through Make to create and isolate that state.
@@ -131,9 +133,53 @@ Run `make build/waze_flow && build/waze_flow`. The [paired owner test](../tests/
 
 The time models a [late report on an older F15](https://github.com/Metsavend/nbt-aacp/issues/2#issuecomment-8111423301). It sets no startup waiting period. The test supplies the status explicitly. [Detecting a layout change and clearing real displays](TARGET_READINESS.md#recheck-the-layout-after-startup) remain bench requirements.
 
+### Delay before presentation
+
+A [reported distance lag on an F36 with 6WB](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/issues/555) prompted a check at the last handoff. The car, source and physical display path differ from our F15 target. The test clock models delay before presentation. A real display owner must also enforce the original deadline after accepting a picture.
+
+Run `make check-dispatch-delay` in the complete checkout for the [660 cases in CI](../tests/dispatch_delay.c). Then run `build/dispatch_delay --sweep` for 12,603 cases. Both use a direct report, a dark instruction image and a centered black instruction image. The sweep adds 0 through 4,000 ms of delay in 1 ms increments to the earliest presentation attempt. It keeps the original timer running.
+
+With the simulated source, 3,579 attempts arrived in time and 8,424 expired. All timely submissions retired at the original deadline. All 600 cancellation, priority and changed-display cases suppressed the prepared turn. These include BMW guidance and warnings, unknown speed or sign protection, camera and media priority, a changed step, a changed picture area and Stop. A late completion after closure must never revive the picture. The counts measure synthetic decisions. They cannot establish actual HUD latency.
+
 ### Display timing in a separate process
 
 `make receiver-test` also runs a [display worker](../tests/display_isolation.py) against a [local client](../tests/display_isolation.cpp). Sixteen generated cases use 17 client processes. They exercise stop and end of stream, partial delivery, priority before and after a handoff, old callbacks, recovery and stalls. The worker times the erasure of a local buffer even if the client hangs. A deliberate stall of the worker itself must expose a late erasure. The measured margin only applies to that run. Timing and actual disappearance on a physical display need separate tests on the matching bench.
+
+## Freestanding Arm libraries
+
+`make check-freestanding` builds the [shared guidance and recovery libraries](ARM.md), checks their metadata and compiles seven dynamic test clients. CI links the Arm clients and runs native selection, recovery and restart processes. The recovery process also links independently when the guidance file is missing. `make check-background-kit` reconstructs the optional ZIP twice from isolated snapshots. Local checks also cover invalid role assignments, unexpected payloads, incomplete loader evidence, unwanted imports and runtime paths. The original source-only kit carries no generated binaries. The exact pair test reconstructs the trusted archive digest and checks the inputs again after linking. Tests reject a changed byte with valid ELF metadata, stale static archive members, unlisted headers and modified records.
+
+The optional `make run-freestanding` test uses a trusted armel runtime. A local Armv7 Linux rehearsal passed with Zig 0.15.2 callers. A separate GNU 4.4.2 caller build passed against the same two Clang-built libraries. The expanded sweep compares every byte of 6,000 cards per source through the dispatch API. It supplies semantic maneuvers and two synthetic dark instruction layouts for 18,000 comparisons. Separate regressions check a same-step countdown, repeated conflicting images and cancellation without a new frame. Six generated records transfer to an isolated restore process. Its separate restore tests mutated each of 112 record bytes across four starting states, then exercised competing selection, read failure, lost acknowledgment and failed qualification. In each rehearsal a third process reloaded the restored selection and rejected a second rollback. Both rehearsals used emulation.
+
+The compiler's Linux import libraries are link-time aids. An early attempt to use one as the runtime interpreter failed before the host test started. The runner now checks for an executable entry in both real Linux runtime files. QNX execution and production display behavior remain unverified.
+
+### Process exits during a change
+
+Run `make check-background-kit` from the checkout. The host test uses the matching C selector source with the freshly built guidance digest. CI also links separate Arm Linux callers. To run these callers against both shipped libraries, verify and extract the [Arm kit](ARM.md), then run from the corresponding trusted checkout
+
+```sh
+python3 -I -B tests/selector_exits.py "$EXTRACTED_ARM_KIT" "$ARM_KIT_SHA256" --armel "$LOCAL_ARMEL_ROOT"
+```
+
+`EXTRACTED_ARM_KIT` is the absolute path to the folder containing `QUALIFICATION.json`. Supply the trusted full ZIP digest and the same Linux armel sysroot used for `make run-arm-kit`. The optional Arm test uses a local Docker builder, no network and no host mounts. It passes only synthetic test records to a second filesystem containing the recovery library alone. Omit `--armel` and its argument to run native code and link both Arm callers without Docker.
+
+Each execution starts 500 child processes. The fixture exits immediately at 102 points during selection or automatic reversal and 32 during explicit recovery. The cases include an empty or populated prior slot, refusal at each new selection phase, partial and complete temporary records and exits after atomic replacement. A separate caller checks the complete marker at restart, including its revision and disabled state. It refuses to use leftover temporary files as authority when the actual record is absent, truncated or overlong. All 140 stale requests are blocked.
+
+This is a serialized, single-writer process test. Its raw records share one test ABI. A committed marker alone cannot prove final readback, grant a new trial or establish recovery after power loss. A real provider still owns durable storage, independent permissions, startup and the verified return to the original system.
+
+### Load and release each library
+
+Run this optional test from the matching reviewed repository checkout or a trusted extraction of the matching Arm kit. Use the same absolute paths and independent full ZIP digest as the process exit test.
+
+```sh
+python3 -I -B tests/loader_cycle.py "$EXTRACTED_ARM_KIT" "$ARM_KIT_SHA256" --armel "$LOCAL_ARMEL_ROOT"
+```
+
+With no mode selected, this checks the kit and links a test caller that has no dependency on either optional library. CI exercises this path, rejects a bad digest and a separately valid kit with different test sources, and checks compiler input isolation. The test rebuilds the exact archive bytes in memory and checks every declared source against the trusted test harness. It compiles from a private copy of the matching headers, [dispatch fixture](../tests/dispatch.c) and [loader client](../tests/loader_cycle.c). The build uses a private snapshot with isolated includes.
+
+With `--armel`, the local unprivileged Linux test first starts in a scratch filesystem missing both libraries. It verifies both opens fail. In a second filesystem with both files present it repeats six synthetic handovers six times inside one process. It covers populated and empty previous slots with either a successful response or a lost first or final acknowledgement. Each cycle exercises dispatch, drops the call table, closes guidance, restores through a separately opened recovery library and reopens recovery to reject the stale request. The simulated owner must receive and deny the first read before granting separate permission. Selection stays off throughout.
+
+The fixture verifies the source library for each function. It confirms the loader can see a resident module 108 times, balances those references, then checks the loader reports both modules absent after each of 108 lifecycle closes. The [QNX provider mode](ARM.md#test-a-client-that-starts-with-neither-library) is designed to link the equivalent client on a licensed host. CI inspects the actual command plan, verifies generated metadata and uses a test double to exercise output handling. This tests the Linux loader and an in-memory selector. A close cannot prove physical memory reclamation, QNX behaviour, power-loss safety or recovery of an unbootable system. The separate process test covers recovery with guidance missing from disk.
 
 ## ARM compatibility
 
