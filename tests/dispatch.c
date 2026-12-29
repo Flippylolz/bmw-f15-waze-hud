@@ -3,6 +3,9 @@
 #undef NDEBUG
 #include "f15_dispatch.h"
 #include "instruction_drawing.h"
+#ifdef F15_REQUIRE_QNX
+#include "provider_layout.h"
+#endif
 #include <assert.h>
 #include <string.h>
 

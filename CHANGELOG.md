@@ -5,6 +5,7 @@
 - Build the [guidance and recovery pair](docs/ARM.md) with Clang and LLD. Generate distance lettering on the host. Require exact public functions, 4 KiB segment alignment and no runtime imports or relocations.
 - Rebuild the [Arm bench ZIP](docs/ARM.md#build-and-verify) in isolation. Keep the standard kit source-only. Reject replaced, swapped and extra payloads, even with recalculated internal checksums.
 - Compare every channel of 6,000 cards in an Arm Linux process using each of three inputs. Cover a simulated countdown, cancellation and repeated image disagreements. Hand off six selection records to a second process without the candidate. Verify lost acknowledgments, permission checks, rollback and stale requests.
+- Add [QNX compiler driver settings](docs/ARM.md#route-options-through-qcc) for all four provider checks. Test the command layout for GCC and `qcc` without treating a dry run as target qualification.
 - Compare both libraries to a [checksum-verified private export](docs/ARM_PROFILE.md#compare-a-private-reference) without running its contents. Add joint and recovery-only QNX provider link tests. Hardware, supported installation and recovery remain open.
 
 ## Arm provider build · 2026-12-29

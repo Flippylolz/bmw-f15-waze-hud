@@ -8,6 +8,8 @@
 #include "provider_layout.h"
 #include <dlfcn.h>
 #include <unistd.h>
+#elif defined(F15_REQUIRE_QNX)
+#include "provider_layout.h"
 #endif
 #include "f15_update.h"
 #include <assert.h>

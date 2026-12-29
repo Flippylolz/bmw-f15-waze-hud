@@ -79,6 +79,21 @@ make qnx-restore-check D=independent CC="$PROVIDER_CC" ARM_RESTORE_SHA256="$ARM_
 
 For the other object and static checks, see the “Check a provider toolchain” section of `README.md` in the extraction. Our legacy **Linux** GCC 4.4.2 trial used `FP_FLAGS=-fno-fast-math` because that version rejected `-ffp-contract=off`. Confirm any floating-point flags with the provider before a target build. The shared link probe requires no floating-point renderer compilation.
 
+### Route options through qcc
+
+The default `QNX_DRIVER=gcc` uses GCC-style arguments. For a provider using the [QNX 6.5 compiler driver](https://www.qnx.com/developers/docs/6.5.0SP1.update/com.qnx.doc.neutrino_utilities/q/qcc.html), add `QNX_DRIVER=qcc` to each of the four provider checks. The provider still selects both commands and the matching target. Check the installed target list with `qcc -V`. For example, on a host that lists the [Armv7 little-endian configuration](https://www.qnx.com/developers/docs/6.5.0SP1.update/com.qnx.doc.neutrino_technotes/QNX_for_ARMv7_Cortex_Processors.html) and uses that target for this unit, preview the commands in the verified extracted kit with
+
+```sh
+make -n qnx-shared-check QNX_DRIVER=qcc D=provider \
+    CC="qcc -Vgcc_ntoarmv7le" CXX="QCC -Vgcc_ntoarmv7le" ARM_KIT_SHA256="$ARM_KIT_SHA256"
+make -n qnx-restore-check QNX_DRIVER=qcc D=independent \
+    CC="qcc -Vgcc_ntoarmv7le" ARM_RESTORE_SHA256="$ARM_RESTORE_SHA256"
+```
+
+A dry run prints recipes. It makes no claim about the target or digests. Remove `-n` only for the actual host-side qualification with trusted inputs. Keep the same target on compiler and linker commands. The profile forwards [C99](https://www.qnx.com/developers/docs/6.5.0SP1.update/com.qnx.doc.neutrino_prog/posix_conformance.html), C++98 and warning switches through `-Wc,` and selects C++ for the shared C test source with `-xc++`. Versioned library paths go directly to the linker via `-Wl,` after the objects. Use a simple directory name without spaces or commas. The C driver links all callers without C++ exceptions. No library search path is added.
+
+The release tests check both command layouts with GNU Make. They have not run a QNX compiler, linker or loader. The separate object and static checks still require an appropriate archiver and a provider-reviewed `FP_FLAGS` value. Legacy compilers may reject contraction flags. The shared and recovery probes compile no floating-point renderer and do not use `FP_FLAGS`.
+
 ## What remains on the target
 
 A matching QNX bench must establish that both artifacts can be loaded independently, the caller layouts agree, a separate Waze source is fresh behind other apps, the display owner honors factory priority and expiry, and the previous selection survives a failed update and restart. Preserve BMW speed, road signs, warnings, camera, media controls, navigation and all factory menu rows. Suppress optional guidance whenever ownership or safety is uncertain.

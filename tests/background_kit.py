@@ -4,6 +4,7 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
@@ -16,6 +17,44 @@ ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / "tools/background_kit.py"
 KIT = runpy.run_path(str(TOOL))
 TURN = runpy.run_path(str(ROOT / "tests/turn_isolation.py"))
+
+
+def check_driver(kit, goal):
+    # Inspect the real Make recipes, including recursive makes. No target
+    # compiler, service, stored credentials or synthetic QNX defines.
+    expected = {"qnx-shared-check": 3, "qnx-restore-check": 1, "qnx-link-check": 7}
+    for driver in ("gcc", "qcc"):
+        prefix = "-Wc," if driver == "qcc" else ""
+        target = " -Vgcc_ntoarmv7le" if prefix else ""
+        recipe = subprocess.check_output(
+            ["make", "-n", "--no-print-directory", goal, "D=probe", "CC=kit-cc" + target,
+             "CXX=kit-cxx" + target,
+             "QNX_DRIVER=" + driver], cwd=kit, text=True, env=TURN["build_environment"]())
+        links, objects = 0, 0
+        for line in re.findall(r"\bkit-(?:cc|cxx) [^;\n]+", recipe.replace("\\\n", " ")):
+            words = line.split()
+            if prefix:
+                assert words[1] == target.strip()
+            if "-c" not in words:
+                assert words[0] == "kit-cc" and "-o" in words
+                assert not any(w.startswith(("-Wc,", "-std=", "-f", "-lang-", "-x")) for w in words)
+                if goal in ("qnx-restore-check", "qnx-shared-check"):
+                    lib, = [w for w in words if ".so.1" in w]
+                    assert lib.startswith("-Wl,") == bool(prefix)
+                    assert words.index(lib) > next(i for i, w in enumerate(words) if w.endswith(".o"))
+                links += 1
+                continue
+            cpp = words[0] == "kit-cxx"
+            std = "-std=c++98" if cpp else "-std=c99"
+            assert [w for w in words if "-std=" in w] == [prefix + std]
+            assert prefix + "-Werror" in words and "-include" not in words
+            if cpp and any(w.endswith(".c") for w in words):
+                assert ("-xc++" if prefix else "-x c++") in line
+            if not any("$temp/" in w for w in words):
+                objects += 1
+        assert links == expected.get(goal, 0)
+        assert objects == {"qnx-shared-check": 3, "qnx-restore-check": 1}.get(goal, 17)
+        assert not (kit / "probe-qnx").exists() and not (kit / "probe-rescue").exists()
 
 
 def refuse(message, fn, *args):
@@ -214,8 +253,12 @@ def check(stage):
     assert "Copyright (c) 2014-2020, Mapbox" in (kit / "src/f15_turn_rows.hpp").read_text()
     subprocess.run(["make", "-s", "check-turn-clients", "check-background"], cwd=kit, check=True,
                    env=TURN["build_environment"]())
+    unknown = subprocess.run(["make", "-n", "qnx-shared-check", "QNX_DRIVER=typo"], cwd=kit,
+                             env=TURN["build_environment"](), capture_output=True, text=True)
+    assert unknown.returncode and "QNX_DRIVER must be gcc or qcc" in unknown.stderr
     # A host compiler must never satisfy the optional QNX target.
     for goal in ("qnx-object-check", "qnx-link-check", "qnx-shared-check", "qnx-restore-check"):
+        check_driver(kit, goal)
         host = subprocess.run(["make", "-s", goal, "DEPFLAGS="], cwd=kit, capture_output=True,
                               env=TURN["build_environment"](), text=True)
         assert host.returncode and "F15 requires a configured QNX Neutrino compiler" in host.stderr
