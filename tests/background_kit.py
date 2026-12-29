@@ -140,6 +140,36 @@ def check_extracted(folder, digest, guidance, recovery):
     print("Trusted kit checked against extracted and staged bytes. Standalone recovery linked without guidance.")
 
 
+def check_qcc_profile(stage, module):
+    driver, environment = module["qcc_driver"], module["qcc_env"]
+    assert driver() == ("qcc", "-Vgcc_ntoarmv7le")
+    assert driver("12.10.3") == ("qcc", "-V12.10.3,gcc_ntoarmv7le")
+    for version in ("", "4", "4.4", "4.4.2.0", "4-4-2", " 4.4.2", "4.4.2\n",
+                    "\u0664.4.2", "gcc/4.4.2", "/4.4.2", "-V4.4.2", "4.4.2,gcc_ntoarmle", 442):
+        refuse("--qcc-version", driver, version)
+
+    root = stage / "sdk configuration"
+    root.mkdir()
+    file = root / "file"
+    file.touch()
+    sdk = {k: str(root) for k in ("PATH", "HOME", "TMPDIR", "QNX_HOST", "QNX_TARGET", "QNX_CONFIGURATION")}
+    for missing in ("QNX_HOST", "QNX_TARGET"):
+        with patch.dict(os.environ, {**sdk, missing: ""}, clear=True):
+            refuse("Configure", environment)
+    with patch.dict(os.environ, {**sdk, "CPATH": "exclude", "LD_LIBRARY_PATH": "exclude"}, clear=True):
+        assert environment() == sdk
+        os.environ["QCC_CONF_PATH"] = str(root)
+        first = environment()
+        assert first == {**sdk, "QCC_CONF_PATH": str(root)}
+        first.clear()
+        assert environment() == {**sdk, "QCC_CONF_PATH": str(root)}
+        with patch.object(Path, "is_dir", side_effect=PermissionError()):
+            refuse("QCC_CONF_PATH", environment)
+        for value in ("", ".", "relative", str(file), str(root / "absent")):
+            os.environ["QCC_CONF_PATH"] = value
+            refuse("QCC_CONF_PATH", environment)
+
+
 def check_provider_link(stage, folder, digest, clean):
     # Exercise the extracted script's command plan, then test only metadata
     # and publication with a mock compiler. No QNX tool or program runs here.
@@ -150,9 +180,16 @@ def check_provider_link(stage, folder, digest, clean):
     assert {"-Wc,-std=c99", "-DF15_REQUIRE_QNX", "-DF15_REQUIRE_D16", "-D_QNX_SOURCE"} <= set(compile_cmd.split())
     assert link_cmd == "qcc -Vgcc_ntoarmv7le client.o -o lifecycle"
     assert "-ldl" not in dry and ".so" not in dry and "__QNXNTO__" not in dry
+    version = ["--qcc-version", "4.4.2"]
+    pinned = subprocess.check_output(caller + ["--qnx-plan", *version], cwd=folder, env=clean, text=True)
+    assert pinned == dry.replace("-Vgcc_ntoarmv7le", "-V4.4.2,gcc_ntoarmv7le")
+    for args in (version, ["--armel", ".", *version], ["--qnx-plan", "--qcc-version=4.4.2,other"]):
+        bad = subprocess.run(caller + args, cwd=folder, env=clean, text=True, capture_output=True)
+        assert bad.returncode and not bad.stdout and "--qcc-version" in bad.stderr
     work, output = stage / "provider", stage / "caller"
     work.mkdir()
     module = runpy.run_path(str(ROOT / "tests/loader_cycle.py"))
+    check_qcc_profile(stage, module)
     link = module["provider"]
     with patch.dict(os.environ, {}, clear=True):
         refuse("absolute", link, work, Path("relative"))
@@ -161,20 +198,31 @@ def check_provider_link(stage, folder, digest, clean):
     sample = runpy.run_path(str(ROOT / "tests/arm_clients.py"))["fixture"]
     obj = profiles["elf"](kind=1, tags=profiles["PROFILE"])
     image = sample((), True, lifecycle=True)
-    calls = []
+    for plan, options, label in ((dry, [], "SDK default"), (pinned, version, "pinned")):
+        calls = []
+        commands = plan.splitlines()[1:]
+        sdk = {"QNX_HOST": str(work), "QNX_TARGET": str(work)}
+        if options:
+            sdk["QCC_CONF_PATH"] = str(stage / "sdk configuration")
+        artifact = output.with_name(label)
 
-    def synthetic(args, *, check, cwd, env):
-        assert check and cwd == work and "CPATH" not in env
-        calls.append(" ".join(args))
-        assert calls[-1] == (compile_cmd if len(calls) == 1 else link_cmd)
-        (cwd / args[-1]).write_bytes(obj if len(calls) == 1 else image)
+        def synthetic(args, *, check, cwd, env):
+            assert check and env == sdk and (cwd / "client.c").is_file()
+            calls.append(" ".join(args))
+            assert calls[-1] == commands[len(calls) - 1]
+            (cwd / args[-1]).write_bytes(obj if len(calls) == 1 else image)
 
-    with patch.dict(os.environ, QNX_HOST="fixture", QNX_TARGET="fixture", CPATH="exclude"), \
-            patch.object(subprocess, "run", synthetic), redirect_stdout(StringIO()):
-        link(work, output)
-        refuse("absolute", link, work, output)
-    assert calls == [compile_cmd, link_cmd] and output.read_bytes() == image
-    assert not output.stat().st_mode & 0o111
+        argv = ["loader_cycle.py", str(folder), digest, "--qnx-link", str(artifact), *options]
+        with patch.dict(os.environ, {**sdk, "CPATH": "exclude"}, clear=True), \
+                patch.object(subprocess, "run", synthetic), patch.object(sys, "argv", argv), \
+                redirect_stdout(StringIO()) as evidence:
+            module["main"]()
+            refuse("absolute", link, work, artifact)
+        assert calls == commands and artifact.read_bytes() == image
+        assert not artifact.stat().st_mode & 0o111
+        report = evidence.getvalue()
+        assert commands[0].split()[1] in report and label in report
+        assert sha256(image).hexdigest() in report and str(stage) not in report
 
 
 def check_loader(stage, folder, digest, records):

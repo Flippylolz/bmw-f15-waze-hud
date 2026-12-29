@@ -15,6 +15,8 @@ CLIENTS = {
     "portable_restore": (RESTORE, RESTORE.exports),
 }
 LOADER_API = {b"dlopen", b"dlclose", b"dlsym", b"dlerror", b"dladdr"}
+# Standalone callers are checked individually, outside the three-client CLI.
+LIBC_CLIENTS = {"lifecycle": LOADER_API, "storage": {b"fsync", b"rename"}}
 # The C linker supplies the interpreter and libc. Unknown search, filter,
 # audit and dependency tags must not silently expand this bench profile.
 TAGS = {
@@ -30,9 +32,9 @@ def only(rows, kind):
 
 
 def check(data, role, *, qnx):
-    lifecycle = role == "lifecycle"
-    require(isinstance(qnx, bool) and (lifecycle or role in CLIENTS))
-    product, expected = (None, LOADER_API) if lifecycle else CLIENTS[role]
+    standalone = role in LIBC_CLIENTS
+    require(isinstance(qnx, bool) and (standalone or role in CLIENTS))
+    product, expected = (None, LIBC_CLIENTS[role]) if standalone else CLIENTS[role]
     if qnx:
         require(PROFILE["check"](data, relocatable=False, d16=True) == (1, 1))
         loader, libc = b"/usr/lib/ldqnx.so.2\0", b"libc.so.3"
@@ -70,7 +72,7 @@ def check(data, role, *, qnx):
     require(all(row == (0, 0) for row in records[null:]))
     needed = [value for tag, value in records[:null] if tag == 1]
     tags = {tag: value for tag, value in records[:null] if tag != 1}
-    require(len(needed) == (1 if lifecycle else 2) and len(tags) + len(needed) == null)
+    require(len(needed) == (1 if standalone else 2) and len(tags) + len(needed) == null)
     require({2, 5, 6, 10, 11, 20, 23} <= tags.keys() <= TAGS)
 
     # Cross-check the section sizes and offsets against the loadable tables.
@@ -82,7 +84,7 @@ def check(data, role, *, qnx):
     require(strings.addr == tags.get(5) and strings.start == position(strings.addr, strings.size))
     names = data[strings.start:strings.start + strings.size]
     require(names[0] == names[-1] == 0)
-    dependencies = {libc} if lifecycle else {product.soname, libc}
+    dependencies = {libc} if standalone else {product.soname, libc}
     require({LIBRARY["string"](names, i) for i in needed} == dependencies)
 
     table = data[symbols.start:symbols.start + symbols.size]
@@ -94,11 +96,13 @@ def check(data, role, *, qnx):
     if versions is not None:
         versions = struct.unpack_from("<%dH" % count, data, position(versions, 2 * count))
     imports = {}
+    # A storage probe must call the filesystem directly and never the loader.
+    watched = expected | LOADER_API if standalone else ()
     for i, (offset, _, _, info, other, section) in enumerate(struct.iter_unpack("<IIIBBH", table)):
         name = LIBRARY["string"](names, offset)
-        if name.startswith(b"f15_") or (lifecycle and name in LOADER_API):
+        if name.startswith(b"f15_") or name in watched:
             require(name not in imports and (info, other, section) == (0x12, 0, 0))  # GLOBAL FUNC UND
-            require(lifecycle or versions is None or versions[i] == 1)  # Unversioned F15 API
+            require(standalone or versions is None or versions[i] == 1)  # Unversioned F15 API
             imports[name] = i
     require(imports.keys() == expected)
 

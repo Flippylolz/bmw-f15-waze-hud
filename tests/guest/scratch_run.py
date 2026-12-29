@@ -19,7 +19,7 @@ TARGET = runpy.run_path(str(ROOT / "tests/portable_run.py"))["TARGET"]
 GUIDANCE, RESTORE = PAIR["PRODUCTS"]
 ROLES = {"pilot": ("pilot_restart.c", GUIDANCE), "select": ("selector_restart.c", GUIDANCE),
          "restore": ("selector_restart.c", RESTORE)}
-QCC = ("qcc", "-Vgcc_ntoarmv7le")
+QNX = runpy.run_path(str(ROOT / "tests/loader_cycle.py"))
 WARN = ("-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic-errors")
 # Also reject large-file aliases that could otherwise mask an unexpected dependency.
 UNSUPPORTED = {b"openat", b"mkdirat", b"renameat", b"fstatat", b"faccessat", b"fdopendir",
@@ -134,7 +134,7 @@ def check_binary(data, role, qnx):
     # jump slots. Also inspect every undefined symbol for newer filesystem APIs.
     selection = (CLIENT["GUIDANCE"], {b"f15_update_same", b"f15_update_select_confirmed"})
     with patch.dict(CLIENT["CLIENTS"], {"select": selection}):
-        profile = {"pilot": "dispatch", "select": "select", "restore": "portable_restore"}[role]
+        profile = {"pilot": "dispatch", "select": "select", "restore": "portable_restore", "storage": "storage"}[role]
         CLIENT["check"](data, profile, qnx=qnx)
     start, = struct.unpack_from("<I", data, 32)
     count, = struct.unpack_from("<H", data, 48)
@@ -148,12 +148,17 @@ def check_binary(data, role, qnx):
     require(not any(map(unsupported, imports)), "Unexpected import in a scratch caller.")
 
 
-def commands(role, qnx):
-    src, path = ROLES[role]
-    driver = QCC if qnx else ("zig", "cc", *TARGET, "-g0", "-fPIE")
+def commands(role, qnx, version=None):
+    driver = QNX["qcc_driver"](version) if qnx else ("zig", "cc", *TARGET, "-g0", "-fPIE")
     warning = ["-Wc," + arg for arg in WARN] if qnx else list(WARN)
     platform = ["-D_QNX_SOURCE", "-D_FILE_OFFSET_BITS=64", "-DF15_REQUIRE_QNX"] if qnx else []
-    compile_args = [*driver, *warning, "-O1", *platform, "-DF15_REQUIRE_D16", *flags_for(role)]
+    compile_args = [*driver, *warning, "-O1", *platform, "-DF15_REQUIRE_D16"]
+    if role == "storage":
+        require(qnx, "Use the native or Arm Linux supervisor for Linux storage tests.")
+        return [[*compile_args, "-c", "storage.c", "-o", "probe.o"],
+                [*driver, "probe.o", "-o", "storage-test"]]
+    src, path = ROLES[role]
+    compile_args += flags_for(role)
     library = Path(path).name
     link = ["-Wl," + library] if qnx else ["-dynamic", "-pie", "-s", "-Wl,--no-undefined,-z,now", library]
     return [[*compile_args, "-c", src, "-o", role + ".o"],
@@ -161,33 +166,38 @@ def commands(role, qnx):
             [*driver, role + ".o", "storage.o", *link, "-o", role + "-restart"]]
 
 
-def link(work, products, qnx):
-    keep = ("HOME", "PATH", "TMPDIR", "QNX_HOST", "QNX_TARGET", "QNX_CONFIGURATION")
-    env = {k: os.environ[k] for k in keep if k in os.environ}
+def link(work, products, qnx, version=None, probe=False):
     if qnx:
-        require(env.get("QNX_HOST") and env.get("QNX_TARGET"), "Configure a licensed QNX host SDK first.")
+        env = QNX["qcc_env"]()
     else:
+        env = {k: os.environ[k] for k in ("HOME", "PATH", "TMPDIR") if k in os.environ}
         env.update(ZIG_GLOBAL_CACHE_DIR=str(work / "global"), ZIG_LOCAL_CACHE_DIR=str(work / "local"))
         require(subprocess.check_output(["zig", "version"], env=env).strip() == b"0.15.2", "Use Zig 0.15.2.")
     result = {}
-    for role, (_, path) in ROLES.items():
-        for index, command in enumerate(commands(role, qnx)):
+    for role in (("storage",) if probe else ROLES):
+        steps = commands(role, qnx, version)
+        for index, command in enumerate(steps):
             subprocess.run(command, check=True, env=env, cwd=work, timeout=180)
             data = PAIR["read_entry"](work, command[-1])
-            if index < 2:
+            if index < len(steps) - 1:
                 PROFILE["check"](data, relocatable=True, d16=True)
             else:
                 check_binary(data, role, qnx)
                 result[command[-1]] = data
-        require(PAIR["read_entry"](work, Path(path).name) == products[path], "Library changed during linking.")
+        if not probe:
+            path = ROLES[role][1]
+            require(PAIR["read_entry"](work, Path(path).name) == products[path], "Library changed during linking.")
     return result
 
 
-def provider(work, products, output):
+def provider(work, products, output, version=None, probe=False):
     require(output.is_absolute() and output.name not in ("", ".", "..") and not output.is_symlink()
             and not output.exists() and output.parent.resolve(strict=True) == output.parent,
             "Use a new absolute directory under a trusted existing folder.")
-    results = link(work, products, True)
+    results = link(work, products, True, version, probe)
+    if probe:
+        require(PAIR["read_entry"](work, "storage.c") == PAIR["read_entry"](ROOT, "tests/guest/storage.c"),
+                "Storage probe source changed during linking.")
     output.mkdir(mode=0o700)
     for name, body in results.items():
         with (output / name).open("xb") as stream:
@@ -195,6 +205,7 @@ def provider(work, products, output):
         (output / name).chmod(0o400)
         require(PAIR["read_entry"](output, name) == body, "Scratch caller readback differs.")
         print(sha256(body).hexdigest(), name)
+    print("Requested QNX compiler", QNX["qcc_driver"](version)[1], "(SDK default)" if version is None else "(pinned)")
     print("QNX link checks only. No target execution, transfer or vehicle authorization.")
 
 
@@ -202,24 +213,41 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kit", type=Path, nargs="?")
     parser.add_argument("digest", nargs="?")
+    parser.add_argument("--qcc-version", help="Exact GCC version for the provider's QNX SDK, e.g. 4.4.2")
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--qnx-plan", action="store_true", help="Print the proposed commands only")
     selection.add_argument("--qnx-link", type=Path, help="Link evidence in a new host directory, no execution")
+    selection.add_argument("--qnx-probe-plan", action="store_true", help="Print only the standalone storage probe plan")
+    selection.add_argument("--qnx-probe-link", type=Path, help="Link only the standalone storage probe, no execution")
     args = parser.parse_args()
-    paired = (args.kit is None) == (args.digest is None)
-    require(paired and (args.kit is not None or not (args.qnx_plan or args.qnx_link)),
-            "Supply both the Arm kit and its independent ZIP digest for cross builds.")
+    probe = args.qnx_probe_plan or args.qnx_probe_link is not None
+    plan = args.qnx_plan or args.qnx_probe_plan
+    output = args.qnx_link or args.qnx_probe_link
+    require(args.qcc_version is None or plan or output, "--qcc-version requires a QNX plan or link check.")
+    if args.qcc_version is not None:
+        QNX["qcc_driver"](args.qcc_version)
+    if probe:
+        require(args.kit is None and args.digest is None, "The standalone probe takes no kit or digest.")
+    else:
+        paired = (args.kit is None) == (args.digest is None)
+        require(paired and (args.kit is not None or not (plan or output)),
+                "Supply both the Arm kit and its independent ZIP digest for cross builds.")
     with tempfile.TemporaryDirectory(prefix="f15-scratch-") as directory:
         work = Path(directory).resolve()
-        products = snapshot(work, args.kit, args.digest)
-        if args.qnx_plan:
+        if probe:
+            products = {}
+            (work / "storage.c").write_bytes(PAIR["read_entry"](ROOT, "tests/guest/storage.c"))
+        else:
+            products = snapshot(work, args.kit, args.digest)
+        if plan:
             print("Plan only. Private scratch clients for the provider's matching SDK.")
-            for role in ROLES:
-                for command in commands(role, True):
+            for role in (("storage",) if probe else ROLES):
+                for command in commands(role, True, args.qcc_version):
                     print(" ".join(command))
-        elif args.qnx_link:
-            require(args.kit.resolve() not in args.qnx_link.resolve().parents, "Keep link evidence outside the kit.")
-            provider(work, products, args.qnx_link)
+        elif output:
+            if not probe:
+                require(args.kit.resolve() not in output.resolve().parents, "Keep link evidence outside the kit.")
+            provider(work, products, output, args.qcc_version, probe)
         else:
             native(work)
             if args.kit:

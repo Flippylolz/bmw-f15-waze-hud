@@ -7,6 +7,12 @@
 
 These are reports on other cars. Neither confirms the same behavior on an F15. No upstream code or channel changed in response.
 
+### Check the cluster and the windshield separately
+
+An [F15 owner with a replacement 6WB](https://github.com/LeongKY/HUD-Plus/issues/6) could open the menu but saw no overlay. The [maintainer invited a beta retest](https://github.com/LeongKY/HUD-Plus/issues/6#issuecomment-8185776617). A beta invitation does not establish a successful display or recovery test. Separately, [CarPlay Advanced PR #135](https://github.com/st1ng/nbtevo-carplay-advanced/pull/135) proposes an optional process for a 2019 F36 with 6WB using RC.1. Preserve the existing CarPlay beta selection. A gauge overlay on that car would not prove a Waze windshield cue on this one.
+
+For an authorized bench, record menu access, live distance changes, cancellation and factory display priority separately. Stop if BMW speed, road signs, navigation, warnings or camera behavior changes. [Activation incident reports](https://github.com/st1ng/nbtevo-carplay-advanced/issues/122) also leave restoration unproven from copied files. Require a supported independent recovery demonstration in addition to the [extension recovery tests](GUEST_LAB.md).
+
 ## Instruction Card and BMW displays · 28 December 2026
 
 The [new phone check](INSTRUCTION_CARD.md) distinguishes the content of a separate CarPlay display from the Navigation data panel. None of the following projects establishes an installation path for this particular NBT Evo, cluster and windshield.

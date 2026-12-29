@@ -3,6 +3,7 @@ from argparse import ArgumentParser
 from hashlib import sha256
 import os
 from pathlib import Path
+import re
 import runpy
 import subprocess
 import sys
@@ -25,11 +26,37 @@ RUN --network=none ["/lifecycle"]
 """
 
 
-QCC = ("qcc", "-Vgcc_ntoarmv7le")
-COMPILE = (*QCC, "-Wc,-std=c99", "-Wc,-Wall", "-Wc,-Wextra", "-Wc,-Werror",
+COMPILE = ("-Wc,-std=c99", "-Wc,-Wall", "-Wc,-Wextra", "-Wc,-Werror",
            "-Wc,-pedantic-errors", "-O1", "-D_QNX_SOURCE", "-DF15_REQUIRE_QNX",
            "-DF15_REQUIRE_D16", "-c", "client.c", "-o", "client.o")
-LINK = (*QCC, "client.o", "-o", "lifecycle")
+LINK = ("client.o", "-o", "lifecycle")
+
+
+def qcc_driver(version=None):
+    """Keep the Armv7 target fixed for both compilation and linking."""
+    if version is None:
+        return "qcc", "-Vgcc_ntoarmv7le"
+    if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        raise SystemExit("Use three numeric components for --qcc-version, such as 4.4.2.")
+    return "qcc", f"-V{version},gcc_ntoarmv7le"
+
+
+def qcc_env():
+    """Use only the provider's SDK configuration and basic host environment."""
+    keep = ("PATH", "HOME", "TMPDIR", "QNX_HOST", "QNX_TARGET", "QNX_CONFIGURATION", "QCC_CONF_PATH")
+    env = {k: os.environ[k] for k in keep if k in os.environ}
+    if not env.get("QNX_HOST") or not env.get("QNX_TARGET"):
+        raise SystemExit("Configure the provider's QNX SDK on the build host first.")
+    if "QCC_CONF_PATH" in env:
+        # A bad override must never silently select the SDK's default directory.
+        config = Path(env["QCC_CONF_PATH"])
+        try:
+            valid = config.is_absolute() and config.is_dir()
+        except OSError:
+            valid = False
+        if not valid:
+            raise SystemExit("Configure QCC_CONF_PATH with an existing absolute QNX SDK directory.")
+    return env
 
 
 def snapshot(work, files, digest):
@@ -44,25 +71,24 @@ def snapshot(work, files, digest):
     (work / "client.c").write_bytes(pin.encode("ascii") + files["tests/loader_cycle.c"])
 
 
-def provider(work, output):
+def provider(work, output, version=None):
     # Compile on the provider's development host. There is deliberately no
     # transfer or invocation of the resulting executable.
     if (output.name in ("", ".", "..") or output.exists() or output.is_symlink() or
             output.parent.resolve(strict=True) != output.parent):
         raise SystemExit("Use a new absolute output filename in a trusted directory.")
-    env = {k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "QNX_HOST", "QNX_TARGET",
-                                     "QNX_CONFIGURATION") if k in os.environ}
-    if not env.get("QNX_HOST") or not env.get("QNX_TARGET"):
-        raise SystemExit("Configure the provider's QNX SDK on the build host first.")
-    subprocess.run(COMPILE, check=True, cwd=work, env=env)
+    driver = qcc_driver(version)
+    env = qcc_env()
+    subprocess.run((*driver, *COMPILE), check=True, cwd=work, env=env)
     PROFILE["check"](PROFILE["local"](work / "client.o"), relocatable=True, d16=True)
-    subprocess.run(LINK, check=True, cwd=work, env=env)
+    subprocess.run((*driver, *LINK), check=True, cwd=work, env=env)
     data = PROFILE["local"](work / "lifecycle")
     CLIENT["check"](data, "lifecycle", qnx=True)
     with output.open("xb") as stream:
         stream.write(data)
     if PROFILE["local"](output) != data:
         raise SystemExit("Unexpected client readback.")
+    print("QNX driver", *driver, "(SDK default)" if version is None else "(pinned)")
     print("Provider caller linked. No target execution. SHA-256", sha256(data).hexdigest())
 
 
@@ -91,7 +117,10 @@ def main():
     mode.add_argument("--qnx-plan", action="store_true", help="Print qcc commands without building")
     mode.add_argument("--qnx-link", type=Path, help="Link on a licensed host to a new absolute filename")
     mode.add_argument("--armel", type=Path, help="Also execute with a trusted Arm Linux sysroot")
+    parser.add_argument("--qcc-version", help="Select an exact QNX GCC version such as 4.4.2")
     args = parser.parse_args()
+    if args.qcc_version is not None and not (args.qnx_plan or args.qnx_link):
+        parser.error("--qcc-version requires --qnx-plan or --qnx-link")
     # Checked-out tools run only from the trusted harness. Bind the caller
     # and every compiled input to the independently pinned full kit ZIP.
     try:
@@ -108,12 +137,13 @@ def main():
         work = Path(tmp).resolve()
         snapshot(work, files, pin)
         if args.qnx_plan:
+            driver = qcc_driver(args.qcc_version)
             print("Inside a private test snapshot, with no target execution:")
-            print(" ".join(COMPILE))
-            print(" ".join(LINK))
+            print(*driver, *COMPILE)
+            print(*driver, *LINK)
             return
         if args.qnx_link is not None:
-            provider(work, args.qnx_link)
+            provider(work, args.qnx_link, args.qcc_version)
             return
         image = work / "image"
         (image / "lib").mkdir(parents=True)
