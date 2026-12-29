@@ -5,8 +5,13 @@
 const check = require('node:assert/strict').ok;
 const { createHash, webcrypto } = require('node:crypto');
 const { readFileSync } = require('node:fs');
-const filename = 'zig-x86_64-macos-0.15.2.tar.xz';
-const sha256 = '375b6909fc1495d16fc2c7db9538f707456bfc3373b14ee83fdd3e22b3d43f7f';
+const archives = {
+  darwin: ['macos', 55800460, '375b6909fc1495d16fc2c7db9538f707456bfc3373b14ee83fdd3e22b3d43f7f'],
+  linux: ['linux', 53733924, '02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239'],
+};
+check(process.arch === 'x64' && Object.hasOwn(archives, process.platform), 'Unsupported CI compiler platform');
+const [platform, size, sha256] = archives[process.platform];
+const filename = 'zig-x86_64-' + platform + '-0.15.2.tar.xz';
 const key = Buffer.from('RWSGOq2NVecA2UPNdBUZykf1CCb147pkmdtYxgb3Ti+JO/wCYvhbAb/U', 'base64');
 
 async function verify() {
@@ -14,7 +19,7 @@ async function verify() {
   // authenticated archive to tar. Never reopen a path after verifying it.
   const bytes = readFileSync(filename);
   const proof = readFileSync(filename + '.minisig');
-  check(bytes.length === 55800460, 'Wrong Zig archive size');
+  check(bytes.length === size, 'Wrong Zig archive size');
   check(proof.length <= 4096, 'Oversized Zig signature');
   check(createHash('sha256').update(bytes).digest('hex') === sha256, 'Unexpected Zig archive');
   const lines = proof.toString('ascii').trimEnd().split('\n');

@@ -121,6 +121,10 @@ def check_extracted(folder, digest, guidance, recovery):
 
     link(expected="--kit-sha256")
     link("--kit-sha256", digest)
+    # Exercise the extra cold-boot callers against the exact sealed pair.
+    # No guest or container is needed for these link and native checks.
+    subprocess.run([sys.executable, "-I", "-B", ROOT / "tests/guest/check.py", folder, digest],
+                   cwd=ROOT, env=TURN["build_environment"](), check=True)
     (folder / guidance).unlink()
     refuse("unavailable", run)
     pin = sha256((folder / recovery).read_bytes()).hexdigest()
