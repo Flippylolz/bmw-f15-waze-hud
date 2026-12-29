@@ -41,13 +41,20 @@ FINISH = "GUEST_LAB_PASS ext4=clean reference=unchanged receipts=12 os=Linux qnx
 SCRATCH_FINISH = "SCRATCH_LAB_PASS ext4=clean reference=unchanged receipts=12 os=Linux qnx=untested vehicle_install=blocked"
 
 
+CACHE_FINISH = "CACHE_LAB_PASS control_saved=4096 control_lost=4096 ext4=clean reference=unchanged receipts=12 os=Linux qnx=untested vehicle_install=blocked"
+CACHE_MARKERS = {"STORAGE_PUBLISH_PASS": "LAB_CACHE_VISIBLE", "STORAGE_INSPECT_PASS": "LAB_CACHE_LOST"}
+
+
 def require(ok, message):
     if not ok:
         raise RuntimeError(message)
 
 
-def profile(scratch, pressure):
+def profile(scratch, pressure, cache_loss=False):
     require(type(scratch) is bool and type(pressure) is bool and not (scratch and pressure), "invalid profile")
+    require(type(cache_loss) is bool and not (cache_loss and (scratch or pressure)), "invalid cache profile")
+    if cache_loss:
+        return STEPS, CACHE_FINISH
     if pressure:
         return SPACE_STEPS, SPACE_FINISH
     return (SCRATCH_STEPS, SCRATCH_FINISH) if scratch else (STEPS, FINISH)
@@ -159,11 +166,13 @@ def dirty():
     return bool(struct.unpack_from("<I", head, 96)[0] & 4)
 
 
-def serial(process, expected, final, replay):
+def serial(process, expected, final, replay, disk=None):
     """Match complete serial lines in order. Never infer success from a timeout."""
     end = time.monotonic() + 90
     failures = SPACE_ERRORS if expected == "SPACE_EXHAUST_PASS" else ()
     pending = ["LAB_MOUNTED", *failures, expected]
+    if disk is not None and expected in CACHE_MARKERS:
+        pending.append(CACHE_MARKERS[expected])
     if not expected.endswith("_BARRIER"):
         pending.append("LAB_UNMOUNTED" if final else "LAB_CUT_READY")
     observed = None
@@ -171,9 +180,20 @@ def serial(process, expected, final, replay):
     buffer = b""
     with selectors.DefaultSelector() as reader:
         reader.register(process.stdout, selectors.EVENT_READ)
+        if disk is not None:
+            reader.register(disk.endpoint, selectors.EVENT_READ, disk)
         while pending:
             left = end - time.monotonic()
-            require(left > 0 and reader.select(left), "serial deadline exceeded")
+            events = reader.select(left) if left > 0 else ()
+            require(events, "serial deadline exceeded")
+            serial_ready = False
+            for key, _ in events:
+                if key.data is None:
+                    serial_ready = True
+                else:
+                    key.data.poll(reader)
+            if not serial_ready:
+                continue
             block = os.read(process.stdout.fileno(), 16384)
             require(block, "early QEMU exit")
             buffer += block
@@ -200,27 +220,42 @@ def serial(process, expected, final, replay):
             print(failure, flush=True)
 
 
-def boot(kernel, suite, phase, replay, scratch=False):
+def boot(kernel, suite, phase, replay, scratch=False, backend=None):
     final = phase == "verify"
     suffix = "BARRIER" if phase in BARRIERS else "PASS"
     prefix = "SCRATCH_" if scratch else ""
     expected = prefix + f"{suite}_{phase}_{suffix}".upper()
     action = (suite + "-" if suite in ("storage", "power", "space") else "") + phase
+    drive = "nbd:unix:/scratch/block.sock" if backend is not None else DISK
     argv = ["qemu-system-arm", "-no-user-config", "-nodefaults", "-no-reboot", "-display", "none",
             "-monitor", "none", "-serial", "stdio", "-nic", "none", "-machine", "virt,gic-version=2,highmem=off",
             "-accel", "tcg", "-smp", "1", "-cpu", "cortex-a15", "-m", "256M",
             "-kernel", kernel, "-initrd", RAM, "-append", "console=ttyAMA0 rdinit=/init loglevel=7 -- " + action,
-            "-drive", f"file={DISK},if=none,id=test,format=raw,cache=writeback",
+            "-drive", f"file={drive},if=none,id=test,format=raw,cache=writeback",
             "-device", "virtio-blk-device,drive=test"]
     require(dirty() == replay, "unexpected ext4 journal state before boot")
-    with subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT) as vm:
-        try:
-            serial(vm, expected, final, replay)
-        finally:
-            vm.kill()
-            result = vm.wait(timeout=10)
-        require(result == -9, "guest did not remain stopped at the expected barrier")
+    disk = backend() if backend is not None else None
+    try:
+        if disk is not None:
+            disk.start()
+        with subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT) as vm:
+            try:
+                serial(vm, expected, final, replay, disk)
+                if disk is not None:
+                    disk.fence()
+            finally:
+                vm.kill()
+                result = vm.wait(timeout=10)
+            require(result == -9, "guest did not remain stopped at the expected barrier")
+        if disk is not None:
+            pending, changed = disk.audit(not replay, final)
+            if expected in CACHE_MARKERS:
+                print(CACHE_MARKERS[expected], flush=True)
+            print(f"CACHE_{expected} pending={pending} changed={changed}", flush=True)
+    finally:
+        if disk is not None:
+            disk.close()
     require(dirty() != final, "unexpected ext4 journal state after boot")
     print(expected, "journal=" + ("replayed" if replay else "fresh"),
           "end=" + ("clean" if final else "cut"), flush=True)
@@ -293,7 +328,7 @@ def audit(pin):
     require(contents("seed") == contents("readback"), "reference changed")
 
 
-def main():
+def main(backend=None):
     require(Path.cwd() == Path("/scratch") and os.getuid() == os.geteuid() == 65534 and
             os.getgid() == 65534 and not list(Path.cwd().iterdir()), "private lab scratch space required")
     request = json.load(sys.stdin)
@@ -304,7 +339,9 @@ def main():
     print(command("qemu-system-arm", "--version").splitlines()[0], kernel.name, flush=True)
     footprint(*request["footprint"])
     scratch, pressure = request["scratch"], request["pressure"]
-    steps, finish = profile(scratch, pressure)
+    cache_loss = request.get("cache_loss", False)
+    steps, finish = profile(scratch, pressure, cache_loss)
+    require(cache_loss == (backend is not None), "cache profile mismatch")
     if pressure:
         require(set(supplied) == {"init", *SPACE_INPUTS}, "unexpected space test inputs")
     previous = None
@@ -317,12 +354,8 @@ def main():
                 RAM.write_bytes(ramdisk(common, supplied, role))
             began = time.monotonic()
             print(f"Booting {suite}/{phase}", file=sys.stderr, flush=True)
-            boot(kernel, suite, phase, previous is not None, scratch)
+            boot(kernel, suite, phase, previous is not None, scratch, backend)
             print(f"Verified {suite}/{phase} in {time.monotonic() - began:.1f}s", file=sys.stderr, flush=True)
             previous = role
     audit(None if pressure else sha256(supplied[GUIDANCE]).digest())
     print(finish, flush=True)
-
-
-if __name__ == "__main__":
-    main()

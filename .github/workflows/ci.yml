@@ -130,6 +130,8 @@ jobs:
           python3 -I -B tests/guest/run.py --image "$(cat "$RUNNER_TEMP/guest-id")"
       - name: Check legacy POSIX file sync on a separate disk across six Arm boots
         run: python3 -I -B tests/guest/run.py --scratch --image "$(cat "$RUNNER_TEMP/guest-id")"
+      - name: Confirm unflushed block loss and repeat recovery across 21 Arm boots
+        run: python3 -I -B tests/guest/run.py --cache-loss --image "$(cat "$RUNNER_TEMP/guest-id")"
       - name: Require actual disk-full errors and durable rollback after space returns
         run: python3 -I -B tests/guest/run.py --pressure --image "$(cat "$RUNNER_TEMP/guest-id")"
 
