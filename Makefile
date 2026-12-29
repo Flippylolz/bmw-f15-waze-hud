@@ -72,7 +72,7 @@ $(D)/host98 $(D)/deck_view $(D)/vehicle_dispatch: $(D)/%: $(D)/tests/%.o $(D)/li
 $(D)/vehicle_guidance: $(D)/tests/vehicle_guidance.o $(D)/libf15_host.a $(D)/libf15_carplay.a
 	@$(CXX) $(COMMON) $^ -o $@
 ARM_CP_FLAGS = --target=armv7-none-eabi -ffreestanding -nostdlib -Oz -Wall -Wextra -Werror -pedantic-errors -Isrc -I$(CH)/include
-ARM_PROFILE_FLAGS = $(ARM_CP_FLAGS) -march=armv7-a -mfloat-abi=soft -mno-unaligned-access -fno-short-enums
+ARM_PROFILE_FLAGS = $(ARM_CP_FLAGS) -DF15_REQUIRE_D16 -march=armv7-a -mfloat-abi=soft -mno-unaligned-access -fno-short-enums
 check-arm:
 	@mkdir -p $(D)
 	@clang++ -std=c++14 -Wall -Wextra -Werror -pedantic-errors -Isrc --target=armv7-none-eabi \

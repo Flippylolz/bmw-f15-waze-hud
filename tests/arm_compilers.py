@@ -72,6 +72,23 @@ def exercise(directory):
                 assert unit == "vfpv3-d16" and not unaligned, args
     print("Arm instruction profiles passed. Two D16 probes matched. Eight wider profiles refused.")
 
+    # An object can lack Tag_DIV_use despite a compiler emitting Thumb SDIV.
+    # Check the language front ends too, independently of object metadata.
+    for compiler, language, standard in languages:
+        for mode, option in (("-mthumb", "thumb"), ("-marm", "arm")):
+            for units in ("none", option, "arm,thumb"):
+                args = [compiler, "--target=armv7-none-eabi", "-march=armv7-a", mode,
+                        "-mhwdiv=" + units, "-mfloat-abi=softfp", "-mfpu=vfpv3-d16",
+                        "-mno-unaligned-access", "-fno-short-enums", "-ffreestanding",
+                        "-std=" + standard, "-Isrc", "-x", language, "-DF15_REQUIRE_D16",
+                        "-fsyntax-only", "tests/dispatch_arm.c"]
+                probe = subprocess.run(args, cwd=ROOT, capture_output=True, text=True)
+                if units == "none":
+                    assert not probe.returncode, probe.stderr
+                else:
+                    assert probe.returncode and "optional hardware divide disabled" in probe.stderr, args
+    print("Divide feature guards passed. Four baseline probes matched. Eight settings refused.")
+
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:

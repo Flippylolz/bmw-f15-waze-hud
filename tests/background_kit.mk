@@ -51,7 +51,7 @@ $(D)/update.o: tests/update.c | $(D)
 $(D)/update: $(D)/update.o $(UPDATE)
 	$(CC) $(LDFLAGS) $^ -o $@
 $(D)/provider_abi.o: tests/provider_abi.cpp tests/provider_layout.h | $(D)
-	$(CXX) $(COMMON) $(CPP98) $(TARGET_REQUIRED) -c $< -o $@
+	$(CXX) $(COMMON) $(CPP98) $(TARGET_REQUIRED) -DF15_REQUIRE_D16 -c $< -o $@
 $(D)/provider_abi: $(D)/provider_abi.o $(BACKGROUND) $(TURNS) $(UPDATE)
 	$(CC) $(LDFLAGS) $^ -lm -o $@
 check-update: $(D)/update
@@ -66,9 +66,9 @@ check-background: check-update $(D)/background $(D)/instruction_reader $(D)/disp
 # No target code executes on the build host.
 CLIENTS = $(addprefix $(D)/,turn_client turn_client98 background instruction_reader dispatch update provider_abi)
 $(D)/layout-c.o: tests/dispatch_arm.c tests/provider_layout.h | $(D)
-	$(CC) $(COMMON) -std=c99 $(TARGET_REQUIRED) -c $< -o $@
+	$(CC) $(COMMON) -std=c99 $(TARGET_REQUIRED) -DF15_REQUIRE_D16 -c $< -o $@
 $(D)/layout-cpp.o: tests/dispatch_arm.c tests/provider_layout.h | $(D)
-	$(CXX) $(COMMON) $(CPP98) $(TARGET_REQUIRED) $(FORCE_CXX) -c $< -o $@
+	$(CXX) $(COMMON) $(CPP98) $(TARGET_REQUIRED) -DF15_REQUIRE_D16 $(FORCE_CXX) -c $< -o $@
 PROBES = $(D)/layout-c.o $(D)/layout-cpp.o
 OBJECTS = $(PROBES) $(addsuffix .o,$(CLIENTS)) $(TURN_OBJECTS) $(BACKGROUND_OBJECTS) $(UPDATE_OBJECTS)
 

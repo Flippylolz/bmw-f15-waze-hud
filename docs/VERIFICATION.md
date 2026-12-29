@@ -137,7 +137,7 @@ The time models a [late report on an older F15](https://github.com/Metsavend/nbt
 
 ## ARM compatibility
 
-CI checks caller layout and [24 compiler configurations, four packing cases and ten instruction profiles](../tests/arm_compilers.py) with Clang and links seventeen static test executables for the ARMv7 hard-float Linux ABI with musl. All inputs are generated. None of the executables belongs in a release package.
+CI checks caller layout and [24 compiler configurations, four packing cases, ten instruction profiles and twelve divide settings](../tests/arm_compilers.py) with Clang and links seventeen static test executables for the ARMv7 hard-float Linux ABI with musl. All inputs are generated. None of the executables belongs in a release package.
 
 - Three link the portable C++14 CarPlay host without exceptions or RTTI to C99 and C++98 clients and the display arbitration test.
 - Four cover the pipe reader, writer, nonblocking provider and [visible banner provider](BANNER_PROVIDER.md). They include cancellation during a partial write, row padding and original picture deadlines.

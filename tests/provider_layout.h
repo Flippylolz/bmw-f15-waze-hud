@@ -21,6 +21,12 @@
 #error "F15 expects the base procedure call standard"
 #endif
 
+/* Thumb-only divide can be enabled without an ELF Tag_DIV_use. */
+#if (defined(F15_REQUIRE_QNX) || defined(F15_REQUIRE_D16)) && \
+    (defined(__ARM_FEATURE_IDIV) || defined(__ARM_ARCH_EXT_IDIV__))
+#error "F15 conservative build requires optional hardware divide disabled"
+#endif
+
 #define F15_CHECK(name, value) typedef char f15_check_##name[(value) ? 1 : -1]
 #define F15_WIDTH(type, bytes) F15_CHECK(type##_size, sizeof(type) == (bytes))
 #define F15_FIELD(type, field, bytes) F15_CHECK(type##_##field, offsetof(type, field) == (bytes))
@@ -40,6 +46,9 @@ F15_ALIGNMENT(f15_update_marker, 8);
 F15_FIELD(f15_update_marker, fallback, 80);
 F15_WIDTH(f15_update_plan, 176);
 F15_ALIGNMENT(f15_update_plan, 8);
+F15_WIDTH(f15_update_confirmation, 288);
+F15_ALIGNMENT(f15_update_confirmation, 8);
+F15_FIELD(f15_update_confirmation, held, 176);
 F15_WIDTH(f15_update_host, 16);
 F15_ALIGNMENT(f15_update_host, 4);
 F15_WIDTH(f15_pilot_request, 88);

@@ -109,8 +109,18 @@ int main(int argc, char **argv) {
     if (argc != 3 || (strcmp(argv[1], "select") && strcmp(argv[1], "restore"))) return 2;
     controller c = {argv[1], argv[2]};
     const f15_update_host host = {&c, inspect, swap, ready};
-    int result = !strcmp(c.request, "select") ? f15_update_select(&host, &plan)
-                                               : f15_update_restore(&host, &plan);
+    int result;
+    if (!strcmp(c.request, "select")) {
+        f15_update_confirmation receipt;
+        f15_update_marker after;
+        result = f15_update_select_confirmed(&host, &plan, &receipt);
+        /* Lost acknowledgements leave no proof, even after a durable
+           commit. A separate reader must still agree with the receipt. */
+        int available;
+        int confirmed = read_marker(&c, &after, &available) &&
+                        f15_update_matches(&receipt, &plan, &after, plan.candidate);
+        if (confirmed != (result == F15_UPDATE_HELD)) return 4;
+    } else result = f15_update_restore(&host, &plan);
     switch (result) {
     case F15_UPDATE_BLOCKED: puts("blocked"); break;
     case F15_UPDATE_HELD: puts("held"); break;
