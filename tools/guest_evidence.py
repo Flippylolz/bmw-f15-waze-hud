@@ -10,8 +10,11 @@ PREFLIGHT = runpy.run_path(str(TOOLS / "bench_preflight.py"))
 ARM = runpy.run_path(str(TOOLS / "arm_profile.py"))
 IMAGES = (".ifs", ".img", ".raw", ".iso", ".qcow", ".qcow2", ".vmdk", ".vdi", ".vhd", ".vhdx", ".ova")
 RUNTIME = {"ldqnx.so.2": "loader_elf", "libc.so.3": "libc_elf"}
+# QNX 6.5 startup_header.signature, in native byte order (see docs/GUEST_EVIDENCE.md).
+STARTUP_MARKERS = {"header_le_files": (0x00FF7EEB).to_bytes(4, "little"),
+                   "header_be_files": (0x00FF7EEB).to_bytes(4, "big")}
 FIELDS = ("files", "file_bytes", "elf_files", "arm_elf", "loader_requests", "image_names", "package_names",
-          "startup_elf", "kernel_elf", "loader_elf", "libc_elf", "unconfirmed_names")
+          "startup_elf", "kernel_elf", "loader_elf", "libc_elf", "unconfirmed_names", *STARTUP_MARKERS)
 LIMITS = "guest_boot=unverified recovery=unverified vehicle_install=blocked"
 
 
@@ -21,6 +24,19 @@ def component(name):
     if name == "procnto" or name.startswith("procnto-"):
         return "kernel_elf"
     return RUNTIME.get(name)
+
+
+def header_hints(stream):
+    """Report each byte order at most once per file. A hit alone cannot validate a header."""
+    found = set()
+    tail = b""
+    while block := stream.read(256 * 1024):
+        window = tail + block
+        for field, marker in STARTUP_MARKERS.items():
+            if marker in window:
+                found.add(field)
+        tail = window[-3:]  # a four-byte marker can cross a read boundary
+    return found
 
 
 def census(args):
@@ -45,6 +61,13 @@ def census(args):
             compatible.add((len(data), sha256(data).hexdigest()))
 
     PREFLIGHT["survey"](body, root, scope, records, files, [*args, "--survey"], inspect_elf=inspect)
+    # Reuse the verified in-memory transfer. All original observations have
+    # already matched. Iterate distinct stored paths, never the outer ZIP bytes.
+    with PREFLIGHT["bounded_zip"](body) as transfer:
+        for path in files:
+            with transfer.open(root + "/files" + path) as member:
+                counts.update(header_hints(member))
+
     # Only regular file paths participate. A directory, alias or absence
     # cannot supply a payload. An image-like name warrants manual review only.
     for path, identity in files.items():
@@ -67,7 +90,7 @@ def main(args):
         # Parsing errors can contain private paths, identifiers or member data.
         print("UNVERIFIED", LIMITS)
         return 2
-    review = counts["image_names"] or counts["package_names"] or counts["startup_elf"] or counts["kernel_elf"]
+    review = any(counts[key] for key in ("image_names", "package_names", "startup_elf", "kernel_elf", *STARTUP_MARKERS))
     print("CANDIDATE_REVIEW_REQUIRED" if review else "NO_GUEST_EVIDENCE",
           " ".join(f"{key}={counts[key]}" for key in FIELDS), LIMITS)
     return 0

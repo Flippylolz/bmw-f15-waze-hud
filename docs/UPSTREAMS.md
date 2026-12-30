@@ -2,7 +2,9 @@
 
 ## Display requests after restart · 30 December 2026
 
-A [Supra driver](https://github.com/st1ng/nbtevo-carplay-advanced/issues/136) reported an unexpected left arrow while guidance was inactive. The maintainer discusses [removing the idle arrow](https://github.com/st1ng/nbtevo-carplay-advanced/issues/136#issuecomment-8204729870) and [answering repeated requests for stationary map pictures](https://github.com/st1ng/nbtevo-carplay-advanced/issues/136#issuecomment-8206297038). The discussion concerns another car and later release candidates. The F15 test exercises the symptom independently using generated inputs. It does not import the Supra profile, enable a placeholder or leave the selected CarPlay beta channel.
+A [Supra driver](https://github.com/st1ng/nbtevo-carplay-advanced/issues/136) reported an unexpected left arrow with no active guidance. The [same contributor](https://github.com/st1ng/nbtevo-carplay-advanced/issues/100#issuecomment-8209770430) later described a computer-only experiment to suppress that arrow and restore the map after switching screens. F15 compatibility and a separate Waze guidance feed remain unverified.
+
+Check a stationary map, a missing maneuver, a switch to another app and a cancelled route separately. A redrawn map alone cannot refresh the observation time of a turn. [Our regression test](../tests/idle_dispatch.c) uses generated inputs and retains the selected CarPlay beta. We did not import the experimental package or the Supra display profile.
 
 The [second experimental F15/F30 6WB build](https://github.com/LeongKY/HUD-Plus/releases/tag/v1.1.0-6wb.2) reports simulated checks and still calls for a real windshield test. It is separate from the [stable HUD Plus release](https://github.com/LeongKY/HUD-Plus/releases/tag/v1.1.1). Keep the actual cluster, genuine factory display behavior and supported recovery method as separate questions for the installer.
 
