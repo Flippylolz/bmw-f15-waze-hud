@@ -218,7 +218,8 @@ def measured_python():
     execute("audit.py")
     execute("build_id.py")
     for suite in ("upstream.py", "refresh_pr.py", "scan_cases.py", "route_check.py", "backup_check.py",
-                  "bench_install.py", "bench_interruptions.py", "bench_preflight.py", "recovery_copy.py", "bench_package.py",
+                  "bench_install.py", "bench_interruptions.py", "guard_rollback.py", "guard_interruptions.py",
+                  "bench_preflight.py", "recovery_copy.py", "bench_package.py",
                   "window_package.py", "background_kit.py", "arm_profile.py", "arm_library.py", "arm_clients.py", "guest_evidence.py",
                   "menu_descriptors.py", "menu_profile.py",
                   "startup_model.py", "banner_evidence.py"):
