@@ -15,12 +15,14 @@ PROVIDER = DISPATCH + RESTORE + ("update_matches", "update_select_confirmed")
 ROLES = ("provider_abi", "dispatch", "portable_restore")
 
 
-def fixture(functions, qnx, extra=(), *, library=None, lifecycle=False):
+def fixture(functions, qnx, extra=(), *, library=None, lifecycle=False, storage=False):
     data = bytearray(1280)
     base = 4096
     attributes = bytes([6, 10, 7, 65, 18, 4, 26, 2, 10, 4, 34, 0])
     attrs = struct.pack("<cI7sI", b"A", len(attributes) + 15, b"aeabi\0\1", len(attributes) + 5)
     loader = b"/usr/lib/ldqnx.so.2\0" if qnx else b"/lib/ld-linux.so.3\0"
+    if storage and library is None:
+        library = b""
     if library is None:
         library = b"libf15_restore.so.1" if functions == RESTORE else b"libf15_guidance.so.1"
     libc = b"libc.so.3" if qnx else b"libc.so.6"
@@ -28,6 +30,8 @@ def fixture(functions, qnx, extra=(), *, library=None, lifecycle=False):
     symbols = [b"f15_" + name.encode("ascii") for name in functions] + [b"abort"]
     if lifecycle:
         symbols.extend([b"dlopen", b"dlclose", b"dlsym", b"dlerror", b"dladdr"])
+    if storage:
+        symbols.extend([b"fsync", b"rename"])
     for i, name in enumerate(symbols, 1):
         struct.pack_into("<IIIBBH", data, 704 + i*16, len(names), 0, 0, 0x12, 0, 0)
         struct.pack_into("<H", data, 896 + i*2, 1)
@@ -40,7 +44,7 @@ def fixture(functions, qnx, extra=(), *, library=None, lifecycle=False):
 
     records = [(1, 1), (1, len(library) + 2), (5, base + 448), (10, len(names)),
                (6, base + 704), (11, 16), (2, 8 * len(symbols)), (23, base + 928), (20, 17)]
-    if lifecycle:
+    if lifecycle or storage:
         records = records[1:]
     if not qnx:
         records.append((0x6ffffff0, base + 896))
@@ -129,10 +133,34 @@ def tests():
             cli(flag, [case], 2, "item=1", "--restore-only")
         valid = samples[0]
 
-        def changed(offset, value, fmt="<I"):
-            copy = bytearray(valid)
+        def changed(offset, value, fmt="<I", image=valid):
+            copy = bytearray(image)
             struct.pack_into(fmt, copy, offset, value)
             return bytes(copy)
+
+        probe = fixture((), mode, storage=True)
+        check(probe, "storage", qnx=mode)
+        if not mode:
+            # The Linux C library can provide a versioned fsync.
+            check(changed(900, 2, "<H", probe), "storage", qnx=False)
+        for bad in (
+            *samples, dynamic, fixture((), not mode, storage=True),
+            fixture(RESTORE, mode, storage=True), fixture((), mode, lifecycle=True, storage=True),
+            fixture((), mode, [(1, 1)], library=b"libf15_guidance.so.1", storage=True),
+            fixture((), mode, [(29, 1)], storage=True),
+            probe.replace(b"libc.so.", b"libz.so."), probe.replace(b"abort", b"dlsym"),
+            probe.replace(b"fsync", b"other"), probe.replace(b"rename", b"unlink"),
+            changed(748, 0x22, "B", probe),  # Weak fsync
+            changed(940, (2 << 8) | 21, image=probe),  # Not an ARM jump slot
+            changed(944, 4096 + 1184 + 8, image=probe),  # Two functions share a slot
+            changed(1068, 16, image=probe),  # rename is named but has no relocation
+        ):
+            try:
+                check(bad, "storage", qnx=mode)
+            except CODE["PROFILE"]["Unconfirmed"]:
+                continue
+            raise AssertionError("Unexpected storage linkage")
+        cli(flag, [probe, *samples[1:]], 2, "item=1")
 
         for case in (
             valid[:51], valid[:500], changed(18, 62, "<H"), changed(36, 0x05000400),

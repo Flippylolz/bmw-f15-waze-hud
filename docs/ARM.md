@@ -100,10 +100,14 @@ This test answers a question that a normally linked caller cannot. Can a fresh l
 
 Use the **matching** reviewed extraction. Verify its entire ZIP against an independently trusted SHA-256 before running any tool in it. The two test files and compiler inputs are covered by that digest. Earlier kits without this caller require their original checks. Run the following in the root of `f15-arm-bench`. The first command only prints the two compiler invocations. The second requires a configured, licensed SDK for `gcc_ntoarmv7le` and a new absolute output filename in a trusted, existing directory outside the kit.
 
+Set `QCC_VERSION` to a version reported by the provider’s `qcc -V`, or omit `--qcc-version` and its value from both commands to use the configured SDK default.
+
 ```sh
-python3 -I -B tests/loader_cycle.py . "$ARM_KIT_SHA256" --qnx-plan
-python3 -I -B tests/loader_cycle.py . "$ARM_KIT_SHA256" --qnx-link "$LAB_CLIENT_OUTPUT"
+python3 -I -B tests/loader_cycle.py . "$ARM_KIT_SHA256" --qnx-plan --qcc-version "$QCC_VERSION"
+python3 -I -B tests/loader_cycle.py . "$ARM_KIT_SHA256" --qnx-link "$LAB_CLIENT_OUTPUT" --qcc-version "$QCC_VERSION"
 ```
+
+On a configured provider host, `--qcc-version` accepts a three-part GCC version from that SDK’s [qcc target listing](https://www.qnx.com/developers/docs/6.5.0SP1.update/com.qnx.doc.neutrino_utilities/q/qcc.html). The same version is selected at compile and link time. Omitting it uses the SDK default. Record the actual compiler, target, linker and SDK configuration with the results. An explicit `QCC_CONF_PATH` is preserved when it names an existing absolute directory and rejected otherwise. These settings apply only to the QNX path. An argument plan or synthetic ELF fixture cannot establish SDK or runtime compatibility.
 
 The test uses the [QNX feature macro](https://www.qnx.com/developers/docs/6.5.0SP1.update/com.qnx.doc.neutrino_prog/devel.html) and the [dynamic C runtime](https://www.qnx.com/developers/docs/6.5.0SP1.update/com.qnx.doc.neutrino_lib_ref/d/dlopen.html). The compiler must declare the expected target, layouts and Arm profile. The linked test must declare the QNX interpreter and only `libc.so.3`. It must reference all five loader functions with no direct F15 imports or embedded library search directory. The output is saved as **non-executable link evidence** with a readback hash. No target is contacted. The Linux equivalent uses Zig and an optional trusted Arm Linux sysroot.
 

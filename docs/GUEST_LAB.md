@@ -129,9 +129,30 @@ The supervisor requires `SPACE_FULL_CLOSE`, `SPACE_FULL_INSTALL`, `SPACE_FULL_ST
 ## Next step for an authorized QNX lab
 
 1. Confirm a legally supplied board image or matching bench with the correct loader, libraries, persistent storage, non-root test account and a provider-owned rollback path. Record the OS build, board, filesystem and mount policy. Keep proprietary materials private.
-2. Build only [storage.c](../tests/guest/storage.c) using the provider's matching C99 compiler. In an empty, private, owner-only `0700` scratch directory on an isolated test volume, run `storage-test publish`. Require `STORAGE_PUBLISH_PASS`. With no other writer, have the provider cold-start the **lab** and run `storage-test inspect` from the same directory. Require `STORAGE_INSPECT_PASS`. Do not copy, reset or reseed the directory between starts. A saved VM snapshot does not test cold persistence.
+2. Use the [standalone probe](#start-with-the-storage-probe) to build only [storage.c](../tests/guest/storage.c) with the provider's matching C99 compiler. In an empty, private, owner-only `0700` scratch directory on an isolated test volume, run `storage-test publish`. Require `STORAGE_PUBLISH_PASS`. With no other writer, have the provider cold-start the **lab** and run `storage-test inspect` from the same directory. Require `STORAGE_INSPECT_PASS`. Do not copy, reset or reseed the directory between starts. A saved VM snapshot does not test cold persistence.
 3. The probe checks explicit writable-file syncs on the old file, draft and replacement. Linux adds directory syncs. [QNX 6.5 documents a writable descriptor for fsync](https://www.qnx.com/developers/docs/6.5.0SP1/neutrino/lib_ref/f/fsync.html) and [Power-Safe documents filesystem snapshots](https://www.qnx.com/developers/docs/6.5.0SP1.update/com.qnx.doc.neutrino_utilities/f/fs-qnx6.so.html). The probe leaves any failed state intact. It assumes exclusive disposable storage. A pass establishes only those observed behaviors. The Linux hosts also use newer interfaces such as [O_NOFOLLOW](https://www.qnx.com/developers/docs/6.6.0.update/com.qnx.doc.neutrino.lib_ref/topic/o/open.html). Test a provider-specific adapter before attempting the larger scenarios.
 4. Require the [independent restore and loader checks](ARM.md), persistent failed-start tests and supervised service rollback with the candidate absent. Test the real Waze source and cancellation separately. The [vehicle checklist](VEHICLE_RECOVERY.md) still requires proof that BMW retains its menus, speed, road signs, warnings, camera and media.
+
+### Start with the storage probe
+
+The standalone test needs only the reviewed checkout. It links one small C program against the platform C runtime. It does not open either extension library, connect to a car or use an image from a backup. Print the plan on any development host with Python 3.9 or later.
+
+```sh
+python3 -I -B tests/guest/scratch_run.py --qnx-probe-plan
+```
+
+Have the provider confirm the supported Armv7 little-endian configuration and record the actual SDK, target, linker and compiler versions privately. [QNX documents how qcc selects a target and version](https://www.qnx.com/developers/docs/6.5.0SP1.update/com.qnx.doc.neutrino_utilities/q/qcc.html). A bare target follows the SDK default. To reproduce a specific configuration, set `QCC_VERSION` to the exact three-part version shown by that provider’s `qcc -V` listing. Use the same selection for every plan and link. A plan describes arguments only. It cannot confirm which software is installed.
+
+For **link checks only**, use the matching licensed host SDK. The scripts keep the host’s `QNX_HOST`, `QNX_TARGET` and `QNX_CONFIGURATION` settings. An explicit `QCC_CONF_PATH` must be an existing absolute directory. An invalid override stops the check before compilation. A scratch directory is created privately for the source snapshot. `PROBE_EVIDENCE` names a new directory under a trusted existing parent using its canonical absolute path.
+
+```sh
+python3 -I -B tests/guest/scratch_run.py --qnx-probe-plan --qcc-version "$QCC_VERSION"
+python3 -I -B tests/guest/scratch_run.py --qnx-probe-link "$PROBE_EVIDENCE" --qcc-version "$QCC_VERSION"
+```
+
+The probe and the three restart callers use C99, `_QNX_SOURCE` and `_FILE_OFFSET_BITS=64`. The object and linked program must match the Arm profile. Only the expected QNX interpreter and C library may supply this standalone program. Its imports must include `fsync` and `rename` with distinct Arm jump slots. Extension and dynamic loader calls fail this check. The host compares the source again and records the output SHA-256 after readback. The linker never runs the target.
+
+The host saves `storage-test` with mode `0400`. Before testing, the provider must verify the digest on a separate executable, read-only lab medium. Keep the executable outside the empty working directory. Have a non-root lab account run `publish` and, after an independent cold restart, `inspect` as described above. Keep the filesystem and mount settings constant. A pass records just these observations. It gives no authority to install on a vehicle.
 
 ### Older compiler check
 
@@ -142,14 +163,16 @@ An additional local run compiled the three portable callers and the standalone s
 After the storage probe passes, give the lab the verified checkout and matching Arm kit. The kit pins the library and header bytes. The extra callers and storage adapter belong to the separately reviewed checkout. Use the same kit digest throughout. The compiler plan is available without a QNX SDK.
 
 ```sh
-python3 -I -B tests/guest/scratch_run.py "$EXTRACTED_ARM_KIT" "$ARM_KIT_SHA256" --qnx-plan
+python3 -I -B tests/guest/scratch_run.py "$EXTRACTED_ARM_KIT" "$ARM_KIT_SHA256" --qnx-plan --qcc-version "$QCC_VERSION"
 ```
 
 The next command is for a provider's **licensed development host** with the correct [Armv7 little-endian SDK](https://www.qnx.com/developers/docs/6.5.0SP1/neutrino/technotes/QNX_for_ARMv7_Cortex_Processors.html). First confirm the target, loader, C library, ABI, SDK configuration and lab image. Assign `LINK_EVIDENCE` a new absolute directory name outside the extracted kit. The command builds from a private snapshot, checks all caller objects, dependencies and API imports, and saves three non-executable files with their SHA-256 values. It cannot deploy or run the binaries on a target.
 
 ```sh
-python3 -I -B tests/guest/scratch_run.py "$EXTRACTED_ARM_KIT" "$ARM_KIT_SHA256" --qnx-link "$LINK_EVIDENCE"
+python3 -I -B tests/guest/scratch_run.py "$EXTRACTED_ARM_KIT" "$ARM_KIT_SHA256" --qnx-link "$LINK_EVIDENCE" --qcc-version "$QCC_VERSION"
 ```
+
+Use the same compiler selection as the storage probe. For a provider using the SDK default, omit `--qcc-version` and its value in both commands. Use canonical absolute paths for the extracted kit and evidence directory. Keep the three `0400` host outputs intact. The provider prepares executable read-only lab media and verifies each file against the recorded digest before running it.
 
 The following is a qualification sequence for an isolated provider lab. Require a working [pipe manager](https://www.qnx.com/developers/docs/6.5.0SP1/neutrino/lib_ref/p/pipe.html), [single-threaded fork](https://www.qnx.com/developers/docs/6.5.0SP1/neutrino/lib_ref/f/fork.html), child status, signals and a monotonic clock. Use a fresh, empty, owner-only `0700` working directory. Supply the verified callers and libraries from separate, read-only media. Keep the same scratch volume across the six starts. The lab owner controls each restart. No startup files are modified by the tests.
 

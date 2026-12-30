@@ -424,16 +424,111 @@ def restart_controls(args):
                         raise AssertionError("Linux-only binary accepted as a portable caller")
 
 
+def provider_link_controls():
+    # Feed inert ELF fixtures into the real compile/link/readback checks. No SDK,
+    # target execution, external tools or untrusted package input.
+    module = runpy.run_path(str(HERE / "scratch_run.py"))
+    profiles = runpy.run_path(str(HERE.parent / "arm_profile.py"))
+    clients = runpy.run_path(str(HERE.parent / "arm_clients.py"))
+    obj = profiles["elf"](kind=1, tags=profiles["PROFILE"])
+    sample = clients["fixture"]
+    images = {"storage-test": sample((), True, storage=True),
+              "pilot-restart": sample(clients["DISPATCH"], True),
+              "select-restart": sample(("update_same", "update_select_confirmed"), True),
+              "restore-restart": sample(clients["RESTORE"], True)}
+    with tempfile.TemporaryDirectory() as tmp:
+        parent = Path(tmp).resolve()
+        source = (HERE / "storage.c").read_bytes()
+        sdk = {"QNX_HOST": "fixture", "QNX_TARGET": "fixture", "QCC_CONF_PATH": str(parent),
+               "CPATH": "exclude"}
+        for case in ("stage", "probe", "linux", "changed", "badconfig"):
+            work = parent / case
+            work.mkdir(mode=0o700)
+            target = work.with_name(case + "-out")
+            probe = case != "stage"
+            products, calls = {}, []
+            if probe:
+                (work / "storage.c").write_bytes(source)
+            else:
+                for library in (module["GUIDANCE"], module["RESTORE"]):
+                    products[library] = b"fixture"
+                    (work / Path(library).name).write_bytes(products[library])
+
+            def synthetic(command, *, check, env, cwd, timeout):
+                assert check and cwd == work and timeout > 0
+                assert env["QCC_CONF_PATH"] == str(parent) and "CPATH" not in env
+                assert tuple(command[:2]) == ("qcc", "-V4.4.2,gcc_ntoarmv7le")
+                name = command[-1]
+                if name.endswith(".o"):
+                    assert {"-D_FILE_OFFSET_BITS=64", "-DF15_REQUIRE_D16", "-D_QNX_SOURCE",
+                            "-Wc,-std=c99", "-DF15_REQUIRE_QNX"} <= set(command)
+                    payload = obj
+                else:
+                    payload = sample((), False, storage=True) if case == "linux" else images[name]
+                if probe:
+                    assert not any(".so" in v or v == "scratch.c" for v in command)
+                    assert (cwd / "storage.c").read_bytes() == source
+                    if case == "changed" and name == "storage-test":
+                        (cwd / "storage.c").write_bytes(b"changed")
+                (cwd / name).write_bytes(payload)
+                calls.append(name)
+
+            out = io.StringIO()
+            if case == "badconfig":
+                sdk["QCC_CONF_PATH"] = "relative"
+            with patch.dict(os.environ, sdk), patch.object(subprocess, "run", synthetic), redirect_stdout(out):
+                try:
+                    module["provider"](work, products, target, "4.4.2", probe)
+                except (SystemExit, ValueError):
+                    assert case in ("linux", "changed", "badconfig")
+                    assert not out.getvalue() and not target.exists()
+                    assert len(calls) == (0 if case == "badconfig" else 2)
+                    continue
+                assert case in ("stage", "probe")
+                refused(module["provider"], work, products, target, "4.4.2", probe)
+            expected = {"storage-test"} if probe else set(images) - {"storage-test"}
+            assert len(calls) == (2 if probe else 9)
+            assert {f.name for f in target.iterdir()} == expected
+            for name in expected:
+                assert (target / name).read_bytes() == images[name]
+                assert (target / name).stat().st_mode & 0o777 == 0o400
+            text = out.getvalue()
+            assert str(parent) not in text and "No target execution" in text
+            assert "-V4.4.2,gcc_ntoarmv7le (pinned)" in text
+
+
 def provider(args):
     tool = HERE / "scratch_run.py"
-    if not args:
-        return
-    kit, digest = args
 
     def request(*tokens):
         with patch.dict(os.environ, {"QNX_HOST": "", "QNX_TARGET": ""}):
             return subprocess.run([sys.executable, "-I", "-B", tool, *tokens], timeout=30,
                                   capture_output=True, text=True)
+
+    provider_link_controls()
+    flag = "--qcc-version"
+    result = request("--qnx-probe-plan", flag, "4.4.2")
+    assert result.returncode == 0 and not result.stderr
+    notice, compile_cmd, link_cmd = result.stdout.splitlines()
+    assert notice.startswith("Plan only.") and ".so" not in result.stdout
+    assert compile_cmd.startswith("qcc -V4.4.2,gcc_ntoarmv7le ")
+    assert {"-Wc,-std=c99", "-DF15_REQUIRE_QNX", "-DF15_REQUIRE_D16",
+            "-D_QNX_SOURCE", "-D_FILE_OFFSET_BITS=64", "storage.c"} <= set(compile_cmd.split())
+    assert link_cmd == "qcc -V4.4.2,gcc_ntoarmv7le probe.o -o storage-test"
+    for tokens in (("--qnx-probe-plan", flag, "4.4.2,other"), ("--qnx-probe-plan", "kit", "pin"),
+                   ("--qnx-probe-plan", "--qnx-plan"), (flag, "4.4.2")):
+        result = request(*tokens)
+        assert result.returncode and not result.stdout
+    with tempfile.TemporaryDirectory() as tmp:
+        target = Path(tmp).resolve() / "empty"
+        result = request("--qnx-probe-link", target)
+        assert result.returncode and "Configure" in result.stderr and not target.exists()
+    if not args:
+        return
+    kit, digest = args
+    result = request(kit, digest, "--qnx-plan", flag, "4.4.2")
+    assert result.returncode == 0 and not result.stderr
+    assert result.stdout.count("qcc -V4.4.2,gcc_ntoarmv7le ") == 9
 
     result = request(kit, digest, "--qnx-plan")
     assert result.returncode == 0 and not result.stderr

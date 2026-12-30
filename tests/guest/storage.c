@@ -3,6 +3,11 @@
    observable filesystem behavior, not crash safety or a vehicle installer.
    The caller must exclude concurrent writers throughout both operations. */
 #define _POSIX_C_SOURCE 200112L
+#if defined(F15_REQUIRE_QNX)
+#if !defined(__QNXNTO__) || !defined(_QNX_SOURCE) || !defined(_FILE_OFFSET_BITS) || _FILE_OFFSET_BITS != 64
+#error "Use the matching QNX SDK with the same file APIs as the scratch callers"
+#endif
+#endif
 #ifdef __linux__
 #define _FILE_OFFSET_BITS 64
 #endif
