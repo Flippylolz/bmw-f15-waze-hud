@@ -1,5 +1,11 @@
 # Refreshing upstream sources
 
+## Display requests after restart · 30 December 2026
+
+A [Supra driver](https://github.com/st1ng/nbtevo-carplay-advanced/issues/136) reported an unexpected left arrow while guidance was inactive. The maintainer discusses [removing the idle arrow](https://github.com/st1ng/nbtevo-carplay-advanced/issues/136#issuecomment-8204729870) and [answering repeated requests for stationary map pictures](https://github.com/st1ng/nbtevo-carplay-advanced/issues/136#issuecomment-8206297038). The discussion concerns another car and later release candidates. The F15 test exercises the symptom independently using generated inputs. It does not import the Supra profile, enable a placeholder or leave the selected CarPlay beta channel.
+
+The [second experimental F15/F30 6WB build](https://github.com/LeongKY/HUD-Plus/releases/tag/v1.1.0-6wb.2) reports simulated checks and still calls for a real windshield test. It is separate from the [stable HUD Plus release](https://github.com/LeongKY/HUD-Plus/releases/tag/v1.1.1). Keep the actual cluster, genuine factory display behavior and supported recovery method as separate questions for the installer.
+
 ## Display reports from 29 December 2026
 
 - [F36 with 6WB and a HUD](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/issues/555) reported roughly three to four seconds of countdown delay on CarPlay and Android Auto. On a matching bench, time the same change independently at the phone, provider input, application output and display. A recent local timestamp cannot correct delay that occurred upstream.

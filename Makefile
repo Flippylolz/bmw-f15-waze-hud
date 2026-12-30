@@ -213,7 +213,7 @@ check-turn-core: check-turn-clients $(D)/turn_rows.hpp $(D)/turn_match $(D)/turn
 # Link these archives in order. The turn-only build has no OCR dependency.
 BG_LIB = $(D)/libf15_background.a
 UPDATE_LIB = $(D)/libf15_update.a
-BG_TESTS = background instruction_reader background_model dispatch
+BG_TESTS = background instruction_reader background_model dispatch idle_dispatch
 BG_CLIENTS = $(addprefix $(D)/,$(BG_TESTS))
 .PHONY: background-lib check-background background-kit arm-kit check-background-kit check-pilot-process
 arm-kit: audit

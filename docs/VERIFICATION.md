@@ -39,7 +39,8 @@ Use a fresh `D=build-NAME` when changing compilers or flags. Use letters, digits
 | `make check-arm` | Compile the menu interface, the selector, the display interface and CarPlay callers in C99 and C++98 for freestanding ARMv7 EABI. Checks sizes, selected offsets, alignment and the conservative instruction profile. These are relocatable objects only. |
 | `make turn-lib` | Build the [portable turn archive](PORTABLE_TURNS.md) from C99 and C++98 sources without the vendor tree or a host generator. |
 | `make check-turn-core` | Check isolated C99 and C++98 clients and compare the [portable turn library](#compact-turn-check) against 6,000 complete reference images and the independent ownership model. |
-| `make check-background` | Exercise both [background paths](BACKGROUND.md), independent confirmation, expiry, source changes and 4,893 numeral erasures. |
+| `make build/idle_dispatch && build/idle_dispatch` | Check [withdrawal and restart](TARGET_READINESS.md#retrying-a-picture-after-stop) with 366 idle attempts, 244 pairs of retries after Stop, four fresh sessions, four stale deliveries and six BMW priority cases. Included in `make check-background`. No display or vehicle is accessed. |
+| `make check-background` | Exercise both [background paths](BACKGROUND.md), independent confirmation, expiry, source changes and 9,786 numeral erasures across two layouts. |
 | `make check-update` | Check selection, service qualification and restoration with the [extension held off](BACKGROUND_KIT.md#keep-the-extension-off-through-an-update). |
 | `make check-update-process` | Interrupt real processes around each simulated selection. SQLite stores only generated markers. |
 | `python3 -I -B tests/recovery_copy.py` | Exercise the [archive copier](RECOVERY_COPY.md) with generated data, including incomplete writes and independent verification. |
