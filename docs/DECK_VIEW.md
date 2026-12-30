@@ -108,7 +108,7 @@ python3 -I -B tests/deck_compat.py /path/to/iDriveDeck/source/native
 
 To test the second supported fixture, use the [installer-v0.8.1 source](https://github.com/inotbarnacle/iDriveDeck/tree/06931b40211482b0e99132efbc12626d4975e34a/source) and append `0.8.1` to that command. The only test source changes are an SDK string accessor and property change callbacks. The [fake callbacks](https://github.com/inotbarnacle/iDriveDeck/blob/06931b40211482b0e99132efbc12626d4975e34a/source/native/tests/fake_bmw.cpp) are empty. The simulation verifies the view and handoff without establishing access to live vehicle data, startup or uninstall. It fetches no upstream installer or binary. Keep the four files and license together for the selected release.
 
-To retrieve just the four pinned files over HTTPS, use the download option.
+To retrieve just the four pinned files over HTTPS, use the download option. If the raw file transfer fails with a connection, name resolution, timeout or interrupted read error, the test discards any partial bytes and tries the [GitHub Contents API](https://docs.github.com/en/rest/repos/contents#get-repository-content) at the same commit and path. Both requests are anonymous and require HTTPS. The same 128 KiB limit and SHA-256 checks apply. A checksum mismatch, HTTP refusal, TLS verification failure or oversized file stops the test. No fallback is used for a local checkout.
 
 ```sh
 make host-lib carplay-lib

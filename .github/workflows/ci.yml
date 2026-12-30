@@ -43,6 +43,8 @@ jobs:
       - name: Verify the pinned compiler and signed archive name
         shell: bash
         run: bash tests/zig_setup.sh
+      - name: Test pinned menu downloads without a network
+        run: python3 -I -B tests/deck_transport.py
       - name: Test the simulator, codec, cockpit, recovery and coverage
         run: make ci-macos
       - name: Verify the read-only menu bridge with pinned iDriveDeck test doubles

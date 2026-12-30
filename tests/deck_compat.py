@@ -25,11 +25,27 @@ RELEASES = {
 
 
 def fetch(pin, name):
-    base = f"https://raw.githubusercontent.com/inotbarnacle/iDriveDeck/{pin}/source/"
-    return subprocess.run(
-        ["curl", "-q", "--proto", "=https", "--fail", "--silent", "--show-error",
-         "--retry", "3", "--max-time", "35", "--max-filesize", "131072", base + name],
-        stdout=subprocess.PIPE, check=True).stdout
+    args = ["curl", "-q", "--proto", "=https", "--fail", "--silent", "--show-error",
+            "--retry", "3", "--max-time", "35", "--max-filesize", "131072"]
+    raw = f"https://raw.githubusercontent.com/inotbarnacle/iDriveDeck/{pin}/source/{name}"
+    try:
+        return subprocess.run([*args, raw], stdout=subprocess.PIPE, check=True).stdout
+    except subprocess.CalledProcessError as error:
+        # Only transport failures. Discard any partial bytes, keep all TLS and
+        # size checks, and never retry a content mismatch on another endpoint.
+        if error.returncode not in (6, 7, 18, 28, 52, 56, 92):
+            raise
+    print("Transfer interrupted. Retrying the pinned file via GitHub Contents.", file=sys.stderr)
+    api = f"https://api.github.com/repos/inotbarnacle/iDriveDeck/contents/source/{name}?ref={pin}"
+    return subprocess.run([*args, "--header", "Accept: application/vnd.github.raw+json", api],
+                          stdout=subprocess.PIPE, check=True).stdout
+
+
+def fixture(pin, name, digest, local):
+    data = (local.parent / name).read_bytes() if local else fetch(pin, name)
+    if sha256(data).hexdigest() != digest:
+        raise SystemExit("Unexpected iDriveDeck fixture content in " + name)
+    return data
 
 
 def run(option, release="0.7.20"):
@@ -43,9 +59,7 @@ def run(option, release="0.7.20"):
     with tempfile.TemporaryDirectory(prefix="f15-hmi-") as tmp:
         folder = Path(tmp).resolve()
         for name, digest in files.items():
-            data = (local.parent / name).read_bytes() if local else fetch(pin, name)
-            if sha256(data).hexdigest() != digest:
-                raise SystemExit("Unexpected iDriveDeck fixture content in " + name)
+            data = fixture(pin, name, digest, local)
             copy = folder / name
             copy.parent.mkdir(parents=True, exist_ok=True)
             copy.write_bytes(data)

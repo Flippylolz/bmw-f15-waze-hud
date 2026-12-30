@@ -73,6 +73,20 @@ On the matching bench, let the original display owner claim the guidance area wi
 
 The [12 simulated cases](../tests/background.c) use an occupied display, a 12-hour clock jump with guidance off and a fresh subscription. They cover two sources, takeover at a queued update or delayed display, and three interruptions on return. The host must independently observe actual BMW ownership. These tests use no vehicle interfaces.
 
+### Retrying a picture after Stop
+
+A repeated map request is a transport event. It gives no new information about whether a route exists, which maneuver is current or how old the source observation is. This distinction matters when the display service starts late or restarts. See the [upstream report and release notes](UPSTREAMS.md#display-requests-after-restart--30-december-2026).
+
+The [test client](../tests/idle_dispatch.c) uses a generated dark 1280 × 200 instruction card and a separate maneuver feed in different runs. It checks each of the following with both sources.
+
+- Present a plausible left turn while either the route monitor, the source or both say guidance is inactive. A newly opened receiver must never stage a picture.
+- Stop with a hidden slot or with a visible turn. Send 61 pairs of the old observation and its display callback. Begin 70 ms after Stop and repeat at one-second intervals on the test clock. Neither can reopen the canceled session.
+- Start a fresh session with two current observations. Deliver the old completion while a different right turn is waiting. The old completion must leave the new slot intact.
+- Resend the last picture after one second with its original observation times, with and without a new revision number. Neither may extend the lifetime of the cue.
+- Withdraw before display if speed or sign visibility becomes unknown, and yield when factory BMW guidance takes priority.
+
+The times are synthetic. A provider must preserve the original capture time through retries. If a provider relabels stale observations with fresh times and falsely asserts current guidance, an identical picture alone cannot reveal that mistake. Require independent confirmation on a matching receiver.
+
 ## Target build and recovery
 
 Start with the [modified F15 recovery guide](VEHICLE_RECOVERY.md). It distinguishes what the original archives can establish from what requires an installer record, a supported interface and a matched bench test. The [inactive release selector](BACKGROUND_KIT.md#keep-the-extension-off-through-an-update) has no hook into BMW startup.
