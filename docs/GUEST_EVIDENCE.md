@@ -15,8 +15,8 @@ The checker requires a matching dashboard reference and repeats the [four-archiv
 
 | Result | Exit | Meaning |
 | --- | ---: | --- |
-| `NO_GUEST_EVIDENCE` | 0 | The scan found no recognised image or package names and no matching standalone startup or kernel component. Treat the transfer as a partial collection of files. |
-| `CANDIDATE_REVIEW_REQUIRED` | 0 | At least one image name, package name or matching startup or kernel component warrants review by the authorised provider. |
+| `NO_GUEST_EVIDENCE` | 0 | The scan found no recognised image or package names, startup marker or matching standalone startup or kernel component. Treat the transfer as a partial collection of files. |
+| `CANDIDATE_REVIEW_REQUIRED` | 0 | A filename, startup marker or matching startup or kernel component warrants review by the authorised provider. |
 | `UNVERIFIED` | 2 | Usage, reference or archive verification failed. Discard any prior conclusion about this input. |
 
 **Exit 0 means the inventory completed.** Every outcome leaves guest boot and recovery unverified and vehicle installation blocked.
@@ -31,6 +31,15 @@ The checker requires a matching dashboard reference and repeats the [four-archiv
 - `startup_elf` and `kernel_elf` count saved files named `startup` or `procnto`, including variants beginning with the same name and a hyphen. All four component counts require an exact, case-sensitive basename, the Arm profile and either no interpreter request or the expected QNX request. `unconfirmed_names` counts matching names whose bytes fail those checks.
 - `image_names` counts names equal to `ifs`, starting with `ifs-` or ending in `.ifs`, `.img`, `.raw`, `.iso`, `.qcow`, `.qcow2`, `.vmdk`, `.vdi`, `.vhd`, `.vhdx` or `.ova`, ignoring case. These are filename clues only. Even unrelated data can have such a name.
 
-The scan does not inspect nested images, reconstruct links or infer the contents of missing paths. A packed image may contain components absent as standalone files. Nonstandard names may go undetected. The result describes only this transfer.
+## A clue when the filename is unfamiliar
+
+[QNX 6.5 SP1 documents a startup header](https://www.qnx.com/developers/docs/6.5.0SP1.update/com.qnx.doc.neutrino_building/load_process.html) with the first word `0x00FF7EEB` in native byte order. A [prefix can precede the startup header](https://www.qnx.com/developers/docs/6.5.0SP1.update/com.qnx.doc.neutrino_utilities/m/mkifs.html). After verifying the transfer and all three originals, the inventory looks for the four bytes at every offset of each saved regular file. It checks across read boundaries and starts fresh for each file.
+
+- `header_le_files` counts distinct paths containing the little-endian marker.
+- `header_be_files` counts distinct paths containing the big-endian marker.
+
+One path can count once in each field. Either count triggers provider review, even for an unfamiliar filename. The tool reports aggregate counts only. A matching constant can occur by chance or in an unrelated program. The inventory does not validate header structure, image integrity, board support or bootability.
+
+The scan does not inspect nested images, reconstruct links or infer the contents of missing paths. A container or encoding can obscure a marker. The result describes only this transfer.
 
 Before treating a candidate as usable, have the provider verify provenance and licensing, the startup and kernel components, board or VM support, filesystems, runtime and dependencies. A boot test on an isolated matching bench and [independent vehicle recovery](VEHICLE_RECOVERY.md) require separate evidence.

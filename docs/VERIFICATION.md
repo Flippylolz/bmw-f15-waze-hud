@@ -186,6 +186,8 @@ The fixture verifies the source library for each function. It confirms the loade
 
 ## ARM compatibility
 
+The [backup inventory tests](../tests/guest_evidence.py) use disposable transfers. They split each QNX startup marker at all three possible points across a read boundary, distinguish repeated observations from separate paths, ignore unrelated documents and reject damaged archives before the marker scan. Read the [limits of these counts](GUEST_EVIDENCE.md#a-clue-when-the-filename-is-unfamiliar) before interpreting a match.
+
 CI checks caller layout and [24 compiler configurations, four packing cases, ten instruction profiles and twelve divide settings](../tests/arm_compilers.py) with Clang and links seventeen static test executables for the ARMv7 hard-float Linux ABI with musl. All inputs are generated. None of the executables belongs in a release package.
 
 - Three link the portable C++14 CarPlay host without exceptions or RTTI to C99 and C++98 clients and the display arbitration test.
