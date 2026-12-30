@@ -186,7 +186,7 @@ For a continuous center-screen source, use the [banner protocol](BANNER_STREAM.m
 
 If you see `BLOCKED 3/3`, stop launching the receiver. Save the diagnostic labels and investigate the cause. You can [roll back](#update-roll-back-and-remove) to a different reviewed build or remove the installation. To keep the current build after addressing the issue, explicitly reset its count.
 
-`INTERRUPTED N/3` means a complete start or close record for this same build remained in staging after an interruption. N is the count in the last committed record. Supervised starts and version changes remain disabled. The recovery command below verifies the installation, discards that exact staged transition and clears the count.
+`INTERRUPTED N/3` means a complete same-build record remains in staging after a start, close or manual reset was interrupted. The record alone cannot distinguish every cause. N is the count in the last committed record. Ordinary starts and version changes remain disabled. If you want the previous build, [roll back the interrupted guard](#roll-back-an-interrupted-start-or-close) directly. **Only to keep the current build**, the recovery command below verifies the installation, discards that exact staged transition and clears the count.
 
 ```sh
 python3 -I -B bench_install.py recover "$parent" "$active" &&
@@ -195,7 +195,7 @@ python3 -I -B bench_install.py recover "$parent" "$active" &&
 
 Expect `RECOVERED` followed by `READY 0/3`. Recovery verifies the selected digest and all retained files. It does not repair software or start a process. Run the short check once with the recovered digest to confirm playback. If it fails, stop and investigate.
 
-If `status` or `recover` reports `REFUSED`, first check the digest and whether another managed run is in progress. A malformed record, partial write or staged switch to a different digest cannot be recovered as a start attempt. **Preserve the folder. Never edit or delete `current` or `.next` to clear a failure.** A known interrupted switch has a [separate recovery procedure](#cancel-an-interrupted-switch). If the installation cannot be verified, investigate before rebuilding from reviewed sources in a new private parent.
+If `status` or `recover` reports `REFUSED`, check the digest and whether another managed run is in progress. A malformed record, partial write or staged switch to a different digest cannot be recovered as a start attempt. **Preserve the folder. Never edit or delete `current`, `.next` or `.rollback` to clear a failure.** If `rollback-interrupted` was in progress, [inspect the interrupted guard rollback](#roll-back-an-interrupted-start-or-close). For a known ordinary switch, use the [separate cancellation procedure](#cancel-an-interrupted-switch). If the installation cannot be verified, investigate before rebuilding from reviewed sources in a new private parent.
 
 The counter belongs to one installation. Reinstalling, upgrading, or selecting the same build again preserves it. A rollback to a different verified build clears it. Disposable `--trial` and `--upgrade` checks use temporary copies and keep no trial history. Direct execution outside the supervised tools has no guard. This protection applies only to the Mac bench.
 
@@ -260,16 +260,54 @@ Use fully local storage for both the extracted kit and the installation. A chang
 
 - `REQUESTED 0/3` means the requested build is selected. `BEFORE 0/3` means the original is selected. The count always belongs to the active build.
 - `BLOCKED` means the selected build has reached three failed starts. `INTERRUPTED BEFORE` means the original remains selected with a complete switch pending. Check the count even on an interrupted switch.
+- `INTERRUPTED ROLLBACK` identifies a [guard rollback](#roll-back-an-interrupted-start-or-close) in progress. Ordinary cancellation is disabled.
 - `BEFORE MISSING` means the previous build verified and the requested build is absent from the managed folder. Check both digests. A copy may have stopped before publication. This result never authorises a retry.
 - `REFUSED` gives no conclusion. The previous build and every retained build must be intact, the digests must differ and the lock must be available. Preserve the folder and investigate privately if any check fails.
 
 For example, consider rolling back a blocked build. A failure before the selection changes can leave `BLOCKED BEFORE 3/3`. A failure after the change can leave `REQUESTED 0/3` because the rollback itself resets the count. Reading either result preserves it.
 
-This identifies the selection visible now. It cannot prove the previous command completed cleanly or that a disk write survived a power loss. Investigate the original failure and run `verify` and `status` for the selected digest before considering another action.
+This identifies the selection visible now. It cannot prove the previous command completed cleanly or that a disk write survived a power loss. Investigate the original failure. For a settled selection, run `verify` and `status` on the selected digest before considering another action. While a switch is pending, use its recovery procedure. Single-build checks intentionally refuse during an interrupted rollback.
+
+### Roll back an interrupted start or close
+
+**Mac bench only.** This procedure also applies to a staged same-build reset. If the selected build is suspect, leave its startup count in place. Use an intact, previously reviewed fallback already in the same private installation. Stop managed activity and keep the original records. From the new kit, supply the two independently reviewed **manifest** digests. In this example `second` is the interrupted build and `first` is the known fallback.
+
+```sh
+python3 -I -B bench_install.py status "$parent" "$second"
+```
+
+An expected `INTERRUPTED N/3` exits with status 2. After reviewing that result, run the following separately.
+
+```sh
+python3 -I -B bench_install.py rollback-interrupted "$parent" "$second" "$first" &&
+  python3 -I -B bench_install.py verify "$parent" "$first" &&
+  python3 -I -B bench_install.py status "$parent" "$first"
+```
+
+Expect `ACTIVE`, `VERIFIED` and `READY 0/3`. No process starts. Under a single lock, the installer verifies both digests, every retained build and the pending guard. It publishes a separate `.rollback` record, syncs both directories and only then removes `.next`. After another directory sync, it promotes `.rollback` to `current` and syncs again. This keeps the suspect build ineligible even at `2/3` while the rollback is pending. The completed operation selects the fallback. It leaves the suspect payload on disk for review.
+
+If an operation stops without a receipt, **inspect before taking further action**. Record the results of both checks separately, even if the first exits with status 2.
+
+```sh
+python3 -I -B bench_install.py status "$parent" "$second"
+python3 -I -B bench_install.py switch-status "$parent" "$second" "$first"
+```
+
+| Evidence after an interruption | Decision |
+| --- | --- |
+| `status` reports the original `INTERRUPTED N/3` | The same-build guard remains. The switch check may refuse. Reconfirm the pair and investigate the cause before attempting the checked rollback. |
+| `switch-status` reports `INTERRUPTED ROLLBACK N/3` | The suspect build is selected and the verified fallback record is pending. Single-build checks refuse. Reconfirm the original intent and both reviewed digests before using the same `rollback-interrupted` command to finish. |
+| `switch-status` reports `INTERRUPTED BEFORE N/3` | An ordinary switch is staged. Stop. The interrupted guard command refuses it, even at zero strikes. |
+| `switch-status` reports `REQUESTED 0/3` | The fallback is already selected. Verify it and inspect its status. A replay is refused. |
+| No matching result, uncertain history or changed files | Preserve the folder and stop. A refusal gives no permission to edit the records, clear strikes or guess another digest. |
+
+Use the independent operator record to confirm intent. Neither `abort-switch` nor `recover` accepts the dedicated `.rollback` record. A missing or corrupt retained package requires separate recovery. A stopped process can leave an inert private preparation file. No unrelated file is reclaimed by this procedure.
 
 ### Cancel an interrupted switch
 
-If either saved digest verifies, use that result to identify the active build. If neither verifies, stop other managed activity and preserve the installation. Only if you know the original and intended selections from trusted records, use the following Mac command. Here `$first` is the build active **before** the interruption and `$second` is the proposed selection. For an interrupted rollback, put the previously active digest first and the intended rollback digest second.
+**Only for an ordinary install or rollback with `INTERRUPTED BEFORE N/3`.** For `INTERRUPTED ROLLBACK N/3`, follow [interrupted guard recovery](#roll-back-an-interrupted-start-or-close) above.
+
+If either saved digest verifies, use that result to identify the active build. If neither verifies, stop other managed activity and preserve the installation. Only if you know the original and intended selections from trusted records, use the following Mac command. Here `$first` is the build active **before** the interruption and `$second` is the proposed selection. For an ordinary interrupted rollback, put the previously active digest first and the intended rollback digest second.
 
 ```sh
 python3 -I -B bench_install.py abort-switch "$parent" "$first" "$second" &&
@@ -305,9 +343,10 @@ python3 -I -B bench_install.py remove "$parent" "$first"
 | `BEFORE MISSING N/3` or `BLOCKED BEFORE MISSING 3/3` | 2 | The original is selected. The requested build is absent. Three failed starts still block the original. |
 | `BLOCKED BEFORE 3/3` or `BLOCKED REQUESTED 3/3` | 2 | The named side is selected and blocked. |
 | `INTERRUPTED BEFORE N/3` | 2 | The original build is selected and a switch to the requested build is staged. |
+| `INTERRUPTED ROLLBACK N/3` | 2 | The dedicated fallback record is pending. Confirm both digests and follow [guard recovery](#roll-back-an-interrupted-start-or-close). |
 | `READY N/3` | 0 | The guard allows a supervised run. N counts incomplete attempts since the last successful playback or reset. |
 | `BLOCKED 3/3` | 2 | Further supervised starts require recovery or rollback to another verified build. |
-| `INTERRUPTED N/3` | 2 | A verified same-build transition is still staged. Inspect the cause and use explicit recovery. |
+| `INTERRUPTED N/3` | 2 | A verified same-build transition is still staged. Investigate, then [select the reviewed fallback](#roll-back-an-interrupted-start-or-close) or explicitly recover the current build. |
 | `RECOVERED` | 0 | The verified installation's start count is zero. |
 | `SWITCH_ABORTED` | 0 | The staged switch was cancelled. The previous build and its start count remain active. |
 | `REMOVED` | 0 | The specified installation was removed. |

@@ -30,6 +30,7 @@ STREAM_FILES = CARD_FILES + (
 FILES = STREAM_FILES + ("f15_banner_provider.h", "BANNER_PROVIDER.md", "handover.html", "startup.html")
 APP = "f15-carplay-bench"
 MARKER = "current"
+ROLLBACK = ".rollback"
 MAX_STARTS = 3
 MARKER_LIMIT = 75  # 64 hex digits, optional " pending N", newline
 MANIFEST = "manifest.json"
@@ -179,9 +180,12 @@ def selector(version, attempts):
     return (version + suffix + "\n").encode("ascii")
 
 
-def versions(app, staging=False):
+def versions(app, staging=False, *, rollback=False):
     before = stamp(os.fstat(app))
-    known = inventory(app, MAX_BUILDS + 2)
+    known = inventory(app, MAX_BUILDS + 2 + int(rollback))
+    if rollback:
+        require(ROLLBACK in known and MARKER in known)
+        known.remove(ROLLBACK)
     if not staging and not known:
         # A previous removal can finish deleting the payload and selector
         # before the OS refuses the last rmdir. Never remove an unclaimed
@@ -478,12 +482,35 @@ def pending_switch(app, selection, expected, staged):
     return before
 
 
+def rollback_state(app, expected, fallback):
+    """Recognize only a guard, a dedicated rollback draft, or both during handoff."""
+    names = inventory(app, MAX_BUILDS + 3)
+    guard, rescue = ".next" in names, ROLLBACK in names
+    require(guard or rescue)
+    previous = versions(app, staging=guard, rollback=rescue)
+    active, known, attempts = previous
+    require(active == expected and fallback in known)
+    current = stamp(lookup(app, MARKER))
+    pending = interrupted_guard(app, active, attempts) if guard else None
+    prepared = None
+    if rescue:
+        prepared = stamp(lookup(app, ROLLBACK))
+        require(read(app, ROLLBACK, MARKER_LIMIT) == selector(fallback, 0))
+    return previous, current, pending, prepared
+
+
 def switch_status(parent_path, expected, requested):
     """Identify the active member of a reviewed pair without modifying either build."""
     require(requested != expected and re.fullmatch("[0-9a-f]{64}", requested))
     with locked(parent_path, expected) as (parent, chain), directory(parent, APP) as app:
+        names = inventory(app, MAX_BUILDS + 3)
+        if ROLLBACK in names:
+            observation = rollback_state(app, expected, requested)
+            require(rollback_state(app, expected, requested) == observation)
+            verify_location(parent_path, chain, app)
+            return f"INTERRUPTED ROLLBACK {observation[0][2]}/{MAX_STARTS}"
         original = stamp(lookup(app, MARKER))
-        staged = ".next" in inventory(app, MAX_BUILDS + 2)
+        staged = ".next" in names
         active, known, attempts = current = versions(app, staging=staged)
         require(expected in known and active in (expected, requested))
         side = "BEFORE" if active == expected else "REQUESTED"
@@ -513,6 +540,50 @@ def abort_switch(parent_path, expected, staged):
         before = pending_switch(app, previous, expected, staged)
         discard_staged(parent_path, chain, app, previous, before)
     return "SWITCH_ABORTED"
+
+
+def rollback_interrupted(parent_path, expected_active, fallback):
+    """Select an intact fallback without ever rearming the interrupted build."""
+    require(isinstance(fallback, str) and re.fullmatch("[0-9a-f]{64}", fallback))
+    require(fallback != expected_active)
+    with locked(parent_path, expected_active) as (parent, chain), directory(parent, APP) as app:
+        def inspect():
+            verify_location(parent_path, chain, app)
+            return rollback_state(app, expected_active, fallback)
+
+        previous, current, pending, prepared = inspect()
+        if prepared is None:
+            # An ordinary upgrade can stage a clean selector, too. Never accept
+            # such a .next as proof of this operation. Keep the guard until the
+            # separate rollback record is durable in the application directory.
+            os.fsync(app)
+            temporary = temporary_name()
+            wanted = selector(fallback, 0)
+            with ExitStack() as initial:
+                write(parent, temporary, wanted, initial)
+                original = stamp(lookup(parent, temporary))
+                require(read(parent, temporary, MARKER_LIMIT) == wanted)
+                require(inspect() == (previous, current, pending, None))
+                require(stamp(lookup(parent, temporary)) == original)
+                # A crash can strand a private sibling, never a cleanup callback
+                # that removes a committed rollback decision.
+                initial.pop_all()
+                publish(parent, temporary, app, ROLLBACK)
+            prepared = stamp(lookup(app, ROLLBACK))
+            require(prepared[:-1] == original[:-1])
+
+        os.fsync(app)
+        os.fsync(parent)
+        require(inspect() == (previous, current, pending, prepared))
+        if pending is not None:
+            discard(app, ".next", pending)
+            os.fsync(app)
+            require(inspect() == (previous, current, None, prepared))
+        os.replace(ROLLBACK, MARKER, src_dir_fd=app, dst_dir_fd=app)
+        os.fsync(app)
+        verify_location(parent_path, chain, app)
+        require(versions(app) == (fallback, previous[1], 0))
+    return "ACTIVE"
 
 
 @contextmanager
@@ -650,6 +721,8 @@ def main(args):
             status = abort_switch(*args[1:])
         elif len(args) == 4 and args[0] == "switch-status":
             status = switch_status(*args[1:])
+        elif len(args) == 4 and args[0] == "rollback-interrupted":
+            status = rollback_interrupted(*args[1:])
         elif len(args) == 4 and args[0] == "rollback-from":
             status = manage("rollback", args[1], args[3], expected_active=args[2])
         else:

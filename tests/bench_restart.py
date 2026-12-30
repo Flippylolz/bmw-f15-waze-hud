@@ -75,9 +75,135 @@ def passed(phase):
     return "BENCH_" + phase.upper() + "_PASS"
 
 
+def interrupted_rollback(name):
+    """Run a separate two-build trial. Only the child changes cwd and installer hooks."""
+    pid = os.fork()
+    if pid:
+        _, result = os.waitpid(pid, 0)
+        cut = name in ("first", "second", "third", "blocked")
+        check(os.waitstatus_to_exitcode(result) == (79 if cut else 0))
+        return
+
+    root = os.open(".", INSTALL["DIRECTORY"])
+    if name == "stage":
+        os.mkdir("rescue", 0o700)
+        os.fsync(root)
+    with INSTALL["directory"](root, "rescue") as folder:
+        os.fchdir(folder)
+        if name == "stage":
+            os.mkdir(PARENT, 0o700)
+            os.fsync(folder)
+    os.close(root)
+    prior, original = package("rescue-prior")
+    new, candidate = package("rescue-candidate")
+    rollback = INSTALL["rollback_interrupted"]
+
+    def pending(*drafts):
+        marker(new, 3)
+        check(set(os.listdir(APP)) == {prior, new, "current", *drafts})
+        for draft in drafts:
+            target = new if draft == ".next" else prior
+            check((APP / draft).read_bytes() == (target + "\n").encode("ascii"))
+
+    class BeforeCommit:
+        unsynced = None
+
+        def __getattr__(self, attr):
+            return getattr(os, attr)
+
+        def fsync(self, fd):
+            os.fsync(fd)
+            if self.unsynced is not None:
+                self.unsynced.discard(fd)
+
+        def publish(self, parent, temporary, app, leaf):
+            check(leaf == ".rollback" and self.unsynced is None)
+            pending(".next")
+            publish(parent, temporary, app, leaf)
+            pending(".next", ".rollback")
+            self.app = app
+            self.unsynced = {parent, app}
+
+        def unlink(self, leaf, *, dir_fd):
+            check(leaf == ".next" and self.unsynced == set() and dir_fd == self.app)
+            pending(".next", ".rollback")
+            check(os.path.samestat(staged, (APP / leaf).stat()))
+            os.unlink(leaf, dir_fd=dir_fd)
+            self.unsynced = {dir_fd}
+
+        def replace(self, src, dst, **fds):
+            if name == "third":
+                check((src, dst) == (".next", "current"))
+                # Retain the completed close. On the next boot the installer
+                # itself must sync both the rollback draft and the guard removal.
+                os.fsync(fds["dst_dir_fd"])
+                os.fsync(healthy.lock_fd)
+            else:
+                check((src, dst) == (".rollback", "current") and self.unsynced == set())
+            pending(src)
+            os._exit(79)  # before publication, without unwinding the parent lock
+
+    if name == "stage":
+        install(prior, original)
+        install(new, candidate, prior)
+        status(new, 0)
+    elif name in ("first", "second", "third"):
+        attempt = PHASES.index(name)
+        status(new, attempt - 1)
+        with start(PARENT, new) as healthy:
+            marker(new, attempt)
+            if attempt < 3:
+                os._exit(79)
+            healthy()
+            manage.__globals__["os"] = BeforeCommit()
+        raise AssertionError("Expected an interrupted close")
+    elif name in ("blocked", "rollback"):
+        draft = ".next" if name == "blocked" else ".rollback"
+        pending(draft)
+        staged = (APP / draft).stat()
+        if name == "blocked":
+            check(manage("status", PARENT, new) == "INTERRUPTED 3/3")
+        else:
+            check(INSTALL["switch_status"](PARENT, new, prior) == "INTERRUPTED ROLLBACK 3/3")
+            try:
+                INSTALL["abort_switch"](PARENT, new, prior)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Ordinary switch abort discarded the rescue")
+        try:
+            with start(PARENT, new, prepare=lambda recheck: check(False)):
+                raise AssertionError("Interrupted candidate started")
+        except ValueError:
+            pass
+        pending(draft)
+        check(os.path.samestat(staged, (APP / draft).stat()))
+        if name == "blocked":
+            publish = rollback.__globals__["publish"]
+            hooks = BeforeCommit()
+            rollback.__globals__.update(os=hooks, publish=hooks.publish)
+        check(rollback(PARENT, new, prior) == "ACTIVE")
+        check(os.path.samestat(staged, (APP / "current").stat()))
+        status(prior, 0)
+    else:
+        check(name == "audit")
+        try:
+            rollback(PARENT, new, prior)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Interrupted rollback replayed")
+        status(prior, 0)
+        check(INSTALL["switch_status"](PARENT, new, prior) == "REQUESTED 0/3")
+        check(set(os.listdir(PARENT)) == {APP.name})
+        check(set(os.listdir(APP)) == {prior, new, "current"})
+    os._exit(0)
+
+
 def phase(name):
     check(os.getuid() == os.geteuid() != 0)
     INSTALL["private"](os.stat("."), 0o700)
+    interrupted_rollback(name)
     prior, original = package("prior")
     new, candidate = package("candidate")
     check(prior != new)
