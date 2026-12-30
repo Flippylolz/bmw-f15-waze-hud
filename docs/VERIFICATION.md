@@ -229,7 +229,7 @@ build-ci/bin/python3 -I -m pip --disable-pip-version-check install --no-index --
 PATH="$PWD/build-ci/bin:$PATH" make ci
 ```
 
-The mandatory job also runs `python3 -I -B tests/deck_compat.py --download`. This separate [compatibility check](DECK_VIEW.md) downloads four test files from the pinned iDriveDeck revision, verifies all four SHA-256 values before compilation and builds the test in a temporary directory. A local checkout of the same revision can provide the files offline.
+The mandatory job first exercises connection failures, partial transfers and checksum rejection offline with `python3 -I -B tests/deck_transport.py`. It also runs `python3 -I -B tests/deck_compat.py --download`. This separate [compatibility check](DECK_VIEW.md) downloads four test files from the pinned iDriveDeck revision, verifies all four SHA-256 values before compilation and builds the test in a temporary directory. A local checkout of the same revision can provide the files offline.
 
 | Implementation | Required result | How it is measured |
 | --- | --- | --- |
